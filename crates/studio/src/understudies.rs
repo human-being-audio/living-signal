@@ -24,6 +24,9 @@ pub struct Understudies(Rc<RefCell<Inside>>);
 struct Inside {
     listed: Arc<[Listed]>,
     next_scan: Option<Arc<[Listed]>>,
+    hold_scans: bool,
+    looking: bool,
+    scans: usize,
     given_up: Vec<GivenUp>,
     on: HashMap<u64, (Wanted, Arc<Outside>)>,
     editors: HashMap<u64, Arc<Same>>,
@@ -85,6 +88,34 @@ impl Understudies {
     pub fn next_scan(&self, mut listed: Vec<Listed>) {
         Listed::sort(&mut listed);
         self.0.borrow_mut().next_scan = Some(listed.into());
+    }
+
+    /// Keep explicit scans in progress until [`Self::finish_scan`].
+    pub fn hold_scans(&self) {
+        self.0.borrow_mut().hold_scans = true;
+    }
+
+    /// Report that a scan is already running before any explicit rescan.
+    pub fn start_scan(&self) {
+        let mut inside = self.0.borrow_mut();
+        inside.looking = true;
+        inside.news.push(Heard::Listed);
+    }
+
+    /// Finish the current scan with these plugins and failed files.
+    pub fn finish_scan(&self, mut listed: Vec<Listed>, given_up: Vec<GivenUp>) {
+        Listed::sort(&mut listed);
+        let mut inside = self.0.borrow_mut();
+        inside.looking = false;
+        inside.listed = listed.into();
+        inside.given_up = given_up;
+        inside.news.push(Heard::Listed);
+    }
+
+    /// How many explicit scans the host was asked to start.
+    #[must_use]
+    pub fn scans(&self) -> usize {
+        self.0.borrow().scans
     }
 
     /// Give a test plugin a particular layout before starting it.
@@ -244,6 +275,11 @@ impl Rack for Understudies {
 
     fn look_again(&mut self) {
         let mut inside = self.0.borrow_mut();
+        inside.scans += 1;
+        if inside.hold_scans {
+            inside.looking = true;
+            return;
+        }
         inside.given_up.clear();
         if let Some(listed) = inside.next_scan.take() {
             inside.listed = listed;
@@ -251,7 +287,7 @@ impl Rack for Understudies {
     }
 
     fn is_looking(&self) -> bool {
-        false
+        self.0.borrow().looking
     }
 
     fn run(&mut self, wanted: Vec<Wanted>) {

@@ -79,6 +79,9 @@ pub(crate) struct Library {
     more: usize,
     version: u64,
     at: Option<usize>,
+    /// True only when the user's open, search or filter started with no
+    /// matches yet. Cleared once a match is chosen or a selection vanishes.
+    awaiting: bool,
     // An explicitly chosen gap in a chain belongs to this exact edit.
     gap: Option<crate::dragging::Destination>,
     context: place::Context,

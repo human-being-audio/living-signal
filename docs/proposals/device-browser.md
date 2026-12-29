@@ -53,7 +53,17 @@ that row to search. Nothing else should take its place under the
 pointer or Enter.
 An empty rehearsal has no plugin host. A running scan, a failed
 file and a filter that found nothing call for different next steps.
-Only offer to scan on a host that can do it.
+Only offer to scan on a host that can do it. Keep the rescan button
+in place and focusable while searching. Pressing it again does
+nothing until the scan ends. Return must never move from Rescan to
+a command that adds a device. Place rescan below the actions and
+outside the scrolling list in a chain chooser. A second click in the
+same place must still be safe when the first results arrive.
+
+When a new search starts empty, the first match can become its
+choice without moving the caret. The empty drop target gives focus
+back to search. Losing a previous choice is different. Wait for the
+player to choose again, even across another scan.
 
 The silent `library` scene in the desktop stills example uses a
 test catalog. Search for `north day vst3 inst`. The first result

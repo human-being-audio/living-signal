@@ -1,13 +1,14 @@
 //! What can be chosen from a list, and the search in it.
 
 mod kinds;
+mod scan;
 
 use project::{Address, Device, Edit, HUES, read_beat};
 use rune::{
     Align, El, Key, KeyEvent, ScrollSpec, Side, TextEdit, Tx, col, el, row, text, text_input,
 };
 use serde_json::Value;
-use studio::{Command, GivenUp, Listed, Setting};
+use studio::{Command, Listed, Setting};
 use timing::Meter;
 
 use super::long;
@@ -575,12 +576,7 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         let more = word(&format!("{more} more"), theme);
         rows = rows.child(line().child(more));
     }
-    if matches!(menu, Menu::Add | Menu::Instrument | Menu::Voice(_)) {
-        rows = rows.children(given_up(window, theme));
-    }
-    let browser =
-        matches!(menu, Menu::Add | Menu::Instrument).then(|| crate::library::browse(theme));
-    whole.children(search).child(rows).children(browser)
+    scan::finish(whole.children(search), rows, window, menu, height, theme)
 }
 
 /// A line of a list with nothing to choose.
@@ -636,38 +632,6 @@ fn search(edit: &TextEdit, first: Option<&Choice>, theme: &Theme) -> El {
             }
             is_done
         })
-}
-
-/// The plugins that did not work and why, and another try for them. New ones turn
-/// up that way too.
-fn given_up(window: &Window, theme: &Theme) -> Vec<El> {
-    let search = Search::of(&window.search.text);
-    let given_up = window.studio.given_up().into_iter();
-    let given_up = given_up.filter(|file| search.fits(&[&file.name]));
-    let given_up = given_up.map(|GivenUp { name, why }| {
-        line()
-            .role("group")
-            .label(format!("{name}, {why}"))
-            .child(word(&name, theme))
-            .child(el().grow(1.0))
-            .child(word(&why, theme))
-    });
-    if !window.studio.hosts_plugins() {
-        return given_up.collect();
-    }
-    let scanning = window.studio.finding_plugins();
-    let action = if scanning {
-        "Finding plugins…"
-    } else {
-        "Find plugins again"
-    };
-    let again = button("find-plugins", action, theme)
-        .disabled(scanning)
-        .w_full()
-        .justify_start()
-        .child(text(action).font(theme::label()).color(theme.text))
-        .on_press(|window: &mut Window| window.act(Command::FindPlugins));
-    given_up.chain([again]).collect()
 }
 
 #[cfg(test)]

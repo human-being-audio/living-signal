@@ -365,23 +365,39 @@ fn footer(w: &Window, t: &Theme) -> El {
         b.found,
         if b.found == 1 { "device" } else { "devices" }
     );
-    let rescan = (w.studio.hosts_plugins() && !w.studio.finding_plugins()).then(|| {
-        button("library-rescan", "Rescan plugins", t)
+    let rescan = w.studio.hosts_plugins().then(|| {
+        let scanning = w.studio.finding_plugins();
+        let words = if scanning {
+            "Finding plugins…"
+        } else {
+            "Rescan plugins"
+        };
+        let control = button("library-rescan", "Rescan plugins", t)
+            .w(118.)
             .h(22.)
             .px(5.)
             .fill(t.panel)
-            .child(word("Rescan plugins", t.quiet, t))
-            .press_on_return()
-            .on_press(|w: &mut Window| w.act(studio::Command::FindPlugins))
+            .child(word(words, t.quiet, t));
+        if scanning {
+            control.aria_disabled(true).a11y_value("Finding plugins")
+        } else {
+            control
+                .press_on_return()
+                .on_press(|w: &mut Window| w.act(studio::Command::FindPlugins))
+        }
     });
     let info = row()
+        .key("library-count")
         .w_full()
         .h(24.)
         .items_center()
         .child(word(&count, t.quiet, t))
         .child(el().grow(1.))
         .children(rescan);
-    let Some(at) = b.at else { return info };
+    let foot = col().w_full().gap(3.);
+    let Some(at) = b.at else {
+        return foot.child(info);
+    };
     let item = &b.rows[at].item;
     let version = b.version;
     let (first, other) = place::actions(w, item);
@@ -433,7 +449,9 @@ fn footer(w: &Window, t: &Theme) -> El {
         .items_center()
         .child(use_it)
         .children(other);
-    col().w_full().gap(3.).child(info).child(actions)
+    // The bottom edge remains under the pointer even when the first
+    // result adds actions or the last result disappears.
+    foot.child(actions).child(info)
 }
 
 pub(crate) fn width(w: &Window, whole: f32) -> f32 {

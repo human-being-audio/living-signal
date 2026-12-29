@@ -507,6 +507,7 @@ fn start_a_vst_track_route_its_keys_and_share_an_effect_before_the_first_note() 
 
 mod destination;
 mod makers;
+mod scan;
 #[test]
 fn a_drag_distinguishes_an_insert_from_an_instrument_replacement() {
     for replace in [false, true] {

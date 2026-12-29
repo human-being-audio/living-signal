@@ -148,7 +148,11 @@ mod tests {
             axis: Axis::X,
             what: Some("drive".into()),
         });
-        let copy = Project::read(&kept.to_text()).unwrap().project;
+        let text = kept.to_text();
+        let copy = Project::from_text(&text).unwrap();
         assert_eq!(copy.device(part).unwrap().unknown.get("xy"), Some(&future));
+        assert_eq!(Project::read(&text).unwrap().mended, opened.mended);
+        assert_eq!(opened.mended.len(), 1);
+        assert!(opened.mended[0].contains("X/Y controls"));
     }
 }

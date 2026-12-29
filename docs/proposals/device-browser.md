@@ -30,12 +30,27 @@ the entire rack or silently remove the next effect. A drop on a
 device uses the marked edge. Instruments cannot feed the mix or an
 effects-only layer. Recheck the song, layer and device on release.
 
+A chosen gap belongs to one edit of one chain. Switching tracks or
+rack layers, editing or undoing retires it. Keep the search and show
+the current destination immediately. Returning to the old chain must
+not revive the gap. If the destination changes during a press or drag,
+cancel the gesture. A fresh press uses the new label.
+
 ## Finding a plugin
 
 Match every word across name, maker, role and format. Group the
 results by maker, with our own devices first. Keep both formats
-visible for a shared name. If an entry disappears during a scan,
-nothing else should take its place under the pointer or Enter.
+visible for a shared name. Trim surrounding spaces and group maker
+names without regard to case. Keep our own devices and plugins with
+no maker separate from companies named Built-in or Unknown maker.
+Their headings say **Plugins by Built-in** or **Plugins by Unknown
+maker**. A new search or filter opens the groups to reveal matches.
+
+When the catalog changes, remember folded groups and follow the
+selected plugin by its format, identifier and role. A new name or
+spelling can move it in the list. If it disappears, return focus from
+that row to search. Nothing else should take its place under the
+pointer or Enter.
 An empty rehearsal has no plugin host. A running scan, a failed
 file and a filter that found nothing call for different next steps.
 Only offer to scan on a host that can do it.

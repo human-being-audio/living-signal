@@ -138,7 +138,7 @@ impl Window {
         let places = &path.places;
         let source = places.iter().position(|p| p.at == from)?;
         let dest = places.iter().position(|p| p.at == index)?;
-        if index == from || places[dest].instrument {
+        if index == from || (places[dest].instrument && !after) {
             return None;
         }
         let end = dest + usize::from(after);

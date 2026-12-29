@@ -119,21 +119,26 @@ pub(crate) fn press_first(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> b
         }
         return true;
     }
-    if crate::library::shortcut(window, key, tx) || crate::notes::layout::shortcut(window, key, tx)
+    if crate::library::shortcut(window, key, tx)
+        || (!crate::library::focused(window, tx) && crate::notes::layout::shortcut(window, key, tx))
     {
         return true;
     }
-    commands(window, key, tx)
+    let used = commands(window, key, tx);
+    // Rune can commit this edit before the next key in the same frame.
+    window.keep_library_focus(tx);
+    used
 }
 
 fn commands(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
     let typing =
         window.naming.is_on() || window.is_searching() || crate::library::typing(window, tx);
-    if key.is_command('k') && !key.mods.shift && !typing && !window.typing_units() {
+    let editing = !typing && !window.typing_units() && !crate::library::focused(window, tx);
+    if key.is_command('k') && !key.mods.shift && editing {
         if !tx.key_repeat() {
             crate::comping::shortcut(window, tx);
         }
-    } else if key.is_command('a') && key.mods.shift && !typing && !window.typing_units() {
+    } else if key.is_command('a') && key.mods.shift && editing {
         if !tx.key_repeat() {
             crate::automation::open(window, tx);
         }
@@ -141,7 +146,7 @@ fn commands(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
         if !tx.key_repeat() {
             crate::finding::open(window, tx);
         }
-    } else if key.is_command('p') && key.mods.shift && !typing {
+    } else if key.is_command('p') && key.mods.shift && editing {
         if !tx.key_repeat() {
             crate::arrangement::slicing::open_pads(window, tx);
         }
@@ -159,7 +164,7 @@ fn commands(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
         begin_anew(window);
     } else if key.is_command('o') {
         open(window, tx);
-    } else if key.is_command('4') && !typing {
+    } else if key.is_command('4') && editing {
         if !tx.key_repeat() {
             window.edit_grid.toggle();
         }
@@ -181,6 +186,12 @@ fn commands(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Keys that nothing with the focus has used.
 pub(crate) fn press(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
+    let used = song_key(window, key, tx);
+    window.keep_library_focus(tx);
+    used
+}
+
+fn song_key(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
     if window.gestures.popup.is_some()
         || window.comp.is_some()
         || window.sampler.is_some()
@@ -206,6 +217,14 @@ pub(crate) fn press(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
             .is_some_and(|open| open.timing.is_some())
     {
         return false;
+    }
+    // Let the focused control and global transport have the first turn.
+    // An unused key in the browser must never edit a selection behind it.
+    if crate::library::focused(window, tx) {
+        if key.key == Key::Escape && !tx.key_repeat() {
+            crate::library::close(window, tx);
+        }
+        return true;
     }
     // Holding an arrow down keeps moving notes.
     let before = window.studio.undo_step();

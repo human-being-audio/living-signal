@@ -20,6 +20,8 @@ mod library;
 mod lost;
 #[path = "stills/outputs.rs"]
 mod outputs;
+#[path = "stills/pad.rs"]
+mod pad;
 #[path = "stills/passes.rs"]
 mod passes;
 #[path = "stills/ports.rs"]
@@ -584,6 +586,7 @@ fn session(name: &str) -> Window {
             window = first::still(name);
         }
         "devices" => window.show_devices(1),
+        "pad-held" => window = pad::held(),
         "controls" => window.show_controls(1, 0),
         "faders" | "fader-choices" | "fader-lanes" | "automation" | "held" | "held-lanes" => {
             window = faders::faders(name);

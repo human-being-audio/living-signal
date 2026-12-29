@@ -1,13 +1,14 @@
 //! What can be chosen from a list, and the search in it.
 
 mod kinds;
+mod scan;
 
 use project::{Address, Device, Edit, HUES, read_beat};
 use rune::{
     Align, El, Key, KeyEvent, ScrollSpec, Side, TextEdit, Tx, col, el, row, text, text_input,
 };
 use serde_json::Value;
-use studio::{Command, GivenUp, Listed, Setting};
+use studio::{Command, Listed, Setting};
 use timing::Meter;
 
 use super::long;
@@ -359,9 +360,6 @@ impl Window {
         if menu == Menu::Mixer {
             return self.faders();
         }
-        if let Menu::Setting(at) = menu {
-            return self.turnable(at, None);
-        }
         if let Menu::Color(track) = menu {
             return self.colors(track);
         }
@@ -383,8 +381,11 @@ impl Window {
             | Menu::Controls(_)
             | Menu::Connections(_)
             | Menu::Racks(_)
-            | Menu::Setting(_)
             | Menu::Color(_) => Choices::default(),
+            Menu::Setting(id) => devices
+                .iter()
+                .position(|d| d.id == id)
+                .map_or_default(|at| self.turnable(at, None)),
             Menu::Axis(part, axis) => devices
                 .iter()
                 .position(|d| d.id == part)
@@ -501,7 +502,7 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         Menu::Connections(page) => return super::ports::panel(window, page, height, theme),
         Menu::Controls(id) => return super::controls::panel(window, id, theme),
         Menu::Mixer => ("automate-mix".into(), "What to automate in the mix"),
-        Menu::Setting(at) => (format!("automate-{at}"), "What to automate"),
+        Menu::Setting(id) => (super::path::automate_key(id), "What to automate"),
         Menu::Axis(id, axis) => (
             super::pad::key(id, axis),
             if axis == project::Axis::X {
@@ -575,12 +576,7 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         let more = word(&format!("{more} more"), theme);
         rows = rows.child(line().child(more));
     }
-    if matches!(menu, Menu::Add | Menu::Instrument | Menu::Voice(_)) {
-        rows = rows.children(given_up(window, theme));
-    }
-    let browser =
-        matches!(menu, Menu::Add | Menu::Instrument).then(|| crate::library::browse(theme));
-    whole.children(search).child(rows).children(browser)
+    scan::finish(whole.children(search), rows, window, menu, height, theme)
 }
 
 /// A line of a list with nothing to choose.
@@ -636,38 +632,6 @@ fn search(edit: &TextEdit, first: Option<&Choice>, theme: &Theme) -> El {
             }
             is_done
         })
-}
-
-/// The plugins that did not work and why, and another try for them. New ones turn
-/// up that way too.
-fn given_up(window: &Window, theme: &Theme) -> Vec<El> {
-    let search = Search::of(&window.search.text);
-    let given_up = window.studio.given_up().into_iter();
-    let given_up = given_up.filter(|file| search.fits(&[&file.name]));
-    let given_up = given_up.map(|GivenUp { name, why }| {
-        line()
-            .role("group")
-            .label(format!("{name}, {why}"))
-            .child(word(&name, theme))
-            .child(el().grow(1.0))
-            .child(word(&why, theme))
-    });
-    if !window.studio.hosts_plugins() {
-        return given_up.collect();
-    }
-    let scanning = window.studio.finding_plugins();
-    let action = if scanning {
-        "Finding plugins…"
-    } else {
-        "Find plugins again"
-    };
-    let again = button("find-plugins", action, theme)
-        .disabled(scanning)
-        .w_full()
-        .justify_start()
-        .child(text(action).font(theme::label()).color(theme.text))
-        .on_press(|window: &mut Window| window.act(Command::FindPlugins));
-    given_up.chain([again]).collect()
 }
 
 #[cfg(test)]

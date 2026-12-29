@@ -14,6 +14,7 @@ use super::{Clip, Placement, Segment, placement};
 use crate::{
     ClipId, Note, NoteFields,
     cycle::{add, subtract, turns},
+    segment::Survivors,
 };
 
 pub(super) struct Draws<'a> {
@@ -150,7 +151,7 @@ impl Draws<'_> {
         base: Quarters,
         next: Quarters,
         edits: &[Earlier],
-        heard: &mut HashMap<(usize, u64), Clip>,
+        heard: &mut HashMap<(usize, Survivors), Clip>,
     ) -> Result<Clip, OutOfRange> {
         if part.from == base && part.to == Some(next) {
             let stable = match edits.first() {
@@ -160,22 +161,22 @@ impl Draws<'_> {
             };
             if let Some(turn) = stable
                 && turn.offset == Quarters::ZERO
-                && turn.clip.cuts().is_empty()
-                && turn.clip.notes().len() <= 64
             {
                 let notes = turn.clip.notes();
-                self.budget.inspect(notes.len().saturating_add(1))?;
+                // The draw changes only notes. Cuts and their file positions
+                // stay paired until Ages corrects each loop return separately.
+                let candidates = notes.len().saturating_add(turn.clip.cuts().len());
+                self.budget.inspect(candidates.saturating_add(1))?;
                 self.budget.keep(1)?;
-                let mask = turn.survivors(self.route)?;
-                let key = (edits.len(), mask);
+                let key = (edits.len(), turn.survivors(self.route)?);
                 if let Some(copy) = heard.get(&key) {
                     return Ok(copy.clone());
                 }
-                self.budget.keep(notes.len())?;
+                self.budget.keep(candidates)?;
                 let kept = notes
                     .iter()
                     .enumerate()
-                    .filter_map(|(i, n)| (mask & (1 << i) != 0).then_some(*n));
+                    .filter_map(|(i, n)| key.1.contains(i).then_some(*n));
                 let copy = turn.clip.with_captured_notes(kept.collect())?;
                 heard.insert(key, copy.clone());
                 return Ok(copy);

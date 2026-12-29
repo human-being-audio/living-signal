@@ -44,6 +44,26 @@ struct Left {
     is_done: Cell<bool>,
 }
 
+impl Left {
+    fn leave(&self, text: String, flags: NSEventModifierFlags, repeat: bool) {
+        // The key report carries Command and Shift only. A shortcut
+        // using any other modifier must not turn into a plain key.
+        if flags.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option) {
+            return;
+        }
+        let command = flags.contains(NSEventModifierFlags::Command);
+        if text == ESCAPE || (command && text == "w") {
+            self.is_done.set(true);
+        } else if !repeat {
+            self.presses.borrow_mut().push(Press {
+                text,
+                command,
+                shift: flags.contains(NSEventModifierFlags::Shift),
+            });
+        }
+    }
+}
+
 define_class!(
     // SAFETY: `NSPanel` can be subclassed, and `Panel` does not implement `Drop`.
     #[unsafe(super(NSPanel))]
@@ -111,17 +131,8 @@ impl Panel {
     fn leave(&self, event: &NSEvent) {
         let text = event.charactersIgnoringModifiers();
         let text = text.map_or_default(|text| text.to_string());
-        let flags = event.modifierFlags();
-        let command = flags.contains(NSEventModifierFlags::Command);
-        if text == ESCAPE || (command && text == "w") {
-            self.ivars().is_done.set(true);
-        } else if !event.isARepeat() {
-            self.ivars().presses.borrow_mut().push(Press {
-                text,
-                command,
-                shift: flags.contains(NSEventModifierFlags::Shift),
-            });
-        }
+        self.ivars()
+            .leave(text, event.modifierFlags(), event.isARepeat());
     }
 }
 
@@ -350,4 +361,39 @@ pub(crate) fn settle(longest: Duration, editor: Option<&Editor>) {
             until = NSDate::distantPast();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use NSEventModifierFlags as Flags;
+
+    #[test]
+    fn a_chord_or_a_repeat_cannot_become_a_scene_key() {
+        let heard = Left::default();
+        heard.leave("1".into(), Flags::Control, false);
+        heard.leave("2".into(), Flags::Option | Flags::Command, false);
+        heard.leave(" ".into(), Flags::empty(), true);
+        heard.leave("l".into(), Flags::empty(), false);
+        heard.leave("2".into(), Flags::Command | Flags::Shift, false);
+        assert_eq!(
+            heard.presses.take(),
+            [
+                Press {
+                    text: "l".into(),
+                    command: false,
+                    shift: false
+                },
+                Press {
+                    text: "2".into(),
+                    command: true,
+                    shift: true
+                },
+            ]
+        );
+        assert!(!heard.is_done.get());
+        heard.leave("w".into(), Flags::Command, false);
+        assert!(heard.is_done.get());
+        assert_eq!(heard.presses.take(), []);
+    }
 }

@@ -114,7 +114,9 @@ impl Window {
         let mut open = Open::new(first.clip as usize);
         open.set_step(self.note_step());
         open.sources = Sources::from_selection(self.studio.project(), &self.arranged.selected);
+        self.behind = None;
         self.chain = None;
+        self.layer = None;
         self.arranged.actions = false;
         self.open = Some(open);
         self.arranged.selected.clear();

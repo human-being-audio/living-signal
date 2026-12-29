@@ -2,7 +2,7 @@ use super::{Desk, Key, Mods, jam};
 const BODY: &str = "Select Drums, Rolling";
 const FIRE: &str = "Drums, Rolling";
 
-fn secondary(d: &mut Desk, name: &str) {
+pub(crate) fn secondary(d: &mut Desk, name: &str) {
     let [x, y, width, height] = d.get(name).bounds;
     d.screen.secondary_down(x + width / 2., y + height / 2.);
     d.screen.secondary_up(x + width / 2., y + height / 2.);

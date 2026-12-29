@@ -253,6 +253,71 @@ fn a_player_can_enter_and_edit_the_first_note_without_leaving_the_keyboard() {
     assert!(desk.get("New clip").focused);
 }
 
+/// A copy cannot get back to a known version on disk by undoing edits.
+#[cfg(not(target_family = "wasm"))]
+#[track_caller]
+fn ask_to_keep_the_copy(d: &mut Desk) {
+    let why = "Use Save As to keep this copy.";
+    for open in [true, false] {
+        if open {
+            d.click("Project");
+            d.click("Open");
+        } else {
+            d.begin_anew();
+        }
+        assert!(d.screen.file_dialog().is_none());
+        assert_eq!(d.get("Project").description, "Mist (copy)");
+        assert_eq!(d.first_problem(), Some(why));
+        assert_eq!(d.get("Problem").description, why);
+        d.click("Problem");
+        assert!(d.find(why).is_some());
+        d.click("Dismiss");
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn undoing_the_only_edit_after_a_refused_save_still_leaves_a_copy() {
+    use std::fs;
+    use studio::{Rehearsal, Studio};
+
+    let folder = std::env::temp_dir().join(format!("stale-window-{}", project::Id::new()));
+    fs::create_dir(&folder).unwrap();
+    let file = folder.join("Mist.song");
+    let backup = folder.join("Mist.song.bak");
+    let copy = folder.join("Rain.song");
+    let room = Rehearsal::default();
+    let mut old = Studio::new(jam(), Box::new(room.clone()));
+    old.act(Command::SaveAs(file.clone()));
+    let initial = old.project().speed;
+    let original = fs::read(&file).unwrap();
+    old.act(Command::Tempo(timing::Quarters::whole(143)));
+    project::save(&file, &Project::default()).unwrap();
+    let newer = fs::read(&file).unwrap();
+
+    let mut d = Desk::around(old, room, (1_064., 500.));
+    d.key(Key::Command('s'), CMD);
+    assert!(d.get("Problem").description.contains("Save As"));
+    d.click("Problem");
+    d.click("Dismiss");
+    d.key(Key::Command('z'), CMD);
+    assert!(d.get("Undo").disabled);
+    assert_eq!(d.current().speed, initial);
+    ask_to_keep_the_copy(&mut d);
+    d.click("Project");
+    d.click("Save As");
+    d.screen.resolve_file_dialog(Some(copy.clone())).unwrap();
+    d.screen.frame(0.1);
+    assert_eq!(d.get("Project").description, "Rain");
+    d.begin_anew();
+    assert_eq!(d.get("Project").description, "Untitled");
+    assert_eq!(project::open(&copy).unwrap().project.speed, initial);
+    assert_eq!(fs::read(&file).unwrap(), newer);
+    assert_eq!(fs::read(&backup).unwrap(), original);
+    drop(d);
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// The recovery prompt has to work in the window as well as in a studio.
 #[cfg(not(target_family = "wasm"))]
 #[test]
@@ -287,6 +352,7 @@ fn a_recovered_copy_asks_for_a_name_and_keeps_the_other_song_even_on_cancel() {
     assert!(d.find(why).is_some());
     d.click("Dismiss");
     for choice in [None, Some(copy.clone())] {
+        ask_to_keep_the_copy(&mut d);
         d.key(Key::Command('s'), CMD);
         let (_, options) = d.screen.file_dialog().expect("ask for a copy");
         assert_eq!(options.file_name.as_deref(), Some("Mist (copy).song"));
@@ -301,7 +367,9 @@ fn a_recovered_copy_asks_for_a_name_and_keeps_the_other_song_even_on_cancel() {
         timing::Quarters::whole(143)
     );
     assert!(!d.screen.state.studio.is_unsaved());
+    d.screen.state.studio.close();
     drop(d);
+    assert!(vault().lost().is_empty());
     fs::remove_dir_all(folder).unwrap();
 }
 

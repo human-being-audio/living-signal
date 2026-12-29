@@ -112,7 +112,13 @@ fn the_other_performance_survives_two_restarts_without_taking_the_newer_songs_na
     assert!(old.problems().any(|p| p.contains("Save As")));
     assert_eq!(old.path(), None);
     old.act(Command::Dismiss);
+    assert!(!old.check_open());
+    assert_eq!(old.problem(), Some("Capture your take first"));
+    old.act(Command::Dismiss);
     capture(&mut old);
+    assert!(!old.check_open());
+    assert_eq!(old.problem(), Some("Use Save As to keep this copy."));
+    old.act(Command::Dismiss);
     check_audio(&old, false);
     old.act(Command::Save);
     assert!(old.is_unsaved());
@@ -139,4 +145,42 @@ fn the_other_performance_survives_two_restarts_without_taking_the_newer_songs_na
     );
     assert_eq!(fs::read(&song).unwrap(), latest);
     again.close();
+}
+
+#[test]
+fn an_older_record_without_a_revision_needs_a_new_name_even_without_edits() {
+    let home = Folder::passing().unwrap();
+    let song = home.path().join("Mist.song");
+    let copy = home.path().join("Dawn.song");
+    let vault = || Vault::open(&home.path().join("vault")).expect("vault");
+    let mut seed = fresh();
+    save_as(&mut seed, &song);
+    let original = fs::read(&song).unwrap();
+    vault()
+        .keep(&project::Unsaved {
+            path: Some(song.clone()),
+            revision: None,
+            project: seed.project().clone(),
+            before: None,
+            take: None,
+            taken: None,
+            takes: vec![],
+            sounds: [].into(),
+            tapes: [].into(),
+        })
+        .unwrap();
+    let mut s = fresh();
+    s.resume(vault().lost().pop().unwrap(), vault());
+    assert_eq!(s.path(), None);
+    assert_eq!(s.undo_name(), None);
+    s.act(Command::Dismiss);
+    s.act(Command::New);
+    assert_eq!(s.problem(), Some("Use Save As to keep this copy."));
+    s.act(Command::SaveAs(copy.clone()));
+    assert!(s.check_open());
+    assert_eq!(s.problem(), None);
+    assert_eq!(s.path(), Some(copy.as_path()));
+    assert_eq!(fs::read(&song).unwrap(), original);
+    s.close();
+    assert!(vault().lost().is_empty());
 }

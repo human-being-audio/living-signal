@@ -171,12 +171,25 @@ child into a device on the main signal path. Bound the number of note
 paths, including the product of successive splits.
 
 ### 3. Plugins are contained for reliability
+- Treat a returned editor key as a request for a specific shortcut.
+  Only accept one character while that editor is open. The window
+  accepts Space, unmodified scene and transport keys and the two view
+  shortcuts listed in [Design](DESIGN.md#12-the-keyboard-belongs-to-the-music).
+  Never replay a worker message as typing or a general window command.
+  In particular, a plugin cannot start a new song, open or save files,
+  undo, or make a choice on behalf of the focused control this way.
 - Check the version of a plugin device before looking it up,
   assigning a worker or sending state. Even a recognised id in a
   newer description cannot ask for a worker. A plugin's running
   number is reserved and has no meaning in any file.
 - Scan plugins in a separate process, with a time limit, from the first version. One that crashes or hangs is quarantined, shown to the user, and can be retried.
 - **Not settled:** in releases, plugins should run outside the main process, so a crash costs one device or a small group and never the song. In-process would be an option for small buffers. Measured on macOS, isolation adds no latency and costs a small share of a buffer, and editors can stay inline: see the proposal in [decision 0002](decisions/0002-plugin-isolation.md). Until it is settled we run every plugin in a process of its own, and nothing else.
+- If audio work has been stuck for more than three seconds, check
+  the worker's exit status without waiting. A confirmed exit counts
+  as a crash even if the control channel still looks open. Without
+  evidence of exit report a hang. A reason already reported by the
+  worker still comes first. Only the thread watching the plugin does
+  this check.
 - One that stops comes back once by itself, set up as it last was. If it stops again within a minute, it waits for somebody to say so. An effect that doesn't run lets the sound through.
 - What a plugin says of itself is a stranger's text. Names and values are cut to one short line without control characters, and a song can only turn settings that the plugin has said it has, no further than it has said they go.
 - Nothing waits on a plugin forever. One gets a minute to start, whether it hangs or its process never listens. A folder of plugins that says nothing for half a minute, such as one on a computer that is gone, is left out and named among those that could not be used. Saving a song gives all of them half a second together, then uses the last known state and says so. Saving a rack gives just its running plugins the same half second. If any of those fail to answer, leave the rack file alone. Preserve the stored state of missing plugins. A plugin that had a state and says that it can't give one now counts as one that doesn't answer. Only one that never had any is taken at its word that there is nothing to save.

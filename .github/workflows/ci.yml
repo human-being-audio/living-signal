@@ -48,13 +48,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep each test binary intact. On macOS selecting packages separately
-        # changes the features used to build objc2-foundation.
-        os: [ubuntu-latest, windows-latest]
+        # Keep each test binary intact. The Mac split is checked below.
+        os: [ubuntu-latest, windows-latest, macos-latest]
         suite: [core, renders]
-        include:
-          - os: macos-latest
-            suite: all
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 15 || 60 }}
     permissions:
@@ -89,12 +85,45 @@ jobs:
         if: runner.os == 'Linux' && matrix.suite != 'renders'
         env:
           RUSTDOCFLAGS: -D warnings
-      - run: cargo test --workspace --locked --no-fail-fast --config .cargo/ci.toml
-        if: matrix.suite == 'all'
+      - name: Test the Mac packages with the full workspace features
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          # The two Apple bindings need the host, the worker and the window
+          # together. The worker and the test plugin also share CLAP features.
+          renders=(desktop headless host plugin-worker test-plugin)
+          case "$SUITE" in
+            core)
+              packages=(--workspace)
+              for crate in "${renders[@]}"; do packages+=(--exclude "$crate"); done
+              ;;
+            renders)
+              packages=()
+              for crate in "${renders[@]}"; do packages+=(-p "$crate"); done
+              ;;
+            *) exit 2 ;;
+          esac
+
+          # Refuse to test a package with a different set of features.
+          export LC_ALL=C
+          features() {
+            cargo tree --locked --no-dedupe --prefix none --format '{p} {f}' "$@" | sort -u
+          }
+          whole=$(features --workspace)
+          part=$(features "${packages[@]}")
+          changed=$(comm -23 <(printf '%s\n' "$part") <(printf '%s\n' "$whole"))
+          if [[ -n "$changed" ]]; then
+            echo "Package features differ from the full workspace"
+            printf '%s\n' "$changed"
+            exit 1
+          fi
+          cargo test "${packages[@]}" --locked --no-fail-fast --config .cargo/ci.toml
       - run: cargo test --workspace --exclude desktop --exclude headless --locked --no-fail-fast --config .cargo/ci.toml
-        if: matrix.suite == 'core'
+        if: runner.os != 'macOS' && matrix.suite == 'core'
       - run: cargo test -p desktop -p headless --locked --no-fail-fast --config .cargo/ci.toml
-        if: matrix.suite == 'renders'
+        if: runner.os != 'macOS' && matrix.suite == 'renders'
       - name: Plugin messages with the standalone worker's JSON features
         if: matrix.suite != 'renders'
         run: cargo test --locked -p plugins --lib talk::tests --config .cargo/ci.toml

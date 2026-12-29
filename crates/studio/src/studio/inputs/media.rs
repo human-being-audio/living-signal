@@ -1,0 +1,222 @@
+//! Only private files made by a rehearsal in this test.
+
+use std::time::{Duration, Instant};
+
+use project::{Project, Track, Vault};
+use timing::Quarters;
+
+use super::{Folder, Studio, fs};
+use crate::{Command, Rehearsal};
+
+const FIRST: [f32; 2] = [0.125, -0.25];
+const NEXT: [f32; 2] = [-0.25, 0.5];
+
+fn setup(room: &Rehearsal) -> Studio {
+    let song = Project {
+        tracks: vec![Track::default()].into(),
+        ..Project::default()
+    };
+    Studio::new(song, Box::new(room.clone()))
+}
+
+fn until(s: &mut Studio, done: impl Fn(&Studio) -> bool) {
+    let start = Instant::now();
+    loop {
+        s.look();
+        assert_eq!(s.problem(), None);
+        if done(s) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "studio did not finish"
+        );
+        std::thread::yield_now();
+    }
+}
+
+fn begin(s: &mut Studio, room: &Rehearsal) {
+    let choice = Some(s.choices()[2].clone());
+    s.act(Command::Listen { track: 0, choice });
+    s.look();
+    s.act(Command::Play);
+    until(s, |s| s.is_recorded(0));
+    room.feed(&vec![FIRST; 144_000]);
+    until(s, |s| s.recording().is_some_and(|t| t >= 2.));
+}
+
+fn stop(s: &mut Studio, room: &Rehearsal) {
+    s.act(Command::Stop);
+    room.wait(24_000);
+    until(s, |s| s.can_capture() && !s.finishing_recording());
+}
+
+fn capture(s: &mut Studio) {
+    s.act(Command::Capture);
+    until(s, |s| s.undo_name() == Some("Capture"));
+}
+
+fn check_audio(s: &Studio, longer: bool) {
+    let project = s.project();
+    let place = project.tracks[0].placements[0];
+    assert_eq!(place.at, Quarters::ZERO);
+    let cut = &project.clips[place.clip as usize].sounds[0];
+    let hash = &project.sound(cut.reading.sound).expect("recording").hash;
+    let path = s.library.origins().get(hash).expect("private file");
+    let wav = fs::read(path).expect("original");
+    let heard = sound::Recording::read(&wav).expect("recording").frames;
+    let from = usize::try_from(cut.reading.from.as_whole().expect("start")).expect("short");
+    let check = |frames: &[[f32; 2]], expected: [f32; 2]| {
+        assert!(
+            frames
+                .iter()
+                .all(|f| f.map(f32::to_bits) == expected.map(f32::to_bits))
+        );
+    };
+    check(&heard[from..from + 120_000], FIRST);
+    if longer {
+        check(&heard[from + 120_000..from + 144_000], FIRST);
+        check(&heard[from + 144_000..from + 264_000], NEXT);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum When {
+    Playing,
+    Stopped,
+    Captured,
+}
+
+/// This test owns the temporary recording folder even after recovery takes over.
+fn private_folder(s: &Studio) -> Folder {
+    let here = s.inputs.folder.as_ref().expect("temporary folder");
+    assert!(matches!(here, Folder::Temporary { vault: None, .. }));
+    Folder::Temporary {
+        original: here.path().to_owned(),
+        vault: None,
+    }
+}
+
+fn attach(when: When) {
+    let target = Folder::passing().expect("test vault");
+    let vault = || Vault::open(target.path()).expect("room");
+    let room = Rehearsal::default();
+    let mut s = setup(&room);
+    begin(&mut s, &room);
+    let tape = s.inputs.tapes.values().next().expect("a tape").clone();
+    let _cleanup = private_folder(&s);
+    if when != When::Playing {
+        stop(&mut s, &room);
+    }
+    if when == When::Captured {
+        capture(&mut s);
+        check_audio(&s, false);
+    }
+    s.keep_in(vault());
+    assert!(tape.is_file() && tape.with_extension("tape.moments").is_file());
+    if when == When::Playing {
+        room.feed(&vec![NEXT; 144_000]);
+        s.look();
+        assert!(s.settle(), "{:?}", s.problem());
+        stop(&mut s, &room);
+    }
+    if when == When::Captured {
+        check_audio(&s, false);
+        s.act(Command::Undo);
+        assert!(s.can_capture());
+        s.act(Command::Redo);
+    }
+    assert!(s.settle(), "{:?}", s.problem());
+    s.close();
+    drop(s);
+
+    let mut next = setup(&Rehearsal::default());
+    let found = vault();
+    let earlier = found.lost().pop().expect("record");
+    next.resume(earlier, found);
+    if when != When::Captured {
+        capture(&mut next);
+        check_audio(&next, when == When::Playing);
+        next.act(Command::Undo);
+        assert!(next.can_capture());
+        capture(&mut next);
+    }
+    check_audio(&next, when == When::Playing);
+    next.close();
+}
+
+#[test]
+fn the_tape_is_still_there_when_recovery_starts_during_recording() {
+    attach(When::Playing);
+}
+
+#[test]
+fn the_tape_is_still_there_when_recovery_starts_after_stop() {
+    attach(When::Stopped);
+}
+
+#[test]
+fn the_private_wave_is_still_there_when_recovery_starts_after_capture() {
+    attach(When::Captured);
+}
+
+#[test]
+fn a_new_recording_uses_the_vault_and_discard_waits_for_close() {
+    let room = Rehearsal::default();
+    let target = Folder::passing().unwrap();
+    let mut s = setup(&room);
+    begin(&mut s, &room);
+    stop(&mut s, &room);
+    let old = s.inputs.tapes.values().next().unwrap().clone();
+    let _cleanup = private_folder(&s);
+    s.keep_in(Vault::open(target.path()).unwrap());
+    s.act(Command::Play);
+    until(&mut s, |s| s.is_recorded(0));
+    room.feed(&vec![NEXT; 144_000]);
+    s.look();
+    stop(&mut s, &room);
+    assert!(s.settle());
+    let tapes = &s.inputs.tapes;
+    assert_eq!(tapes.len(), 2);
+    let new = tapes.values().find(|t| **t != old).unwrap().clone();
+    assert_eq!(new.parent(), Some(target.path()));
+    s.act(Command::DiscardTakes);
+    assert!(s.settle());
+    assert!(old.exists() && new.exists());
+    s.act(Command::Undo);
+    assert_eq!(s.waiting_takes().count(), 2);
+    s.act(Command::Redo);
+    s.close();
+    for file in [old, new] {
+        assert!(!file.exists());
+        assert!(!file.with_extension("tape.moments").exists());
+    }
+}
+
+#[test]
+fn only_the_sessions_own_private_folder_can_be_removed() {
+    let target = Folder::passing().unwrap();
+    let outside = Folder::passing().unwrap();
+    let mut s = setup(&Rehearsal::default());
+    let initial = Folder::passing().unwrap();
+    let oldest = initial.path().to_owned();
+    let name = "0000000000000017.tape";
+    let foreign = outside.path().join(name);
+    fs::write(&foreign, b"another session").unwrap();
+    s.inputs.folder = Some(initial);
+    s.inputs.tapes.insert(23, foreign.clone());
+    s.keep_in(Vault::open(target.path()).unwrap());
+    s.forget_tapes();
+    s.close();
+    drop(s);
+    assert_eq!(fs::read(foreign).unwrap(), b"another session");
+    assert!(!oldest.exists(), "empty recording folder");
+    // Without recovery the folder and its contents leave with the studio.
+    let mut plain = setup(&Rehearsal::default());
+    let folder = Folder::passing().unwrap();
+    let path = folder.path().to_owned();
+    fs::write(path.join(name), b"temporary").unwrap();
+    plain.inputs.folder = Some(folder);
+    drop(plain);
+    assert!(!path.exists());
+}

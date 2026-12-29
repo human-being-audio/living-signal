@@ -10,7 +10,7 @@ use std::{
 use project::{History, Id, Lost, Opened, Project, Taken, Unsaved, Vault, open};
 use timing::Quarters;
 
-use super::{Studio, inputs::Folder, lost::Looking, shelf::Shelf};
+use super::{Studio, lost::Looking, shelf::Shelf};
 use crate::{
     keeper::{Keep, Keeper, refused},
     problems::About,
@@ -28,7 +28,7 @@ impl Studio {
     /// Keep whatever is not saved in a vault, in case the program stops without
     /// warning.
     pub fn keep_in(&mut self, vault: Vault) {
-        self.inputs.folder = Some(Folder::Kept(vault.folder().to_owned()));
+        self.inputs.keep_in(vault.folder());
         let keeper = Keeper::new(vault);
         let line = keeper.line();
         self.keeper = Some(keeper);

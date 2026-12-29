@@ -37,6 +37,20 @@ A tape of one channel takes about 11.5 MB a minute at 48 kHz with 32-bit samples
 
 [Security](../SECURITY.md#6-recording-and-saving-are-durable) used to say that a recording is deleted once no take needs it. Now it is kept until the player discards its take.
 
+**Starting recovery later (LIV-155).** The desktop sets it up on
+startup. A studio without a vault can already have a recording in
+progress or a private wave made by Capture. When a vault arrives,
+leave those files in place. Moving an open tape can separate its
+timing file from its samples or break the next read by the recorder.
+Subsequent recordings use the new folder. If recovery was never set
+up, the temporary folder still goes when the session ends.
+
+There is no copy across disks. Keep the original path available
+until the song and its sounds have been saved. Clearing temporary
+storage can still remove those earlier files. Some private files can
+outlive the record that used them. A later session must not treat a
+path in a record as authority to remove the file.
+
 ## The decision
 
 | | For | Against |

@@ -256,6 +256,12 @@ that exchange needs a lock.
   runs send their checkpoints there. Pass the new destination on the
   existing show channel. The audio callback has no part in the change.
   Leave earlier records intact.
+- Switching on recovery must not remove a temporary recording folder
+  in use. Keep existing tapes, timing files and original waves by their
+  original private paths. Write new files beside the recovery record.
+  Only a directory created here for this session can become an earlier
+  recording folder. Never infer permission to delete a file from a path
+  found in a recovery record.
 - A loop owns every recording of that run, even when the list of
   [passes](proposals/takes.md#passes-of-a-loop) fills up or the
   worker fails. On recovery, the checkpoint of a run owns every

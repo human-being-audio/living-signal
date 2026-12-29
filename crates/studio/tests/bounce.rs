@@ -9,6 +9,7 @@ mod files;
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use common::{jam, q};
@@ -244,6 +245,38 @@ fn a_bounce_survives_recovery_then_save_as_and_reopening_without_the_vault() {
     same(printed(&third, 1), &pcm);
 }
 
+// The worker posts its result before it reports 100. Do not call
+// Studio::look yet. It could reject a stale request while its worker
+// still owns an open file, or accept a completed one before Stop.
+fn printed_but_not_collected(s: &Studio, dir: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while s.bouncing() != Some(100) {
+        assert!(
+            Instant::now() < deadline,
+            "worker did not finish the bounce"
+        );
+        std::thread::yield_now();
+    }
+    assert_eq!(recordings(dir).len(), 1);
+}
+
+#[test]
+fn stopping_a_completed_bounce_discards_the_waiting_recording() {
+    let dir = Folder::new("late-stop");
+    let (mut s, _) = desk(routed());
+    s.keep_in(Vault::open(&dir.0).unwrap());
+    let before = s.project().clone();
+    s.act(choose(&s, &[1]));
+    printed_but_not_collected(&s, &dir.0);
+    s.act(Command::StopBounce);
+    finish(&mut s);
+    assert_eq!(s.project(), &before);
+    assert_eq!(s.undo_name(), None);
+    assert_eq!(s.problem(), None);
+    assert!(s.take_bounced().is_none());
+    assert_eq!(recordings(&dir.0), [] as [PathBuf; 0]);
+}
+
 #[test]
 fn a_stopped_request_and_an_edit_even_if_undone_cannot_change_the_song() {
     let dir = Folder::new("cancel");
@@ -259,6 +292,7 @@ fn a_stopped_request_and_an_edit_even_if_undone_cannot_change_the_song() {
     s.act(Command::Tempo(q(100, 1)));
     s.act(Command::Undo);
     drop(held);
+    printed_but_not_collected(&s, &dir.0);
     finish(&mut s);
     assert_eq!(s.project(), &before);
     assert_eq!(s.undo_name(), None);

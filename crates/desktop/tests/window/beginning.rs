@@ -1,5 +1,7 @@
 //! A new song, begun while another one is open.
 
+mod first;
+
 use desktop::jam;
 use project::Project;
 use rune::{Key, Mods};
@@ -191,6 +193,62 @@ fn saving_a_new_song_asks_where_and_leaves_the_last_one_alone() {
     let open = Command::Open(second);
     desk.screen.update(|window, _| window.act(open));
     desk.screen.frame(0.1);
+    assert_eq!(desk.current().tracks.len(), 1);
+    assert_eq!(desk.current().tracks[0].name, "Track 1");
+    assert!(!desk.get("Edit").checked);
+    desk.click("Edit");
     assert!(desk.find("Rename Track 1").is_some());
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_player_can_enter_and_edit_the_first_note_without_leaving_the_keyboard() {
+    let mut desk = Desk::with(jam(), (1_100.0, 640.0));
+    desk.begin_anew();
+    assert!(desk.current().can_begin_clip());
+    let button = desk.get("New clip");
+    assert_eq!(button.role, "button");
+    assert!(button.focused);
+    assert!(button.description.contains("Bass"));
+    desk.key(Key::Enter, Mods::NONE);
+    assert_eq!(desk.first_problem(), None);
+    assert_eq!(desk.screen.state.studio.undo_name(), Some("New clip"));
+    assert_eq!(desk.screen.state.studio.slot(0, 0), project::Slot::Clip(0));
+    assert_eq!(desk.current().tracks[0].devices[0].kind, "bass");
+    assert_eq!(desk.current().tracks[0].placements, []);
+    assert_eq!(desk.current().clips[0].notes, []);
+    assert!(!desk.screen.state.studio.is_playing());
+    let roll = desk.get("Notes of Clip 1");
+    assert!(roll.focused);
+    assert!(roll.description.contains("Enter"));
+    for _ in 0..4 {
+        desk.key(Key::Right, Mods::NONE);
+    }
+    desk.key(Key::Up, Mods::NONE);
+    desk.key(Key::Enter, Mods::NONE);
+    let notes = &desk.current().clips[0].notes;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].at.ratio(), (1, 1));
+    assert_eq!(notes[0].length.ratio(), (1, 4));
+    assert_eq!(notes[0].key, 61);
+    desk.key(Key::Up, Mods::NONE);
+    desk.key(
+        Key::Right,
+        Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+    );
+    let edited = &desk.current().clips[0].notes[0];
+    assert_eq!(edited.key, 62);
+    assert_eq!(edited.length.ratio(), (1, 2));
+    for _ in 0..3 {
+        desk.key(Key::Command('z'), CMD);
+    }
+    assert_eq!(desk.current().clips[0].notes, []);
+    desk.key(Key::Command('z'), CMD);
+    assert!(desk.current().can_begin_clip());
+    assert!(desk.find("Notes of Clip 1").is_none());
+    assert!(desk.get("Undo").disabled);
+    assert!(desk.get("New clip").focused);
 }

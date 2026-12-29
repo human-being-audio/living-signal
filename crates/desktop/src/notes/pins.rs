@@ -101,17 +101,35 @@ impl NoteLane {
             .range_step(1.0)
     }
 
-    fn mark(self, active: bool, compact: bool, theme: &Theme) -> El {
+    pub(super) fn mark(self, active: bool, compact: bool, beside: bool, theme: &Theme) -> El {
         let lane = self.name();
         let ink = if active { theme.text } else { theme.quiet };
+        let symbol = |ink| match self {
+            Self::Velocity => crate::glyph::velocity(ink),
+            Self::Release => crate::glyph::release(ink),
+            Self::Tuning => crate::glyph::tuning(ink),
+            Self::Chance => crate::glyph::chance(ink),
+        };
         button(&format!("lane-{lane}"), &format!("Show {lane}"), theme)
             .role("radio")
             .checked(active)
             .px(if compact { 4.0 } else { 6.0 })
             .radius(2.0)
             .fill(if active { theme.on } else { theme.control })
+            .gap(if beside { 8.0 } else { 0.0 })
+            .children(beside.then(|| symbol(ink)))
             .child(text(lane).font(theme::label()).color(ink))
-            .children(active.then(|| el().absolute(5.0, 21.0).size(14.0, 2.0).fill(ink)))
+            .children(beside.then(|| el().grow(1.0)))
+            .children(active.then(|| {
+                if beside {
+                    el().absolute(0.0, 6.0)
+                        .size(2.0, 16.0)
+                        .radius(1.0)
+                        .fill(ink)
+                } else {
+                    el().absolute(5.0, 21.0).size(14.0, 2.0).fill(ink)
+                }
+            }))
             .press_on_return()
             .help(self.help())
             .on_key(move |window: &mut Window, key, tx| {
@@ -148,12 +166,17 @@ pub(super) fn controls(open: &Open, span: (i32, i32), compact: bool, theme: &The
         .role("radiogroup")
         .label("Note lane")
         .gap(1.0)
-        .children(lanes.map(|lane| lane.mark(open.lane == lane, compact, theme)));
+        .children(lanes.map(|lane| lane.mark(open.lane == lane, compact, false, theme)));
     row()
+        .key("note-values")
         .gap(4.0)
         .items_center()
         .child(buttons)
-        .child(fader(open, span, theme))
+        .child(
+            row()
+                .key("value-label")
+                .child(fader(open, span, None, theme)),
+        )
 }
 
 pub(super) fn inside(note: &Note, selected: bool, height: f32, look: (Paint, &Theme)) -> El {
@@ -175,7 +198,11 @@ pub(super) fn lane(
     (width, meter): (f32, Meter),
     theme: &Theme,
 ) -> El {
-    let lines = canvas(ruled(Shape::new(), (width, LANE), meter, open.beat, theme));
+    let mut lines = ruled(Shape::new(), (width, LANE), meter, open.beat, theme);
+    if open.writing.is_some() {
+        lines = spans(lines, width, open, notes, theme);
+    }
+    let lines = canvas(lines);
     let lines = lines.absolute(0.0, 0.0).size(width, LANE).a11y_hidden();
     let field = open.lane;
     let mut paper = el().size(width, LANE).hit().child(lines);
@@ -236,6 +263,31 @@ pub(super) fn lane(
         .child(paper.child(head(open, LANE, theme)).children(says))
 }
 
+/// The translucent field reaches to the end of a note. It carries
+/// no input. The cap at the onset remains the only handle, even for
+/// several notes on one step.
+fn spans(mut paper: Shape, width: f32, open: &Open, notes: &[Shown], theme: &Theme) -> Shape {
+    let lane = open.lane;
+    for ratio in [0.25, 0.5, 0.75] {
+        let y = (LANE * ratio).round();
+        paper = paper.rect([0.0, y, width, 1.0], theme.quiet.alpha(0.11));
+    }
+    for shown in notes {
+        let note = &shown.hit.note;
+        let high = lane.height(lane.read(note));
+        let left = beats(note.at) * open.beat;
+        let top = lane.origin() - high.max(0.0);
+        let width = (beats(note.length) * open.beat - 3.0).max(1.0);
+        let ink = ink(shown.selected, (shown.paint, theme));
+        paper = paper.rect([left + 1.0, top, width, high.abs()], ink.alpha(0.16));
+        paper = paper.rect(
+            [left + 1.0, lane.origin() - high - 1.0, width, 2.0],
+            ink.alpha(0.52),
+        );
+    }
+    paper
+}
+
 fn pin(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &Theme) -> El {
     let shown = &notes[index];
     let note = &shown.hit.note;
@@ -263,11 +315,17 @@ fn pin(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &Theme) -> El {
                 .size(PIN, high.abs())
                 .fill(ink),
         )
-        .children(
-            field
-                .caps(raw, high)
-                .map(|(y, height)| el().absolute(INSET, y).size(CAP, height).fill(ink)),
-        )
+        .children(field.caps(raw, high).map(|(y, height)| {
+            if open.writing.is_some() && height == PIN {
+                el().absolute(INSET, (y - 2.5).clamp(0.0, LANE - CAP))
+                    .size(CAP, CAP)
+                    .radius(CAP / 2.0)
+                    .fill(ink)
+                    .border(1.0, theme.ground)
+            } else {
+                el().absolute(INSET, y).size(CAP, height).fill(ink)
+            }
+        }))
         .on_step(move |window: &mut Window, by, tx| {
             window.take_pin(&steps[index].hit);
             window.step_value(by, tx.mods().shift, tx.mods().alt);
@@ -298,7 +356,12 @@ fn pin(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &Theme) -> El {
 
 /// The range is what the selection spans. A single tuning always starts
 /// at the center line. The amount still uses the full range of the song.
-fn fader(open: &Open, (low, high): (i32, i32), theme: &Theme) -> El {
+pub(super) fn fader(
+    open: &Open,
+    (low, high): (i32, i32),
+    dial: Option<rune::Color>,
+    theme: &Theme,
+) -> El {
     let field = open.lane;
     let shown = if !open.typed.is_empty() {
         open.typed.clone()
@@ -307,6 +370,68 @@ fn fader(open: &Open, (low, high): (i32, i32), theme: &Theme) -> El {
     } else {
         format!("{}–{}", field.words(low), field.words(high))
     };
+    let text_value = if shown.len() > 17 && open.typed.is_empty() {
+        "Mixed"
+    } else {
+        shown.as_str()
+    };
+    let help = format!(
+        "{} {} Shift for fine steps. Alt and arrows for one stored step.",
+        shown,
+        field.help()
+    );
+    let slider = field
+        .slider(open.last_value())
+        .key(VALUE)
+        .label(field.name())
+        .description_static(field.help())
+        .a11y_value(shown.as_str())
+        .help(&help)
+        .focusable(true)
+        .focus_ring(1.5, -1.0, theme.text)
+        .items_center();
+    let slider = if let Some(signal) = dial {
+        slider
+            .w_full()
+            .h(88.0)
+            .radius(7.0)
+            .hover_fill(theme.ground)
+            .cursor(Cursor::ResizeNs)
+            .child(super::dial::view(
+                field,
+                (low, high),
+                text_value,
+                signal,
+                theme,
+            ))
+    } else {
+        linear(slider, field, (low, high), text_value, theme)
+    };
+    slider
+        .on_drag(move |window: &mut Window, drag, tx| {
+            if drag.phase == Phase::Down {
+                tx.focus(VALUE, false);
+            }
+            let distance = if dial.is_some() {
+                drag.dx - drag.dy
+            } else {
+                drag.dx
+            };
+            window.pull_value(distance / FADER, drag);
+        })
+        .on_step(|window: &mut Window, by, tx| {
+            window.step_value(by, tx.mods().shift, tx.mods().alt);
+        })
+        .on_step_limit(|window: &mut Window, end, _| window.value_limit(end))
+        .on_focus_change(|window: &mut Window, focused, _| {
+            if !focused && let Some(open) = &mut window.open {
+                open.typed.clear();
+            }
+        })
+        .on_key(|window: &mut Window, key, _| window.key_on_value(key))
+}
+
+fn linear(slider: El, field: NoteLane, (low, high): (i32, i32), words: &str, theme: &Theme) -> El {
     let inside = FADER - 2.0;
     let place = |raw| {
         (field.height(raw) / REACH + if field == NoteLane::Tuning { 0.5 } else { 0.0 }) * inside
@@ -321,29 +446,10 @@ fn fader(open: &Open, (low, high): (i32, i32), theme: &Theme) -> El {
         .absolute(from.min(inside - 1.0), 0.0)
         .size((to - from).max(1.0), 22.0)
         .fill(theme.on);
-    let text_value = if shown.len() > 17 && open.typed.is_empty() {
-        "Mixed"
-    } else {
-        shown.as_str()
-    };
-    let help = format!(
-        "{} {} Shift for fine steps. Alt and arrows for one stored step.",
-        shown,
-        field.help()
-    );
-    field
-        .slider(open.last_value())
-        .key(VALUE)
-        .label(field.name())
-        .description_static(field.help())
-        .a11y_value(shown.as_str())
-        .help(&help)
-        .focusable(true)
-        .focus_ring(1.5, -1.0, theme.text)
+    slider
         .w(FADER)
         .h(24.0)
         .px(6.0)
-        .items_center()
         .fill(theme.control)
         .border(1.0, theme.ground)
         .clip_rounded(0.0)
@@ -354,21 +460,5 @@ fn fader(open: &Open, (low, high): (i32, i32), theme: &Theme) -> El {
                 .size(1.0, 4.0)
                 .fill(theme.text)
         }))
-        .child(text(text_value).font(theme::small()).color(theme.text))
-        .on_drag(move |window: &mut Window, drag, tx| {
-            if drag.phase == Phase::Down {
-                tx.focus(VALUE, false);
-            }
-            window.pull_value(drag.dx / FADER, drag);
-        })
-        .on_step(|window: &mut Window, by, tx| {
-            window.step_value(by, tx.mods().shift, tx.mods().alt);
-        })
-        .on_step_limit(|window: &mut Window, end, _| window.value_limit(end))
-        .on_focus_change(|window: &mut Window, focused, _| {
-            if !focused && let Some(open) = &mut window.open {
-                open.typed.clear();
-            }
-        })
-        .on_key(|window: &mut Window, key, _| window.key_on_value(key))
+        .child(text(words).font(theme::small()).color(theme.text))
 }

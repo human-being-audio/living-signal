@@ -54,6 +54,7 @@ impl Timeline {
                 if open.held.is_some() {
                     return None;
                 }
+                open.leave_fit();
                 (&mut open.beat, 8.0)
             }
         };
@@ -99,6 +100,7 @@ impl Timeline {
                     arranged.prepare_scroll(to.min(limit), scroll.viewport[0]);
                 }
                 (Self::Clip, Some(open)) => {
+                    open.place_head(&window.studio);
                     open.prepare_scroll(to.min(limit));
                 }
                 (Self::Clip, None) => {}
@@ -110,11 +112,31 @@ impl Timeline {
 }
 
 pub(crate) fn clip_buttons(compact: bool, theme: &Theme) -> El {
+    controls(compact, false, theme)
+}
+
+pub(crate) fn clip_keys(theme: &Theme) -> El {
+    controls(false, true, theme)
+}
+
+fn controls(compact: bool, beside: bool, theme: &Theme) -> El {
     let press = |key: &str, name: &str, words: &str, closer| {
         button(key, name, theme)
-            .w(24.0)
+            .size(
+                if beside { 32.0 } else { 24.0 },
+                if beside { 32.0 } else { 24.0 },
+            )
+            .px(0.0)
+            .radius(if beside { 5.0 } else { 3.0 })
+            .press_fill(theme.on)
             .press_on_return()
-            .child(text(words).font(theme::label()).color(theme.text))
+            .child(if !beside {
+                text(words).font(theme::label()).color(theme.text)
+            } else if closer {
+                crate::glyph::add(theme.text)
+            } else {
+                crate::glyph::minus(theme.text)
+            })
             .on_press(move |_: &mut Window, tx: &mut Tx| Timeline::Clip.step(closer, tx))
     };
     row()

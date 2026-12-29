@@ -45,7 +45,46 @@ fn move_to(window: &mut Window, at: Quarters, end: Quarters, tx: &mut Tx) {
     }
 }
 
+/// A small rail per grid step. The cursor is a down-pointing notch,
+/// the running position is a solid line through both editing lanes.
+fn rail(window: &Window, open: &Open, width: f32, theme: &Theme) -> El {
+    let step = beats(window.note_step()) * open.beat;
+    let beat = beats(window.clip_meter().beat()) * open.beat;
+    let mut rail = Shape::new();
+    if step >= 8.0 && width / step <= 4096.0 {
+        for i in 0..4096_u16 {
+            let x = f32::from(i) * step;
+            if x + 4.0 >= width {
+                break;
+            }
+            let end = (x + step).min(width);
+            let strong = ((x / beat).round() * beat - x).abs() < 0.01;
+            rail = rail.rounded_rect(
+                [x + 2.0, HEIGHT - 4.0, end - x - 4.0, 2.0],
+                0.75,
+                if strong { theme.quiet } else { theme.on },
+            );
+        }
+    }
+    let x = beats(open.cursor) * open.beat;
+    let mark = rail.fill(
+        [
+            [x - 4.5, HEIGHT - 7.0],
+            [x + 4.5, HEIGHT - 7.0],
+            [x, HEIGHT],
+        ],
+        theme.text,
+    );
+    canvas(mark)
+        .absolute(0.0, 0.0)
+        .size(width, HEIGHT)
+        .a11y_hidden()
+}
+
 fn ticks(window: &Window, open: &Open, width: f32, theme: &Theme) -> El {
+    if open.writing.is_some() {
+        return rail(window, open, width, theme);
+    }
     let meter = window.clip_meter();
     let mut marks = String::new();
     // Light marks for the grid. Beats are taller, bars tallest.
@@ -121,12 +160,24 @@ pub(crate) fn ruler(window: &Window, open: &Open, width: f32, theme: &Theme) -> 
         .on_step_limit(move |window: &mut Window, last, tx| {
             move_to(window, if last { end } else { Quarters::ZERO }, end, tx);
         });
+    if open.writing.is_some() {
+        strip = beats_between(strip, &meters, width, beat, theme);
+    }
+    let inset = if open.writing.is_some() { 4.0 } else { 3.0 };
     for (x, words) in bars::numbers(&meters, width, beat) {
         strip = strip.child(
             text(words)
-                .absolute(x + 3.0, 1.0)
-                .font(theme::small())
-                .color(theme.quiet)
+                .absolute(x + inset, 1.0)
+                .font(if open.writing.is_some() {
+                    theme::number()
+                } else {
+                    theme::small()
+                })
+                .color(if open.writing.is_some() {
+                    theme.text
+                } else {
+                    theme.quiet
+                })
                 .a11y_hidden(),
         );
     }
@@ -140,6 +191,10 @@ pub(crate) fn ruler(window: &Window, open: &Open, width: f32, theme: &Theme) -> 
         .size(1.5, HEIGHT - 16.0)
         .fill(theme.progress)
         .live_offset(&open.head)
+        .children(open.writing.as_ref().map(|_| {
+            let tab = Shape::new().fill_svg("M0 0H10V4L5 9L0 4Z", theme.progress);
+            canvas(tab).absolute(-4.0, -1.0).size(10.0, 9.0)
+        }))
         .a11y_hidden();
     row()
         .h(HEIGHT)
@@ -147,6 +202,33 @@ pub(crate) fn ruler(window: &Window, open: &Open, width: f32, theme: &Theme) -> 
         .fill(theme.ground)
         .child(corner)
         .child(strip.child(ticks(window, open, width, theme)).child(head))
+}
+
+/// Count the beats as well as the bars when they have room for a name.
+fn beats_between(mut strip: El, meters: &MeterMap, width: f32, scale: f32, theme: &Theme) -> El {
+    let meter = meters.meter_in(0);
+    let gap = beats(meter.beat()) * scale;
+    if gap < 66.0 || width / gap > 512.0 {
+        return strip;
+    }
+    for i in 1..=512_u16 {
+        let x = f32::from(i) * gap;
+        if x >= width - 42.0 {
+            break;
+        }
+        if i % u16::from(meter.beats()) != 0
+            && let Ok(at) = meter.beat().times(i64::from(i))
+        {
+            strip = strip.child(
+                text(exact_point(at, meters))
+                    .absolute(x + 4.0, 1.0)
+                    .font(theme::number())
+                    .color(theme.quiet)
+                    .a11y_hidden(),
+            );
+        }
+    }
+    strip
 }
 
 /// A broken line so the solid, moving playhead stays distinct.

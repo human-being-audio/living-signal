@@ -4,7 +4,7 @@
 use std::{collections::HashMap, fmt::Write};
 
 use project::Mix;
-use rune::{El, LineCap, LiveText, Pixels, Shape, canvas, el};
+use rune::{El, LineCap, LiveText, Pixels, Shape, canvas, canvas_with, el};
 use studio::{COLUMNS, Seen, Studio, Trace, Traces, decibels};
 
 use crate::{
@@ -107,6 +107,46 @@ impl Scopes {
         let scope = self.behind.get(&device);
         let words = scope.map(|scope| scope.words.clone());
         (framed(scope, size, look, theme), words)
+    }
+
+    /// A strip with other controls on either side. Both layers follow
+    /// its measured width. Even at the minimum size we see a whole bar.
+    pub(crate) fn strip(&self, track: Option<u64>, beats: u8, paint: Paint, theme: &Theme) -> El {
+        let line = theme.line;
+        let faint = theme.quiet.alpha(0.24);
+        let ticks = canvas_with(move |[width, height], _| {
+            let mut rule = Shape::new();
+            let y = (height / 2.0).floor();
+            let gap = width / f32::from(beats.max(1));
+            if gap >= 4.0 {
+                for i in 1..beats {
+                    let x = (f32::from(i) * gap).floor();
+                    rule = rule
+                        .rect([x, 0.0, 1.0, height], line)
+                        .rect([x, y - 3.0, 1.0, 7.0], faint);
+                }
+            }
+            if gap >= 32.0 {
+                for i in 0..beats {
+                    for quarter in 1..=3_u8 {
+                        let x = ((f32::from(i) + f32::from(quarter) * 0.25) * gap).floor();
+                        rule = rule.rect([x, y - 1.0, 1.0, 3.0], faint);
+                    }
+                }
+            }
+            rule.rect([0.0, y, width, 1.0], line)
+        });
+        let picture = self.all.get(&track).map(|scope| {
+            el().absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .pixels(&scope.picture)
+                .pixels_tint(paint.signal)
+        });
+        el().fill(theme.well)
+            .a11y_hidden()
+            .child(ticks.absolute(0.0, 0.0).w_full().h_full())
+            .children(picture)
     }
 
     /// The scope of a track, or of the mix, as large as this.

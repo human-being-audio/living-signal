@@ -2,10 +2,16 @@
 
 pub(crate) mod actions;
 mod chords;
+mod dial;
+mod entry;
+pub(crate) mod first;
 pub(crate) mod groove;
+mod inspector;
+mod keyboard;
 mod layers;
 mod pages;
 mod pins;
+mod tools;
 mod values;
 pub use values::NoteLane;
 mod pulling;
@@ -18,17 +24,16 @@ use layers::{note_view, shown};
 use pulling::{Marquee, draw};
 use std::fmt::Write;
 
-use project::{Clip, Edit, Hit, Named, Note, Project};
-use rune::{El, LineCap, Live, Shape, Tx, canvas, col, el, row, text};
-use studio::{Command, key_name, length};
+use project::{Clip, Edit, Hit, Note, Project};
+use rune::{El, LineCap, Live, Shape, canvas, col, el, row, text};
+use studio::{Command, key_name};
 use timing::{Meter, Quarters};
 
 use crate::{
-    Window, drops, naming,
+    Window, drops,
     selection::key,
-    shape,
     theme::{self, Theme},
-    transport::{button, word},
+    transport::button,
     waves,
 };
 
@@ -37,6 +42,8 @@ const HEIGHT: f32 = 250.0;
 const TOP: f32 = 30.0;
 pub(crate) const KEYS: f32 = 44.0;
 const KEY: f32 = 14.0;
+/// In a full-height editor there is room to read a pitch inside its note.
+const TALL: f32 = 26.0;
 const COUNT: u8 = touch::KEYS;
 
 /// The active clip, its companions and their shared selection.
@@ -47,6 +54,7 @@ pub(crate) struct Open {
     pages: pages::Pages,
     pub(crate) timing: Option<quantize::Preview>,
     pub(crate) beat: f32,
+    writing: Option<entry::Writing>,
     pub(crate) sources: sources::Sources,
     pub(crate) selected: Vec<Hit>,
     pub(crate) held: Option<Held>,
@@ -87,6 +95,21 @@ pub(crate) enum Held {
 }
 
 impl Open {
+    /// The position in the clip and the scale can change independently.
+    pub(crate) fn place_head(&self, studio: &studio::Studio) {
+        let x = studio.inside(self.clip).map_or(-10.0, |inside| {
+            inside * width(&studio.project().clips[self.clip], self.beat)
+        });
+        self.head.set([x, 0.0]);
+    }
+
+    const fn row_height(&self) -> f32 {
+        match &self.writing {
+            Some(writing) => writing.row_height(),
+            None => KEY,
+        }
+    }
+
     pub(crate) fn new(clip: usize) -> Self {
         Self {
             clip,
@@ -95,6 +118,7 @@ impl Open {
             pages: pages::Pages::default(),
             timing: None,
             beat: 88.0,
+            writing: None,
             sources: sources::Sources::default(),
             selected: vec![],
             held: None,
@@ -153,7 +177,7 @@ impl Open {
         } else {
             0.0
         };
-        (row_of(middle) + center - (HEIGHT - TOP) / 2.0).max(0.0)
+        (row_of(middle, KEY) + center - (HEIGHT - TOP) / 2.0).max(0.0)
     }
 }
 
@@ -167,8 +191,8 @@ fn edge(width: f32) -> f32 {
     7.0_f32.min(width * 0.4)
 }
 
-fn row_of(key: f32) -> f32 {
-    (f32::from(COUNT - 1) - key) * KEY
+fn row_of(key: f32, height: f32) -> f32 {
+    (f32::from(COUNT - 1) - key) * height
 }
 
 #[expect(
@@ -219,10 +243,13 @@ impl Window {
 }
 
 /// How much of the window it takes.
-pub(crate) fn height(window: &Window) -> f32 {
+pub(crate) fn height(window: &Window, room: f32) -> f32 {
     let clips = &window.studio.project().clips;
     let clip = window.open.as_ref().and_then(|open| clips.get(open.clip));
     clip.map_or(0.0, |clip| {
+        if window.open.as_ref().is_some_and(|o| o.writing.is_some()) {
+            return room.max(0.0);
+        }
         let sounds = if clip.sounds.is_empty() {
             0.0
         } else {
@@ -246,7 +273,7 @@ fn boundaries(
         if edge < width {
             sheet = sheet.child(
                 el().absolute(edge, 0.0)
-                    .size(width - edge, f32::from(COUNT) * KEY)
+                    .size(width - edge, f32::from(COUNT) * open.row_height())
                     .fill(theme.panel.alpha(0.48))
                     .a11y_hidden(),
             );
@@ -260,7 +287,7 @@ fn boundaries(
             };
             sheet = sheet.child(
                 el().absolute(edge, 0.0)
-                    .size(1.0, f32::from(COUNT) * KEY)
+                    .size(1.0, f32::from(COUNT) * open.row_height())
                     .fill(color)
                     .a11y_hidden(),
             );
@@ -269,7 +296,13 @@ fn boundaries(
     sheet
 }
 
-pub(crate) fn view(window: &Window, open: &Open, clip: &Clip, available: f32, theme: &Theme) -> El {
+pub(crate) fn view(
+    window: &Window,
+    open: &Open,
+    clip: &Clip,
+    (available, height): (f32, f32),
+    theme: &Theme,
+) -> El {
     let project = window.studio.project();
     let longest = open
         .layers(project)
@@ -277,31 +310,35 @@ pub(crate) fn view(window: &Window, open: &Open, clip: &Clip, available: f32, th
         .max()
         .unwrap_or(clip.length);
     let (width, meter) = (beats(longest) * open.beat, window.clip_meter());
-    let paper = paper(clip, width, open.beat, meter, window.note_step(), theme).on_drag(draw);
+    let paper = paper(clip, width, open, meter, window.note_step(), theme).on_drag(draw);
     let mut sheet = el()
         .key("sheet")
-        .size(width, f32::from(COUNT) * KEY)
-        .child(paper);
+        .size(width, f32::from(COUNT) * open.row_height())
+        .child(keyboard::guide(paper, open))
+        .children(keyboard::highlight(window, open, width, theme))
+        .children(keyboard::preview(window, open, theme));
     let page = open.pages.visible(available);
     let (shown, span) = shown(window, open, clip, meter, page, theme);
     sheet = boundaries(sheet, open, project, clip, width, theme);
     for i in 0..shown.len() {
         sheet = sheet.child(note_view(&shown, i, open, theme));
     }
+    sheet = sheet.children(entry::marker(window, open, theme));
     if let Some(Held::Marquee(area)) = open.held {
         sheet = sheet.child(area.outline(theme));
     }
-    let head = head(open, f32::from(COUNT) * KEY, theme);
-    let cursor = ruler::cursor(open, f32::from(COUNT) * KEY, theme);
+    let head = head(open, f32::from(COUNT) * open.row_height(), theme);
+    let cursor = ruler::cursor(open, f32::from(COUNT) * open.row_height(), theme);
     let sounds = waves::lane(window, open, clip, theme);
     let pins = pins::lane(open, &shown, (width, meter), theme);
-    let controls = bar(window, open, clip, span, available, theme);
     let scroll = el()
         .key("notes")
         .role("listbox")
         .multiselectable(true)
         .label(format!("Notes of {}", clip.name))
-        .description_static(if open.sources.len() > 1 {
+        .description_static(if open.writing.is_some() {
+            "Move with arrows. Enter adds a note. Arrows move selected notes. Shift with Left or Right changes length. Escape clears the selection."
+        } else if open.sources.len() > 1 {
             "Clip time. Draw in the active clip. Shift+Enter adds or removes a note on any track."
         } else {
             "Enter selects a note. Shift+Enter adds it to the selection or removes it."
@@ -309,7 +346,8 @@ pub(crate) fn view(window: &Window, open: &Open, clip: &Clip, available: f32, th
         // Return moves focus here. Select All now means notes, even if the
         // placement above is still highlighted.
         .on_key(|window: &mut Window, key, tx| {
-            key.is_command('a') && window.press_on_notes(key)
+            entry::press(window, key, tx)
+                || key.is_command('a') && window.press_on_notes(key)
                 || actions::press(window, key, tx, true)
         })
         .on_a11y_action(move |window: &mut Window, key, action, tx| {
@@ -342,20 +380,57 @@ pub(crate) fn view(window: &Window, open: &Open, clip: &Clip, available: f32, th
                 .children(sounds)
                 .child(
                     row()
-                        .child(piano(theme))
+                        .child(keyboard::keys(window,open, theme))
                         .child(sheet.child(head).child(cursor)),
                 )
                 .child(pins),
         );
+    let scroll = entry::layout(scroll, window, open);
+    editor(window, open, clip, (available, height), span, scroll, theme)
+}
+
+fn editor(
+    window: &Window,
+    open: &Open,
+    clip: &Clip,
+    (available, height): (f32, f32),
+    span: (i32, i32),
+    scroll: El,
+    theme: &Theme,
+) -> El {
     let editor = col()
         .key("editor")
         .w_full()
-        .h(height(window))
+        .h(height)
         .min_h(0.0)
         .shrink()
-        .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
-        .child(controls)
-        .child(scroll);
+        .border_sides([1.0, 0.0, 0.0, 0.0], theme.line);
+    let tools = || tools::bar(window, open, clip, span, available, theme);
+    let editor = if open.writing.is_some() {
+        let beside = clip.sounds.is_empty() && inspector::fits(available, height);
+        // Keep both the roll and the value being typed mounted as the
+        // controls change sides. Rune keys are local to their parent.
+        let (page, controls) = if beside {
+            (
+                row(),
+                inspector::panel(window, open, clip, span, height, theme),
+            )
+        } else {
+            (col(), tools())
+        };
+        let page = page
+            .key("note-page")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(controls)
+            .child(scroll.shrink().min_w(0.0));
+        editor
+            .children(first::strip(window, open, beside, theme))
+            .child(page)
+    } else {
+        editor.child(tools()).child(scroll)
+    };
     drops::on_clip(editor, open.clip)
 }
 
@@ -365,129 +440,6 @@ pub(crate) fn head(open: &Open, height: f32, theme: &Theme) -> El {
         .size(1.0, height)
         .fill(theme.progress)
         .live_offset(&open.head)
-}
-
-/// Clip, grid, note values and zoom.
-fn bar(
-    window: &Window,
-    open: &Open,
-    clip: &Clip,
-    span: (i32, i32),
-    available: f32,
-    theme: &Theme,
-) -> El {
-    let (index, bars, meter) = (open.clip, clip.length, window.clip_meter());
-    let bar = meter.bar();
-    let resize = move |by: i64| {
-        move |window: &mut Window| {
-            let by = bar.times(by).unwrap_or_default();
-            let length = bars.plus(by).unwrap_or(bars);
-            if length >= bar {
-                window.act(Command::Edit(Edit::Length {
-                    clip: index,
-                    length,
-                }));
-            }
-        }
-    };
-    let small = |key: &str, name: &str, words: &str| {
-        button(key, name, theme).child(text(words).font(theme::label()).color(theme.text))
-    };
-    let named = Named::Clip(index);
-    let compact = available < 1040.0;
-    let gap = if compact { 3.0 } else { 8.0 };
-    let separate = !clip.sounds.is_empty() && available < 1340.0;
-    let limit = if compact { 172.0 } else { 240.0 };
-    let name = button("clip-name", &format!("Rename {}", clip.name), theme)
-        .max_w(limit)
-        .help(&clip.name)
-        .child(
-            text(&clip.name)
-                .font(theme::label())
-                .color(theme.text)
-                .shrink()
-                .truncate(),
-        );
-    let name = if open.sources.len() > 1 {
-        sources::chooser(window, open, compact, theme)
-    } else {
-        name.on_press(move |window: &mut Window, tx: &mut Tx| window.name(named, tx))
-    };
-    let tools = row()
-        .h(TOP)
-        .px(3.0)
-        .gap(gap)
-        .items_center()
-        .child(naming::field(window, named, limit.min(160.0), theme).unwrap_or(name))
-        .child(word(&length(bars, meter), theme))
-        .child(small("shorter", "One bar shorter", "−").on_press(resize(-1)))
-        .child(small("longer", "One bar longer", "+").on_press(resize(1)))
-        .child(crate::edit_grid::button(window, true, theme))
-        .child(
-            small(
-                "sound",
-                &format!("Choose a sound for {}", clip.name),
-                "Sound",
-            )
-            .on_press(move |_: &mut Window, tx: &mut Tx| drops::choose(tx, index)),
-        )
-        .children(crate::sound_edits::opener(clip, theme))
-        .children(crate::anchors::opener(clip, compact, theme))
-        .children((!clip.sounds.is_empty()).then(|| {
-            if window.studio.project().take_lanes(clip.id).is_some() {
-                return small(
-                    "open-lanes",
-                    &format!("Take lanes for {}", clip.name),
-                    "Take lanes",
-                )
-                .has_popup(rune::HasPopup::Dialog)
-                .help("Choose phrases from the recorded passes")
-                .on_press(crate::comping::source);
-            }
-            let called = format!("Delete sound from {}", clip.name);
-            small("remove-sound", &called, "Delete sound").on_press(move |window: &mut Window| {
-                window.act(Command::Edit(Edit::RemoveSounds(index)));
-            })
-        }));
-    let lane = row()
-        .items_center()
-        .gap(gap)
-        .child(pins::controls(open, span, compact, theme))
-        .child(crate::zoom::clip_buttons(compact && !separate, theme));
-    if separate {
-        // Give the waveform actions the whole strip. A long source
-        // name must not push the note controls out of reach.
-        col()
-            .w_full()
-            .child(tool_strip(window, tools, gap, theme))
-            .child(lane.px(8.0).h(TOP))
-    } else {
-        tool_strip(window, tools.child(lane), gap, theme)
-    }
-}
-
-/// Leave the way out in sight even while the other controls scroll.
-fn tool_strip(window: &Window, tools: El, gap: f32, theme: &Theme) -> El {
-    row()
-        .w_full()
-        .h(TOP)
-        .items_center()
-        .px(5.0)
-        .gap(gap)
-        .child(
-            el().key("clip-tools")
-                .h_full()
-                .grow(1.0)
-                .min_w(0.0)
-                .scroll_x()
-                .child(tools),
-        )
-        .children(groove::shortcut(window, theme))
-        .child(
-            button("close-notes", "Close notes", theme)
-                .child(shape::close(theme.text))
-                .on_press(|window: &mut Window| window.open = None),
-        )
 }
 
 /// The names of the keys, which stay in sight.
@@ -501,7 +453,7 @@ fn piano(theme: &Theme) -> El {
         let key = octave * 12;
         piano = piano.child(
             text(key_name(key).as_str())
-                .absolute(8.0, row_of(key.into()))
+                .absolute(8.0, row_of(key.into(), KEY))
                 .font(theme::small())
                 .color(theme.quiet),
         );
@@ -510,22 +462,37 @@ fn piano(theme: &Theme) -> El {
 }
 
 /// The empty sheet: a line for every beat, and a darker row for every black key.
-fn paper(clip: &Clip, width: f32, scale: f32, meter: Meter, step: Quarters, theme: &Theme) -> El {
+fn paper(clip: &Clip, width: f32, open: &Open, meter: Meter, step: Quarters, theme: &Theme) -> El {
+    let height = f32::from(COUNT) * open.row_height();
+    let scale = open.beat;
+    let shape = if open.writing.is_some() {
+        keyboard::grid(width, open, meter, step, theme)
+    } else {
+        stripes(width, scale, meter, step, theme)
+    };
+    canvas(shape)
+        .key("paper")
+        .role("img")
+        .label(if open.writing.is_some() {
+            format!("Note grid of {}", clip.name)
+        } else {
+            format!("Empty sheet of {}", clip.name)
+        })
+        .size(width, height)
+        .hit()
+}
+
+fn stripes(width: f32, scale: f32, meter: Meter, step: Quarters, theme: &Theme) -> Shape {
     let height = f32::from(COUNT) * KEY;
     let mut black = String::new();
     for key in (0..COUNT).filter(|key| matches!(key % 12, 1 | 3 | 6 | 8 | 10)) {
-        let y = row_of(key.into());
+        let y = row_of(key.into(), KEY);
         // Writing to text can't fail.
         let _always = write!(black, "M0 {y} H{width} V{} H0 Z ", y + KEY);
     }
     let shape = Shape::new().fill_svg(&black, theme.control);
     let shape = crate::edit_grid::grid_lines(shape, (width, height), scale, step, theme);
-    canvas(ruled(shape, (width, height), meter, scale, theme))
-        .key("paper")
-        .role("img")
-        .label(format!("Empty sheet of {}", clip.name))
-        .size(width, height)
-        .hit()
+    ruled(shape, (width, height), meter, scale, theme)
 }
 
 /// A line for every beat, and a stronger one for every bar.
@@ -536,6 +503,22 @@ pub(crate) fn ruled(
     scale: f32,
     theme: &Theme,
 ) -> Shape {
+    beats_and_bars(
+        shape,
+        (width, height),
+        meter,
+        scale,
+        [theme.over_control, theme.quiet],
+    )
+}
+
+fn beats_and_bars(
+    shape: Shape,
+    (width, height): (f32, f32),
+    meter: Meter,
+    scale: f32,
+    [beat, bar]: [rune::Color; 2],
+) -> Shape {
     let (mut lines, mut bars) = (String::new(), String::new());
     let count = steps_in(width, scale, meter.beat());
     for beat in 0..=count {
@@ -545,6 +528,6 @@ pub(crate) fn ruled(
         let _always = write!(to, "M{x} 0 V{height} ");
     }
     shape
-        .stroke_svg(&lines, 1.0, LineCap::Butt, theme.over_control)
-        .stroke_svg(&bars, 1.0, LineCap::Butt, theme.quiet)
+        .stroke_svg(&lines, 1.0, LineCap::Butt, beat)
+        .stroke_svg(&bars, 1.0, LineCap::Butt, bar)
 }

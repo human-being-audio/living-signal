@@ -19,6 +19,7 @@ use std::{cell::Cell, collections::HashSet};
 
 use edit::{moved, stretched, take};
 use select::Marquee;
+pub(crate) use thumbnail::clip_overview;
 use thumbnail::small_notes;
 
 use model::Source;

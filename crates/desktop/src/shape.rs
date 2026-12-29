@@ -86,13 +86,6 @@ pub(crate) fn input(color: Color) -> El {
     drawn(shape.stroke_svg(STAND, 1.0, LineCap::Round, color))
 }
 
-/// A metronome, with its arm on the way over.
-pub(crate) fn metronome(color: Color) -> El {
-    let body = "M7 4.2 L7.9 8.3 H1.1 L2.9 0.7 H5.4";
-    let shape = Shape::new().stroke_svg(body, 1.0, LineCap::Round, color);
-    drawn(shape.stroke_svg("M4.5 6.2 L8.2 0.9", 1.0, LineCap::Round, color))
-}
-
 /// Headphones beside the microphone or recording dot.
 pub(crate) fn monitor(color: Color) -> El {
     let band = "M1 6 V4.5 A3.5 3.5 0 0 1 8 4.5 V6";
@@ -152,17 +145,6 @@ pub(crate) fn ramp(color: Color) -> El {
 pub(crate) fn hold(color: Color) -> El {
     let step = "M0.5 7.5 L6 7.5 L6 1.5 L8.5 1.5";
     drawn(Shape::new().stroke_svg(step, 1.2, LineCap::Round, color))
-}
-
-/// An arrow that turns back, or on again.
-pub(crate) fn undo(color: Color) -> El {
-    let arrow = "M3 1 L1 3 L3 5 M1 3 L6 3 A2.5 2.5 0 0 1 6 8 L3.5 8";
-    drawn(Shape::new().stroke_svg(arrow, 1.2, LineCap::Round, color))
-}
-
-pub(crate) fn redo(color: Color) -> El {
-    let arrow = "M6 1 L8 3 L6 5 M8 3 L3 3 A2.5 2.5 0 0 0 3 8 L5.5 8";
-    drawn(Shape::new().stroke_svg(arrow, 1.2, LineCap::Round, color))
 }
 
 /// Hand a track back to the Arrangement: an arrow onto a line.

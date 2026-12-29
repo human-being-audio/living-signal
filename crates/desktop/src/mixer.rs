@@ -466,9 +466,14 @@ pub(crate) fn fader(window: &Window, which: Which, knob: Knob, width: f32, theme
         .border(1.0, theme.ground)
         .clip_rounded(0.0)
         .cursor(Cursor::ResizeEw)
-        .child(fill);
+        .children((knob != Knob::Tempo).then_some(fill));
     let (mark, shown) = short_value(window, knob, &words, typed.is_some(), theme);
-    let words = text(shown).font(theme::small()).color(theme.text);
+    let (fader, words) = if knob == Knob::Tempo {
+        (tempo_field(fader, theme), text(shown).font(theme::number()))
+    } else {
+        (fader, text(shown).font(theme::small()))
+    };
+    let words = words.color(theme.text);
     let turned = window.turning.as_ref();
     let is_free = turned.is_none_or(|turned| (turned.which, turned.knob) != (which, knob));
     let words = if knob == Knob::Tempo && typed.is_none() && is_free {
@@ -499,6 +504,19 @@ pub(crate) fn fader(window: &Window, which: Which, knob: Knob, width: f32, theme
         .child(words)
         .on_drag(move |window: &mut Window, drag, _| window.turn(which, knob, drag, drag.dx, width))
         .on_key(move |window: &mut Window, key, _| window.key_on_fader(which, knob, key))
+}
+
+fn tempo_field(fader: El, theme: &Theme) -> El {
+    fader
+        .h(36.0)
+        .px(3.0)
+        .gap(2.0)
+        .justify_center()
+        .fill(theme.well)
+        .hover_fill(theme.control)
+        .press_fill(theme.over_control)
+        .border(0.0, theme.well)
+        .clip_rounded(6.0)
 }
 
 /// The full value is spoken. Leave room for the name on a narrow strip.

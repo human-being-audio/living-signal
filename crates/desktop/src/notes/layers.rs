@@ -8,12 +8,12 @@ use std::{
 };
 
 use project::{Clip, Hit, Note};
-use rune::{Cursor, El, Key, el};
+use rune::{Cursor, El, Key, el, text};
 use studio::{exact_point, key_name, length};
 use timing::{Meter, MeterMap};
 
 use super::pages::Page;
-use super::{Held, KEY, Open, Window, beats, edge, pins, pulling::take, row_of};
+use super::{Held, Open, Window, beats, edge, pins, pulling::take, row_of};
 use crate::selection::key;
 use crate::theme::{Paint, Theme};
 
@@ -25,6 +25,7 @@ pub(crate) struct Shown {
     /// It stays the same while the note is pulled.
     pub(crate) key: String,
     active: bool,
+    sounding: bool,
 }
 
 /// Keep Tab in clip order. Only notes being pulled come to the front.
@@ -39,6 +40,7 @@ pub(super) fn shown(
     let meters = MeterMap::from(meter);
     let song = window.studio.project();
     let multiple = open.sources.len() > 1;
+    let sounding = open.writing.is_some() && window.studio.inside(open.clip).is_some();
     let is_new = matches!(open.held, Some(Held::New { .. }));
     let preview = open.timing.is_some() || !matches!(open.held, None | Some(Held::Marquee(_)));
     let selected: HashSet<_> = open.selected.iter().map(key).collect();
@@ -83,6 +85,7 @@ pub(super) fn shown(
         }
         all.push(Shown {
             active: hit.clip == active.id,
+            sounding,
             key: format!("{}-{}", hit.clip, hit.note.number),
             hit,
             paint: *paint,
@@ -136,6 +139,7 @@ pub(super) fn shown(
 /// to the same snapshot. A note can carry a lot of extra fields.
 pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &Theme) -> El {
     let scale = open.beat;
+    let height = open.row_height();
     let shown = &notes[index];
     let Shown {
         hit,
@@ -153,18 +157,32 @@ pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &
         beats(note.at) * scale,
         (beats(note.length) * scale).max(3.0),
     );
-    let grip = selected.then(|| {
+    let grip = (*selected && (open.writing.is_none() || width < 42.0)).then(|| {
         el().absolute((edge(width) - 3.0).max(0.0) / 2.0, 2.0)
-            .size(3.0, KEY - 6.0)
+            .size(3.0, height - 6.0)
             .fill(theme.ground)
             .border(0.75, theme.text)
             .a11y_hidden()
     });
     let handle = el()
         .absolute(width - edge(width), 0.0)
-        .size(edge(width), KEY)
+        .size(edge(width), height)
         .children(grip)
         .cursor(Cursor::ResizeEw);
+    let handle = if open.writing.is_some() && width >= 42.0 {
+        let ink = if *selected {
+            theme.well
+        } else if shown.sounding {
+            paint.ink
+        } else {
+            theme.text
+        };
+        handle
+            .hover_fill(ink.alpha(0.19))
+            .press_fill(ink.alpha(0.29))
+    } else {
+        handle
+    };
     el().key(format!("pitch-{key}"))
         .role("option")
         .label(name.as_str())
@@ -177,17 +195,19 @@ pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &
             }
         })
         .focus_ring(1.5, 0.0, theme.text)
-        .absolute(x, row_of(note.key.into()))
-        .size(width, KEY)
-        .clip_rounded(2.0)
+        .absolute(x, row_of(note.key.into(), height))
+        .size(width, height)
+        .clip_rounded(if open.writing.is_some() { 4.0 } else { 2.0 })
         .fill(if shown.active { paint.idle } else { theme.well })
         .border(1.0, if shown.active { theme.ground } else { outline })
         .cursor(Cursor::Pointer)
-        .children(
-            shown
-                .active
-                .then(|| pins::inside(note, *selected, KEY - 2.0, (paint, theme))),
-        )
+        .children(shown.active.then(|| {
+            if open.writing.is_some() && width >= 42.0 {
+                face(shown, width - 2.0, height - 2.0, theme)
+            } else {
+                pins::inside(note, *selected, height - 2.0, (paint, theme))
+            }
+        }))
         .child(handle)
         .on_key(move |window: &mut Window, key, tx| {
             if key.key != Key::Enter {
@@ -203,4 +223,51 @@ pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &
             take(window, &own[index].hit, drag);
             window.keep_roll_focus(before, tx);
         })
+}
+
+/// The upright at the onset shows velocity even in a chord. The
+/// paired grooves at the other end are inside the actual resize zone.
+fn face(shown: &Shown, width: f32, height: f32, theme: &Theme) -> El {
+    let note = &shown.hit.note;
+    let velocity = f32::from(note.velocity.get()) / f32::from(u16::MAX);
+    let paint = shown.paint;
+    let (ground, ink, accent) = if shown.selected {
+        (theme.text, theme.well, theme.well)
+    } else if shown.sounding {
+        (theme.sounding_note(paint, velocity), paint.ink, paint.ink)
+    } else {
+        (paint.idle, theme.text, paint.drawn)
+    };
+    let up = (height - 4.0) * velocity;
+    let mut marks = rune::Shape::new()
+        .rounded_rect([2.0, 2.0, 2.5, height - 4.0], 1.0, accent.alpha(0.24))
+        .rounded_rect(
+            [2.0, height - 2.0 - up.max(1.0), 2.5, up.max(1.0)],
+            1.0,
+            accent,
+        );
+    if !shown.selected && !shown.sounding {
+        // The thin edge keeps the full length legible on a dim stage.
+        marks = marks.rect([2.0, 1.0, width - 4.0, 1.0], accent);
+    }
+    let handle = if shown.selected { ink } else { ink.alpha(0.76) };
+    if width > 45.0 {
+        for x in [width - 5.0, width - 3.0] {
+            marks = marks.rect([x, height / 2.0 - 4.0, 1.0, 8.0], handle);
+        }
+    }
+    rune::row()
+        .absolute(0.0, 0.0)
+        .size(width, height)
+        .fill(ground)
+        .radius(3.0)
+        .items_center()
+        .child(rune::canvas(marks).absolute(0.0, 0.0).size(width, height))
+        .child(el().w(9.0))
+        .child(
+            text(key_name(note.key))
+                .font(crate::theme::keycap())
+                .color(ink),
+        )
+        .a11y_hidden()
 }

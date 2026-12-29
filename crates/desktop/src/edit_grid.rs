@@ -159,6 +159,10 @@ fn key(clip: bool) -> &'static str {
 }
 
 pub(crate) fn button(window: &Window, clip: bool, theme: &Theme) -> El {
+    grid_button(window, clip, false, theme)
+}
+
+pub(crate) fn grid_button(window: &Window, clip: bool, beside: bool, theme: &Theme) -> El {
     let grid = &window.edit_grid;
     let name = if clip {
         "Clip grid"
@@ -185,7 +189,16 @@ pub(crate) fn button(window: &Window, clip: bool, theme: &Theme) -> El {
         .a11y_value(value.as_str())
         .press_on_return()
         .gap(5.0)
-        .child(text("Grid").font(theme::small()).color(theme.quiet))
+        .child(
+            text("Grid")
+                .font(if beside {
+                    theme::label()
+                } else {
+                    theme::small()
+                })
+                .color(if beside { theme.text } else { theme.quiet }),
+        )
+        .children(beside.then(|| el().grow(1.0)))
         .child(text(words.as_str()).font(theme::label()).color(theme.text))
         .on_press(move |window: &mut Window, tx: &mut Tx| {
             window.show_grid(clip);
@@ -282,6 +295,16 @@ pub(crate) fn grid_lines(
     step: Quarters,
     theme: &Theme,
 ) -> Shape {
+    divisions(shape, (width, height), beat, step, theme.control)
+}
+
+pub(crate) fn divisions(
+    shape: Shape,
+    (width, height): (f32, f32),
+    beat: f32,
+    step: Quarters,
+    ink: rune::Color,
+) -> Shape {
     let gap = beat * beats(step);
     if gap < 5.0 || width / gap > 16_384.0 {
         return shape;
@@ -294,5 +317,5 @@ pub(crate) fn grid_lines(
         }
         let _always = write!(lines, "M{x} 0 V{height} ");
     }
-    shape.stroke_svg(&lines, 1.0, LineCap::Butt, theme.control)
+    shape.stroke_svg(&lines, 1.0, LineCap::Butt, ink)
 }

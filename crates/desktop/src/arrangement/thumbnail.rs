@@ -3,11 +3,54 @@
 use super::ROW;
 use crate::notes::beats;
 use project::{Clip, Placement};
-use rune::{Color, El, LineCap, Shape, canvas_with};
+use rune::{Color, El, LineCap, Shape, canvas, canvas_with, el};
 use timing::Quarters;
 
 /// More than this in one clip are too small to tell apart.
 const MOST_NOTES: usize = 200;
+
+/// The same miniature, before a placement. It shows the saved edits,
+/// not uncommitted drags. The hairline is the note cursor in clip time.
+pub(crate) fn clip_overview(
+    clip: &Clip,
+    cursor: Quarters,
+    meter: timing::Meter,
+    paint: crate::theme::Paint,
+    theme: &crate::theme::Theme,
+) -> El {
+    const W: f32 = 192.0;
+    const H: f32 = 48.0;
+    let beat = W / beats(clip.length).max(0.001);
+    let mut grid = Shape::new();
+    let gap = beat * beats(meter.beat());
+    if gap >= 5.0 {
+        for i in 0..=40_u8 {
+            let x = (f32::from(i) * gap).round();
+            if x >= W {
+                break;
+            }
+            let bar = i % meter.beats() == 0;
+            grid = grid.rect(
+                [x, 4.0, 1.0, H - 8.0],
+                if bar { theme.over_control } else { theme.line },
+            );
+        }
+    }
+    let line = (beats(cursor) * beat).clamp(0.0, W - 1.0);
+    let notes = note_shape(clip, Quarters::ZERO, beat, W, paint.signal);
+    el().w_full()
+        .h(H)
+        .fill(theme.well)
+        .clip_rounded(5.0)
+        .child(canvas(grid).absolute(8.0, 0.0).size(W, H))
+        .child(canvas(notes).absolute(8.0, -4.0).size(W, H))
+        .child(
+            el().absolute(8.0 + line, 4.0)
+                .size(1.0, H - 8.0)
+                .fill(theme.text),
+        )
+        .a11y_hidden()
+}
 
 /// Every note of the clip as a line, over and over until the clip ends.
 pub(super) fn small_notes(

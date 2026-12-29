@@ -7,12 +7,13 @@ use project::{Hit, Note, Project};
 use rune::{Drag, El, Phase, Tx, el};
 use timing::Quarters;
 
-use super::{COUNT, Held, KEY, Open, beats, edge, row_of, steps_in};
+use super::{COUNT, Held, Open, beats, edge, row_of, steps_in};
 use crate::{Window, selection::key, theme::Theme};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Marquee {
     beat: f32,
+    height: f32,
     left: f32,
     top: f32,
     right: f32,
@@ -20,11 +21,12 @@ pub(crate) struct Marquee {
 }
 
 impl Marquee {
-    fn of(drag: &Drag, beat: f32) -> Self {
+    fn of(drag: &Drag, beat: f32, height: f32) -> Self {
         let x = drag.x.clamp(0.0, drag.w);
         let y = drag.y.clamp(0.0, drag.h);
         Self {
             beat,
+            height,
             left: drag.start_x.min(x),
             top: drag.start_y.min(y),
             right: drag.start_x.max(x),
@@ -43,11 +45,11 @@ impl Marquee {
 
     pub(super) fn touches(self, note: &Note) -> bool {
         let x = beats(note.at) * self.beat;
-        let y = row_of(note.key.into());
+        let y = row_of(note.key.into(), self.height);
         x < self.right
             && x + (beats(note.length) * self.beat).max(3.0) > self.left
             && y < self.bottom
-            && y + KEY > self.top
+            && y + self.height > self.top
     }
 
     pub(super) fn extend(self, open: &Open, song: &Project) -> Vec<Hit> {
@@ -88,16 +90,17 @@ impl Window {
 pub(super) fn draw(window: &mut Window, drag: &mut Drag, _: &mut Tx) {
     let step = window.note_step();
     let Some(open) = &mut window.open else { return };
+    let height = open.row_height();
     let alt = drag.press_mods.alt;
     match drag.phase {
         Phase::Down => {
             open.typed.clear();
             if drag.press_mods.shift {
-                open.held = Some(Held::Marquee(Marquee::of(drag, open.beat)));
+                open.held = Some(Held::Marquee(Marquee::of(drag, open.beat, height)));
                 return;
             }
             let at = window.edit_grid.before(drag.x, open.beat, step, alt);
-            let down = steps_in(drag.y, KEY, Quarters::whole(1));
+            let down = steps_in(drag.y, height, Quarters::whole(1));
             let key = u8::try_from(i64::from(COUNT) - 1 - down).unwrap_or(0);
             open.held = Some(Held::New {
                 at,
@@ -110,14 +113,16 @@ pub(super) fn draw(window: &mut Window, drag: &mut Drag, _: &mut Tx) {
             Some(Held::New { by, .. }) => {
                 *by = window.edit_grid.delta(drag.dx, open.beat, step, alt);
             }
-            Some(Held::Marquee(area)) => *area = Marquee::of(drag, open.beat),
+            Some(Held::Marquee(area)) => *area = Marquee::of(drag, open.beat, height),
             _ => {}
         },
         Phase::Up if drag.cancelled() => open.held = None,
         Phase::Up => {
             window.arranged.selected.clear();
             if matches!(open.held, Some(Held::Marquee(_))) {
-                open.select(Marquee::of(drag, open.beat).extend(open, window.studio.project()));
+                open.select(
+                    Marquee::of(drag, open.beat, height).extend(open, window.studio.project()),
+                );
             } else {
                 window.drop_notes();
             }
@@ -161,7 +166,7 @@ pub(super) fn take(window: &mut Window, note: &Hit, drag: &Drag) {
             let Some(open) = &mut window.open else { return };
             let delta = window.edit_grid.delta(drag.dx, open.beat, step, alt);
             #[expect(clippy::cast_possible_truncation, reason = "a place on screen")]
-            let up = -(drag.dy / KEY).round() as i64;
+            let up = -(drag.dy / open.row_height()).round() as i64;
             match &mut open.held {
                 Some(Held::Move { by, keys }) => (*by, *keys) = (delta, up),
                 Some(Held::Stretch { by, .. }) => *by = delta,

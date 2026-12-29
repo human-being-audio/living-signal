@@ -505,6 +505,17 @@ A take that went round a loop has a second line: `3 passes`, `Capture means pass
 
 New waits for the same things as Open and says so in the same words. A new song has no tracks, scenes or devices. It goes at 120 BPM in 4/4, is called `Untitled`, and Save asks where to put it. It holds nothing that somebody would have to delete first. `Edit` shows how to add a track. The jam opens only when the program starts with nothing to recover.
 
+In the [first clip prototype](proposals/first-clip.md) a fresh empty
+song leaves Edit or Map, stays stopped and gives the keys to **New
+clip**. Return makes one empty bar on a new Bass track in the current
+view. The manual steps in `Edit` stay available.
+
+In this editor the outlined step shows where Return adds a note.
+The arrows move it in time and pitch. Shift with Left or Right changes
+its length. On an existing note Return selects it. The same keys now
+edit the selection. Escape leaves the selection, then returns to the
+slot or placement. Review this path before extending it to other clips.
+
 Quitting never asks whether to save. The work is kept and there again the next time, as unsaved as it was.
 
 ### 11. One action per command

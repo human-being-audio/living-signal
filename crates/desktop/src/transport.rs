@@ -1,4 +1,5 @@
 mod buffers;
+mod clock;
 mod outputs;
 
 use std::cmp::Reverse;
@@ -7,20 +8,15 @@ pub(crate) use buffers::Buffers;
 
 use project::Does;
 use rune::{Align, Cx, El, HasPopup, ScrollSpec, Side, Tx, col, el, row, text};
-use studio::{Command, Studio, latency, point};
+use studio::{Command, Studio, latency};
 
 use crate::{
-    Window, inputs,
-    mixer::{Knob, fader},
-    shape, signature, takes,
+    Window, glyph, inputs, shape, takes,
     theme::{self, Theme},
     window::{self, Menu, Showing, Stage},
 };
 
 pub(crate) const HEIGHT: f32 = 50.0;
-
-/// How wide the scope of the mix is.
-const SCOPE: f32 = 168.0;
 
 /// How many tracks the list of devices goes into. The slowest come first.
 const MOST: usize = 4;
@@ -41,7 +37,9 @@ const WORDS: f32 = 108.0;
 /// The strip along the top: where the song is, what has gone wrong, and the song
 /// itself.
 pub(crate) fn view(window: &Window, cx: &Cx<Window>, theme: &Theme) -> El {
+    let theme = &theme.instrument();
     let studio = &window.studio;
+    let wide = cx.window_size().0 >= 1200.0;
     // The room that the system takes for closing the window and so on.
     let inset = cx.titlebar_inset();
     let is_free = cx.layout_with(FREE, |rect| rect[2] >= SENTENCE);
@@ -61,12 +59,20 @@ pub(crate) fn view(window: &Window, cx: &Cx<Window>, theme: &Theme) -> El {
         .h(HEIGHT)
         .pl(inset + 8.0)
         .pr(8.0)
-        .gap(6.0)
+        .gap(4.0)
         .items_center()
         .fill(theme.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
-        .children(place(window, theme))
-        .child(row().gap(1.0).children(views(window, theme)))
+        .children(clock::place(window, cx, theme))
+        .child(
+            row()
+                .px(2.0)
+                .py(2.0)
+                .gap(1.0)
+                .fill(theme.ground)
+                .radius(7.0)
+                .children(views(window, wide, theme)),
+        )
         .children(crate::arrangement::slicing::opener(window, theme))
         .child(takes::beside(window, capture(window, theme), theme))
         .children(inputs::status(window, theme))
@@ -75,7 +81,7 @@ pub(crate) fn view(window: &Window, cx: &Cx<Window>, theme: &Theme) -> El {
         // What is in it takes no room from the rest, so a problem moves nothing either.
         .child(el().key(FREE).h_full().grow(1.0).child(sentence))
         .children(jobs(studio, cx, theme))
-        .children(song(window, theme))
+        .children(song(window, wide, theme))
         .children(mark.flatten())
 }
 
@@ -128,7 +134,15 @@ fn problem_button(window: &Window, has_room: bool, theme: &Theme) -> Option<El> 
 
 /// The pad can be chosen before there is a take.
 fn capture(window: &Window, theme: &Theme) -> El {
-    let capture = button("capture", "Capture", theme);
+    let enabled = window.stage == Stage::Map || window.studio.can_capture();
+    let ink = if enabled { theme.text } else { theme.quiet };
+    let capture = button("capture", "Capture", theme)
+        .px(5.0)
+        .gap(5.0)
+        .radius(5.0)
+        .fill(theme.panel)
+        .press_fill(theme.on)
+        .child(glyph::capture(ink));
     if window.stage != Stage::Map && !window.studio.can_capture() {
         return capture.disabled(true).child(word("Capture", theme));
     }
@@ -143,14 +157,28 @@ fn capture(window: &Window, theme: &Theme) -> El {
 }
 
 /// The two views of the song.
-fn views(window: &Window, theme: &Theme) -> [El; 2] {
+fn views(window: &Window, wide: bool, theme: &Theme) -> [El; 2] {
     let view = |name: &str, showing: Showing| {
         let on = window.showing == showing;
+        let ink = if on { theme.text } else { theme.quiet };
         button(&format!("show-{name}"), &format!("Show {name}"), theme)
+            .h(30.0)
+            .px(if wide { 10.0 } else { 6.0 })
+            .gap(7.0)
+            .radius(5.0)
             .checked(on)
-            .fill(if on { theme.on } else { theme.control })
-            .child(text(name).font(theme::label()).color(theme.text))
-            .on_press(move |window: &mut Window| window.show(showing))
+            .fill(if on { theme.on } else { theme.ground })
+            .hover_fill(if on { theme.on } else { theme.over_control })
+            .press_fill(theme.on)
+            .children(wide.then(|| match showing {
+                Showing::Launcher => glyph::launcher(ink),
+                Showing::Arrangement => glyph::arrangement(ink),
+            }))
+            .child(text(name).font(theme::label()).color(ink))
+            .on_press(move |window: &mut Window, tx: &mut Tx| {
+                window.show(showing);
+                crate::notes::first::focus(window, tx);
+            })
     };
     [
         view("Launcher", Showing::Launcher),
@@ -158,96 +186,24 @@ fn views(window: &Window, theme: &Theme) -> [El; 2] {
     ]
 }
 
-/// Play, where it is, how fast it goes and how late it is heard.
-fn place(window: &Window, theme: &Theme) -> [El; 5] {
-    let studio = &window.studio;
-    let (name, mark) = if studio.is_playing() {
-        ("Stop", shape::stop(theme.text))
-    } else {
-        ("Play", shape::play(theme.text))
-    };
-    let play = button("play", name, theme).child(mark);
-    let play = window.on_stage(play, Does::PlayOrStop, theme);
-    let play = if window.stage == Stage::Map {
-        let mapped = window.mapped(Does::PlayOrStop);
-        let mapped = text(mapped.as_str()).font(theme::small()).color(theme.text);
-        play.gap(6.0).child(mapped)
-    } else {
-        play.w(34.0)
-    };
-    let place = text("1.1.1")
-        .key("place")
-        .role("timer")
-        .label("Position")
-        .a11y_value(point(window.bar(), studio.meters()).as_str())
-        .w(78.0)
-        .font(theme::clock())
-        .color(theme.text)
-        .live_text(&window.place);
-    let (kind, whole) = match window.inputs.longest() {
-        Some(delay) => ("Monitor", delay.time()),
-        None => ("Latency", latency(studio.latency(), studio.sample_rate())),
-    };
-    let slow = button("latency", &format!("{kind} {whole}"), theme)
-        .gap(6.0)
-        .press_on_return()
-        .expanded(window.buffers.is_some())
-        .description("Buffer size and latency")
-        .child(word(kind, theme))
-        .child(text(whole.as_str()).font(theme::label()).color(theme.text))
-        .on_press(|window: &mut Window, tx: &mut Tx| {
-            window.show_latency(window.buffers.is_none());
-            if let Some(buffers) = window.buffers {
-                buffers.focus(tx);
-            }
-        });
-    let tempo = fader(window, None, Knob::Tempo, 72.0, theme);
-    let on = studio.project().region.on;
-    let repeat = word_button("Loop", true, theme, |window, _| window.switch_loop());
-    let repeat = repeat
+fn switch(key: &str, name: &str, on: bool, theme: &Theme) -> El {
+    button(key, name, theme)
+        .help(name)
+        .size(31.0, 32.0)
+        .px(0.0)
+        .radius(6.0)
         .checked(on)
-        .fill(if on { theme.on } else { theme.control });
-    let bars = signature::field(window, theme);
-    let paint = window.paint(None, theme);
-    // What leaves the speakers is in sight whatever else is shown.
-    let scope = window
-        .scopes
-        .view(None, (SCOPE, 34.0), (window.beats(), paint), theme);
-    let number = studio.project().tracks.len();
-    let loud = window.meters.view(number, (5.0, 34.0), paint, theme);
-    // In a small window it makes room before anything that can be pressed does, and so
-    // does the gap in front of it.
-    let sound = row()
-        .w(SCOPE + 19.0)
-        .min_w(0.0)
-        .shrink_by(1_000.0)
-        .gap(2.0)
-        .clip_rounded(0.0)
-        .child(el().w(4.0).shrink_by(0.0))
-        .child(scope.shrink_by(0.0))
-        .child(loud.shrink_by(0.0));
-    let place = row()
-        .min_w(78.0)
-        .shrink_by(1_000_000.0)
-        .items_center()
-        .child(place.shrink_by(0.0))
-        .child(sound);
-    let click = metronome(studio.has_metronome(), theme);
-    let play = row().gap(1.0).children([play, repeat, click]);
-    [play, place, tempo, bars, slow]
-}
-
-/// There is no room for its name in the smallest window.
-fn metronome(on: bool, theme: &Theme) -> El {
-    button("metronome", "Metronome", theme)
-        .checked(on)
-        .fill(if on { theme.on } else { theme.control })
-        .child(shape::metronome(theme.text))
-        .on_press(|window: &mut Window| window.switch_metronome())
+        .fill(if on { theme.text } else { theme.panel })
+        .hover_fill(if on {
+            theme.over_key()
+        } else {
+            theme.over_control
+        })
+        .press_fill(if on { theme.quiet } else { theme.on })
 }
 
 /// The song's name, and what can be done to it.
-fn song(window: &Window, theme: &Theme) -> [El; 5] {
+fn song(window: &Window, wide: bool, theme: &Theme) -> [El; 5] {
     let studio = &window.studio;
     let called = studio.name();
     let name = if studio.is_unsaved() {
@@ -256,23 +212,25 @@ fn song(window: &Window, theme: &Theme) -> [El; 5] {
         called.clone()
     };
     let mapping = window.stage == Stage::Map;
-    let map = word_button("Map", true, theme, |window, _| {
-        window.map(window.stage != Stage::Map);
-    });
-    let map = map
-        .checked(mapping)
-        .fill(if mapping { theme.on } else { theme.control });
-    let editing = window.stage == Stage::Edit;
-    let edit = word_button("Edit", true, theme, |window, _| {
-        window.set_stage(if window.stage == Stage::Edit {
-            Stage::Play
-        } else {
-            Stage::Edit
+    let mode = |name: &str, on, icon: fn(_) -> El| {
+        let ink = if on { theme.well } else { theme.text };
+        switch(&name.to_lowercase(), name, on, theme)
+            .h(24.0)
+            .w(if wide { 57.0 } else { 35.0 })
+            .gap(5.0)
+            .children(wide.then(|| icon(ink)))
+            .child(text(name).font(theme::label()).color(ink))
+    };
+    let map = mode("Map", mapping, glyph::map)
+        .on_press(|window: &mut Window| window.map(window.stage != Stage::Map));
+    let edit =
+        mode("Edit", window.stage == Stage::Edit, glyph::edit).on_press(|window: &mut Window| {
+            window.set_stage(if window.stage == Stage::Edit {
+                Stage::Play
+            } else {
+                Stage::Edit
+            });
         });
-    });
-    let edit = edit
-        .checked(editing)
-        .fill(if editing { theme.on } else { theme.control });
     let step = |name: &str, what: Option<&str>, command: Command| {
         let color = if what.is_some() {
             theme.text
@@ -280,11 +238,17 @@ fn song(window: &Window, theme: &Theme) -> [El; 5] {
             theme.quiet
         };
         let shape = if name == "Undo" {
-            shape::undo
+            glyph::undo
         } else {
-            shape::redo
+            glyph::redo
         };
         button(&name.to_lowercase(), name, theme)
+            .size(28.0, 32.0)
+            .radius(5.0)
+            .px(0.0)
+            .fill(theme.panel)
+            .press_fill(theme.on)
+            .help(name)
             .description(what.unwrap_or_default())
             .child(shape(color))
             .disabled(what.is_none())
@@ -292,17 +256,30 @@ fn song(window: &Window, theme: &Theme) -> [El; 5] {
     };
     let (undo, redo) = (studio.undo_name(), studio.redo_name());
     let project = button("project", "Project", theme)
+        .h(24.0)
+        .radius(5.0)
+        .press_fill(theme.on)
         .description(called.as_str())
+        .help("Project")
         .has_popup(HasPopup::Menu)
         .expanded(window.menu == Some(Menu::Project))
         .shrink()
-        .min_w(38.0)
+        .min_w(42.0)
+        // A long title must not displace the cause of a delay or the
+        // progress of an export. The menu keeps the full title.
+        .max_w(208.0)
+        .gap(2.0)
+        .pl(8.0)
+        .pr(6.0)
         .child(
             text(name.as_str())
                 .font(theme::label())
                 .color(theme.text)
+                .min_w(0.0)
+                .shrink()
                 .truncate(),
         )
+        .child(shape::unfolded(theme.text))
         .on_press(|window: &mut Window| window.menu = Some(Menu::Project));
     [
         step("Undo", undo, Command::Undo),

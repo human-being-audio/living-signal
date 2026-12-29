@@ -90,6 +90,7 @@ impl Window {
             .max()
             .unwrap_or_default();
         open.cursor = open.cursor.min(end);
+        open.fit_if_requested(end, &self.studio);
         if open.timing.is_some() {
             // A change elsewhere can move a neighbour that limits a chord.
             // Do not apply a preview based on a different project.

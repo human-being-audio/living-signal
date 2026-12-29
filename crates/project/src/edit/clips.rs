@@ -20,7 +20,7 @@ use std::collections::HashSet;
 use timing::{OutOfRange, Quarters};
 use touch::KEYS;
 
-use super::tracks::into;
+use super::{Edit, tracks::into};
 use crate::{Clip, Id, Note, Placement, Project, Slot};
 
 /// What new clips are called, before their number.
@@ -124,6 +124,32 @@ impl Project {
     pub(super) fn bar_at(&self, place: Quarters) -> Quarters {
         let meters = self.meters().unwrap_or_default();
         meters.meter_at(place).unwrap_or_default().bar()
+    }
+
+    /// A first clip must never write over anything, even if the song
+    /// changed after the player pressed the button.
+    #[must_use]
+    pub fn can_begin_clip(&self) -> bool {
+        self.tracks.is_empty() && self.scenes.is_empty() && self.clips.is_empty()
+    }
+
+    pub(super) fn first_clip(&mut self, at: Option<Quarters>) -> Result<(), &'static str> {
+        if !self.can_begin_clip() {
+            return Ok(());
+        }
+        let mut next = self.clone();
+        next.make(&Edit::AddTrack)?;
+        if let Some(at) = at {
+            next.new_clip_at(0, at);
+        } else {
+            next.make(&Edit::AddScene)?;
+            next.new_clip(0, 0);
+        }
+        if next.clips.is_empty() {
+            return Err("There is no room for a clip at Start");
+        }
+        *self = next;
+        Ok(())
     }
 
     fn empty_clip(&self, length: Quarters) -> Clip {

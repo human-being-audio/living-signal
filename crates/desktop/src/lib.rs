@@ -14,6 +14,7 @@ mod devices;
 mod drops;
 mod edit_grid;
 mod finding;
+mod glyph;
 mod grid;
 mod inputs;
 mod lane;

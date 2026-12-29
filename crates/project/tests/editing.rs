@@ -11,6 +11,23 @@ fn q(top: i64, bottom: u32) -> Quarters {
     Quarters::new(top, bottom).expect("a real fraction")
 }
 
+#[test]
+fn a_failed_or_repeated_first_clip_cannot_leave_an_extra_track() {
+    let mut song = Project::default();
+    let original = song.clone();
+    let invalid = Edit::FirstClip { at: Some(q(-1, 1)) };
+    assert!(song.try_apply(&invalid).is_err());
+    assert_eq!(song, original);
+    let first = Edit::FirstClip { at: None };
+    for initial in [Edit::AddTrack, Edit::AddScene, first.clone()] {
+        let mut song = original.clone();
+        song.try_apply(&initial).unwrap();
+        let before = song.clone();
+        song.try_apply(&first).unwrap();
+        assert_eq!(song, before);
+    }
+}
+
 /// In sixteenths.
 fn note(at: i64, length: i64, key: u8) -> Note {
     Note {

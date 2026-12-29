@@ -6,6 +6,8 @@
 mod comping;
 #[path = "stills/faders.rs"]
 mod faders;
+#[path = "stills/first.rs"]
+mod first;
 #[path = "stills/groove.rs"]
 mod groove;
 #[path = "stills/joins.rs"]
@@ -530,6 +532,10 @@ fn without_sound(name: &str) -> Window {
         "edit" => window.edit(),
         "project" => window.show_project(),
         "new" => window.act(Command::New),
+        "first-clip" | "first-notes" | "first-play" | "first-arrangement" | "first-manual"
+        | "first-manual-notes" | "first-note" => {
+            window = first::still(name);
+        }
         "devices" => window.show_devices(1),
         "controls" => window.show_controls(1, 0),
         "faders" | "fader-choices" | "fader-lanes" | "automation" | "held" | "held-lanes" => {
@@ -679,5 +685,8 @@ fn map(window: &mut Window) {
 fn main() {
     let name = std::env::args().skip_while(|arg| arg != "--still").nth(1);
     let name = name.unwrap_or_default();
+    if name == "first-review" {
+        return first::review();
+    }
     app(move || playing(&name).unwrap_or_else(|| stopped(&name))).run();
 }

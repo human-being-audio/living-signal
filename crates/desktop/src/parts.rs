@@ -104,6 +104,9 @@ impl Window {
     /// Go along with an edit, or with another song.
     pub(crate) fn follow(&mut self, before: &Parts, after: &Parts) {
         if before.opened != after.opened {
+            if self.studio.project().can_begin_clip() {
+                self.stage = crate::window::Stage::Play;
+            }
             self.arranged = crate::arrangement::Arranged::default();
             (self.open, self.menu) = (None, None);
             (self.turning, self.adjusting) = (None, None);

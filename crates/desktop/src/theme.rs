@@ -138,6 +138,77 @@ impl Theme {
         }
     }
 
+    /// Neutral graphite and porcelain surfaces for the full-height
+    /// editor and its transport. The hue and contrast of a track stay
+    /// the same in the Launcher. Increased-contrast edges stay put too.
+    pub(crate) fn instrument(self) -> Self {
+        let gray = |l| oklch_mapped(l, 0.008, 263.0);
+        let [base, panel, well, control, hover, on] = if self.is_dark {
+            [0.189, 0.23, 0.15, 0.275, 0.335, 0.385]
+        } else {
+            [0.91, 0.955, 0.985, 0.88, 0.83, 0.79]
+        };
+        Self {
+            ground: gray(base),
+            panel: gray(panel),
+            well: gray(well),
+            control: gray(control),
+            over_control: gray(hover),
+            on: gray(on),
+            ..self
+        }
+    }
+
+    /// The inverted keys are still legible below the pointer, in
+    /// particular the dark key on the light ground.
+    pub(crate) fn over_key(&self) -> Color {
+        self.text.mix(self.quiet, 0.56)
+    }
+
+    /// White keys, lettering and the top of the black keys. Keep the
+    /// naturals below the brightness of the text on a dark stage.
+    pub(crate) fn piano(&self) -> (Color, Color, Color) {
+        if self.is_dark {
+            (self.quiet.mix(self.control, 0.24), self.well, self.control)
+        } else {
+            (self.well, self.text, self.quiet)
+        }
+    }
+
+    /// Even the small note names should clear 7:1. Keep the hue and
+    /// move the ground only as far as this takes, in linear light.
+    pub(crate) fn note_ground(&self, paint: Paint) -> Color {
+        let ink = paint.ink.luminance() + 0.05;
+        let signal = paint.signal.luminance() + 0.05;
+        if signal.max(ink) >= 7.0 * signal.min(ink) {
+            return paint.signal;
+        }
+        let target = if self.is_dark { ink * 7.01 } else { ink / 7.01 };
+        let amount = (target - signal) / (self.text.luminance() + 0.05 - signal);
+        paint.signal.mix(self.text, amount.clamp(0.0, 1.0))
+    }
+
+    /// A harder attack brings more of the signal up to the surface.
+    /// Muted tracks keep their neutral face, whatever the attack.
+    pub(crate) fn sounding_note(&self, paint: Paint, velocity: f32) -> Color {
+        if paint.ink == self.text {
+            return paint.signal;
+        }
+        let mut light = paint;
+        if self.is_dark {
+            let [l, a, b, alpha] = light.signal.to_oklab();
+            light.signal = Color::from_oklab_mapped([
+                (l + 0.04 + 0.09 * velocity).min(0.94),
+                a * 1.13,
+                b * 1.13,
+                alpha,
+            ]);
+        } else {
+            light.signal = light.signal.mix(self.text, 0.15 * velocity);
+        }
+        self.note_ground(light)
+    }
+
     /// What a track of some hue looks like while it can be heard.
     #[must_use]
     pub fn paint(&self, hue: u16) -> Paint {
@@ -218,9 +289,33 @@ pub fn tiny() -> TextStyle {
     TextStyle::new(9.5, 500.0).features(DIGITS)
 }
 
+/// A pitch on a key or on a note.
+pub(crate) fn keycap() -> TextStyle {
+    TextStyle::new(11.5, 550.0).features(DIGITS)
+}
+
 #[must_use]
 pub fn clock() -> TextStyle {
-    TextStyle::new(20.0, 500.0).features(DIGITS)
+    TextStyle::new(19.0, 550.0)
+        .mono()
+        .tracking(-0.6)
+        .features(DIGITS)
+}
+
+/// Figures in a stepper or on the ruler.
+pub(crate) fn number() -> TextStyle {
+    TextStyle::new(12.0, 550.0)
+        .mono()
+        .tracking(-0.25)
+        .features(DIGITS)
+}
+
+pub(crate) fn legend() -> TextStyle {
+    TextStyle::new(10.0, 600.0).tracking(1.0).features(DIGITS)
+}
+
+pub(crate) fn heading() -> TextStyle {
+    TextStyle::new(16.0, 600.0).tracking(-0.3).features(DIGITS)
 }
 
 #[cfg(test)]
@@ -231,6 +326,78 @@ mod tests {
     fn contrast(one: Color, other: Color) -> f32 {
         let [one, other] = [one, other].map(|color| color.luminance() + 0.05);
         one.max(other) / one.min(other)
+    }
+
+    #[test]
+    fn the_keys_and_note_names_are_legible_on_every_track() {
+        for dark in [false, true] {
+            let plain = Theme::of(dark);
+            for theme in [plain, plain.stronger()] {
+                let (white, black, _) = theme.piano();
+                for (ink, ground) in [
+                    (black, white),
+                    (theme.well, theme.text),
+                    (theme.well, theme.quiet),
+                ] {
+                    assert!(contrast(ink, ground) >= 7.0);
+                }
+                let check = |paint: Paint| {
+                    let sounding = theme.note_ground(paint);
+                    assert!(contrast(paint.ink, sounding) >= 7.0);
+                    assert!(contrast(theme.text, paint.idle) >= 7.0);
+                };
+                check(theme.hushed());
+                for hue in 0..360 {
+                    check(theme.paint(hue));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_instrument_keeps_labels_and_signals_clear() {
+        for dark in [false, true] {
+            let base = Theme::of(dark);
+            for (theme, quiet) in [
+                (base.instrument(), 4.5),
+                (base.stronger().instrument(), 7.0),
+            ] {
+                let (bed, legend, cap) = theme.piano();
+                assert!(contrast(legend, bed) >= 7.0);
+                assert!(contrast(cap, bed) >= 3.0, "sharp key on {bed:?}");
+                for under in [
+                    theme.panel,
+                    theme.well,
+                    theme.ground,
+                    theme.control,
+                    theme.on,
+                ] {
+                    assert!(contrast(theme.text, under) >= 7.0);
+                    assert!(contrast(theme.quiet, under) >= quiet, "{dark}, {under:?}");
+                }
+                for key in [theme.text, theme.over_key(), theme.quiet] {
+                    assert!(contrast(theme.well, key) >= 7.0, "{dark}, {key:?}");
+                }
+                let muted = theme.hushed();
+                for velocity in [0.0, 0.5, 1.0] {
+                    assert_eq!(theme.sounding_note(muted, velocity), muted.signal);
+                }
+                for hue in 0..360 {
+                    let paint = theme.paint(hue);
+                    for velocity in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                        let face = theme.sounding_note(paint, velocity);
+                        assert!(
+                            contrast(paint.ink, face) >= 7.0,
+                            "{dark}, {hue}, {velocity}"
+                        );
+                    }
+                    for under in [theme.well, theme.panel, theme.ground, theme.control] {
+                        assert!(contrast(paint.drawn, under) >= 3.0, "{dark}, {hue}");
+                        assert!(contrast(paint.signal, under) >= 3.0, "{dark}, {hue}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

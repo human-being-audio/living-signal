@@ -269,6 +269,7 @@ impl Window {
             self.follow(&before, &after);
             self.parts = after;
             self.tidy_clips();
+            self.check_first_clip();
             self.tidy_notes();
         }
         self.takes.look(&self.studio);
@@ -298,6 +299,7 @@ impl Window {
     }
 
     pub(crate) fn set_stage(&mut self, stage: Stage) {
+        self.leave_first_clip();
         self.clear_previews();
         self.stage = stage;
         self.act(Command::Learn(None));
@@ -327,6 +329,7 @@ impl Window {
     }
 
     pub(crate) fn show(&mut self, showing: Showing) {
+        self.leave_first_clip();
         self.clear_previews();
         if self.showing != showing {
             self.arranged.forget_rows();
@@ -392,11 +395,7 @@ impl Window {
         let x = beats(position) * self.arranged.beat();
         self.arranged.head.set([x, 0.0]);
         if let Some(open) = &self.open {
-            let clip = self.studio.project().clips.get(open.clip);
-            let width = clip.map_or(0.0, |clip| notes::width(clip, open.beat));
-            let inside = self.studio.inside(open.clip);
-            let x = inside.map_or(-10.0, |inside| inside * width);
-            open.head.set([x, 0.0]);
+            open.place_head(&self.studio);
         }
         let still = now.map(|now| Now {
             position: Quarters::ZERO,
@@ -554,8 +553,9 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     window.waves.turn();
     window.mix_paints(&theme);
     let size = cx.window_size();
-    let below = notes::height(window) + devices::height(window, size.1);
-    let height = size.1 - transport::HEIGHT - below;
+    let room = size.1 - transport::HEIGHT - devices::height(window, size.1);
+    let editor = notes::height(window, room);
+    let height = room - editor;
     // Only sound moves.
     let whole = col()
         .instant_changes()
@@ -569,11 +569,17 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
             Showing::Launcher => Some(grid::view(window, height, &theme)),
             Showing::Arrangement if height < crate::ruler::RULER + 1.0 => None,
             Showing::Arrangement => Some(arrangement::view(window, &theme)),
-        });
+        })
+        .children(notes::first::start(window, size, &theme));
     let clips = &window.studio.project().clips;
     let whole = whole.children(window.open.as_ref().and_then(|open| {
         let clip = clips.get(open.clip)?;
-        Some(notes::view(window, open, clip, size.0, &theme))
+        let theme = if window.writing_first_clip() {
+            theme.instrument()
+        } else {
+            theme
+        };
+        Some(notes::view(window, open, clip, (size.0, editor), &theme))
     }));
     let whole = whole.children(devices::view(window, size, &theme));
     let latencies = |buffers| transport::latencies(window, buffers, size.1, &theme);

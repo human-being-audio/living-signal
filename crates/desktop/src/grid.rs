@@ -22,7 +22,7 @@ use crate::{
 };
 
 const ROW: f32 = 24.0;
-const SCENES: f32 = 150.0;
+pub(crate) const SCENES: f32 = 150.0;
 const TRACK: f32 = 118.0;
 
 /// The band of color over a column, and below its name the scope.
@@ -97,7 +97,19 @@ pub(crate) fn view(window: &Window, height: f32, theme: &Theme) -> El {
         .scroll_xy()
         .directional_focus()
         // The strips are always at the bottom, however few rows there are.
-        .child(grid.min_h_frac(1.0).child(el().grow(1.0)).child(below))
+        .child(
+            grid.min_h_frac(1.0)
+                .child(
+                    el().grow(1.0).children(
+                        window
+                            .studio
+                            .project()
+                            .can_begin_clip()
+                            .then(|| el().w(SCENES - 1.0).h_full().fill(theme.panel)),
+                    ),
+                )
+                .child(below),
+        )
 }
 
 /// What there is room for in the Launcher.
@@ -351,9 +363,70 @@ fn scene(window: &Window, index: usize, places: Option<&Places>, theme: &Theme) 
     scene
 }
 
-fn slot_key(window: &Window, track: usize, scene: usize) -> String {
+pub(crate) fn slot_key(window: &Window, track: usize, scene: usize) -> String {
     let (track, scene) = (window.track_id(track), window.scene_id(scene));
     format!("slot-{track}-{scene}")
+}
+
+/// Use the actual slot in the first clip editor. Its launch time, keyboard
+/// mapping and progress must stay the same as on the full stage.
+pub(crate) fn first_slot(window: &Window, theme: &Theme) -> El {
+    let called = title(&window.studio, 0, 0);
+    slot(window, 0, 0, None, theme)
+        .help(format!("Launch {called}"))
+        .description(format!("Launch {called}"))
+}
+
+fn slot_mark(
+    window: &Window,
+    (track, index): (usize, usize),
+    mark: Mark,
+    ink: Color,
+    ready: Color,
+    theme: &Theme,
+) -> (El, String, String) {
+    let studio = &window.studio;
+    let play = if window.writing_first_clip() {
+        crate::glyph::play
+    } else {
+        shape::play
+    };
+    match mark {
+        Mark::Empty | Mark::Ready => {
+            let ready = match studio.slot(track, index) {
+                Slot::BackToArrangement => shape::back(theme.quiet),
+                Slot::Clip(_) => play(ready),
+                Slot::Stop | Slot::Empty => shape::stop(theme.quiet),
+            };
+            (ready, String::new(), String::new())
+        }
+        Mark::Playing => (play(ink), String::new(), "playing".into()),
+        Mark::Queued { at, held } => {
+            let state = format!("plays at {}", studio.launch_point(track, at, held));
+            (shape::queued(theme.text), studio.point(at, false), state)
+        }
+        Mark::Stopping { at, held } => {
+            let state = format!("stops at {}", studio.launch_point(track, at, held));
+            (shape::stopping(ink), studio.point(at, false), state)
+        }
+    }
+}
+
+fn slot_name(called: &str, mark: Mark, writing: bool, joined: bool) -> El {
+    let words = if writing && mark == Mark::Ready {
+        text(format!("Launch {called}"))
+    } else if joined {
+        text(format!("× {called}"))
+    } else {
+        text(called)
+    };
+    words
+        .font(if writing {
+            theme::title()
+        } else {
+            theme::label()
+        })
+        .truncate()
 }
 
 fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, theme: &Theme) -> El {
@@ -368,25 +441,7 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     let paint = window.paint(Some(track), theme);
     let is_on = matches!(mark, Mark::Playing | Mark::Stopping { .. }) && has_clip;
     let ink = if is_on { paint.ink } else { theme.text };
-    let (drawn, lands, state) = match mark {
-        Mark::Empty | Mark::Ready => {
-            let ready = match studio.slot(track, index) {
-                Slot::BackToArrangement => shape::back(theme.quiet),
-                Slot::Clip(_) => shape::play(paint.drawn),
-                Slot::Stop | Slot::Empty => shape::stop(theme.quiet),
-            };
-            (ready, String::new(), String::new())
-        }
-        Mark::Playing => (shape::play(ink), String::new(), "playing".into()),
-        Mark::Queued { at, held } => {
-            let state = format!("plays at {}", studio.launch_point(track, at, held));
-            (shape::queued(theme.text), studio.point(at, false), state)
-        }
-        Mark::Stopping { at, held } => {
-            let state = format!("stops at {}", studio.launch_point(track, at, held));
-            (shape::stopping(ink), studio.point(at, false), state)
-        }
-    };
+    let (drawn, lands, state) = slot_mark(window, (track, index), mark, ink, paint.drawn, theme);
     let does = Does::LaunchSlot {
         track: short(track),
         row: short(index),
@@ -394,7 +449,14 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     let place = places
         .filter(|_| has_clip)
         .map(|p| p.clip(window, index, track, called, theme));
-    let width = if place.is_some() { TRACK - ROW } else { TRACK };
+    let writing = window.writing_first_clip();
+    let (width, height) = if writing {
+        (146.0, 34.0)
+    } else if place.is_some() {
+        (TRACK - ROW, ROW)
+    } else {
+        (TRACK, ROW)
+    };
     let cell = Cell {
         key: slot_key(window, track, index),
         name: window.labels.slot(track, index, called),
@@ -404,19 +466,26 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     // A clip has the color of its track, and in full only while it is heard.
     let clip = studio.clip(track, index);
     let joined = clip.is_some_and(|clip| clip.sounds.iter().any(|cut| cut.crossfade.is_some()));
-    let words = if joined {
-        text(format!("× {called}"))
-    } else {
-        text(called)
-    };
-    let words = words.font(theme::label()).truncate();
-    let mut slot = cell.view(window, theme).a11y_value(state).child(drawn);
+    let words = slot_name(called, mark, writing, joined);
+    let mut slot = cell
+        .view(window, theme)
+        .h(height)
+        .a11y_value(state)
+        .child(drawn);
+    if writing {
+        slot = slot.clip_rounded(6.0).px(11.0).gap(10.0);
+    }
     if joined && window.stage != Stage::Map {
         slot = slot.description_static("Crossfade");
     }
     slot = if is_on {
-        slot.fill(paint.signal)
-            .hover_fill(paint.signal)
+        let signal = if writing {
+            theme.note_ground(paint)
+        } else {
+            paint.signal
+        };
+        slot.fill(signal)
+            .hover_fill(signal)
             .child(words.color(paint.ink).grow(1.0))
     } else if has_clip {
         slot.fill(paint.idle)
@@ -446,7 +515,7 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     let on = matches!(mark, Mark::Playing | Mark::Stopping { .. });
     if on && has_clip {
         let progress = el()
-            .absolute(0.0, ROW - 5.0)
+            .absolute(0.0, height - 5.0)
             .size(width - 2.0, 3.0)
             .origin(0.0, 0.5)
             .live_w_frac(&window.progress[track])

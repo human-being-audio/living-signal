@@ -90,6 +90,11 @@ pub enum Edit {
     Anchors(Box<AnchorPlan>),
     /// Place clips from the Launcher or the clipboard together.
     Arrange(Arrange),
+    /// Start an empty song on its own instrument. In the Arrangement
+    /// use Start, in the Launcher make the first scene as well.
+    FirstClip {
+        at: Option<Quarters>,
+    },
     /// An empty bar in an empty slot.
     NewClip {
         track: usize,
@@ -273,7 +278,7 @@ impl Edit {
             Self::MakeScene(_) => "Make scene",
             Self::Slice(_) => "Slice sound",
             Self::Arrange(edit) => edit.name(),
-            Self::NewClip { .. } | Self::NewClipAt { .. } => "New clip",
+            Self::FirstClip { .. } | Self::NewClip { .. } | Self::NewClipAt { .. } => "New clip",
             Self::Windows(plan) => plan.name(),
             Self::Sample { on: None, .. } => "New sampler",
             Self::Sample { .. } => "Set sample",
@@ -450,6 +455,7 @@ impl Project {
             Edit::MakeScene(edit) => self.append_scene(edit),
             Edit::Slice(edit) => self.slice_clips(edit),
             Edit::Arrange(edit) => self.put_group(edit),
+            Edit::FirstClip { at } => self.first_clip(*at)?,
             Edit::NewClip { track, row } => self.new_clip(*track, *row),
             Edit::NewClipAt { track, at } => self.new_clip_at(*track, *at),
             Edit::Windows(plan) => self.apply_sounds(plan),

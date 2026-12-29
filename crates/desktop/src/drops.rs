@@ -53,6 +53,17 @@ pub(crate) fn on_lane(lane: El, window: &Window, track: usize, theme: &Theme) ->
     lane.child(mark)
 }
 
+const KEPT_SLOT: &str = "A slot keeps an unavailable action. Drop these sounds elsewhere.";
+
+/// Keep the action and explain why a file dropped here cannot land.
+pub(crate) fn unavailable(slot: El) -> El {
+    slot.accepts_files(|_| false)
+        .on_drop_rejected(|window: &mut Window, _, _| {
+            window.landing = None;
+            window.studio.report(KEPT_SLOT.to_owned());
+        })
+}
+
 /// A slot in the Launcher.
 pub(crate) fn on_slot(
     slot: El,
@@ -95,7 +106,12 @@ impl Window {
         let project = self.studio.project();
         let (tracks, rows) = (project.tracks.len(), project.scenes.len());
         let room = match onto {
-            Onto::Slot { row, .. } => {
+            Onto::Slot { track, row } => {
+                // Check the whole drop before growing the song or queuing the first read.
+                if (row..row + files.len()).any(|r| project.kept_slot(track, r)) {
+                    self.studio.report(KEPT_SLOT.to_owned());
+                    return;
+                }
                 for _ in rows..row + files.len() {
                     self.act(Command::Edit(Edit::AddScene));
                 }

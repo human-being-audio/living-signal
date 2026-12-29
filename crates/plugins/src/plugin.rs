@@ -443,6 +443,19 @@ impl Plugin {
         Ok(std::mem::take(&mut self.worker.news))
     }
 
+    /// What to report after the audio deadline, on the thread watching
+    /// this worker. Do not wait for the reader to notice the exit.
+    pub fn stall_cause(&mut self) -> Trouble {
+        let status = self.worker.process.as_mut().map(Child::try_wait);
+        if matches!(status, Some(Ok(Some(_)))) {
+            self.link.give_up();
+            // A last refusal may have arrived since the previous poll.
+            self.collect_replies().err().unwrap_or(Trouble::Gone)
+        } else {
+            Trouble::Hangs
+        }
+    }
+
     /// The number of its process.
     #[must_use]
     pub fn process(&self) -> Option<u32> {
@@ -589,6 +602,36 @@ mod tests {
                 assert_eq!(plugin.news(), Ok(vec![Report::Changed]));
             }
             assert_eq!(link.ask(&Piece::default(), &[[0.0; 2]; 64], &[]), Some(0));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_open_channel_cannot_hide_an_exit_at_the_audio_deadline() {
+        use std::process::{Command, Stdio};
+
+        // The reader is still there, but the process has already left.
+        for has_reason in [false, true] {
+            let (reader, mut plugin) = fake(0);
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .arg("--list")
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            assert!(child.wait().unwrap().success());
+            plugin.worker.process = Some(child);
+            assert_eq!(plugin.news().unwrap(), []);
+            let expected = if has_reason {
+                let why = "settings changed".to_owned();
+                reader
+                    .send((Report::Stopped { why: why.clone() }, vec![]))
+                    .unwrap();
+                Trouble::Refused(why)
+            } else {
+                Trouble::Gone
+            };
+            assert_eq!(plugin.stall_cause(), expected);
+            drop(reader);
         }
     }
 

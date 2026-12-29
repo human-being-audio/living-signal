@@ -69,7 +69,7 @@ impl Lift {
 
 pub(crate) fn move_slot(w: &Window, from: Cell, to: Cell) -> Option<Edit> {
     if !matches!(w.studio.slot(from.0, from.1), Slot::Clip(_))
-        || w.studio.slot(to.0, to.1) != Slot::Empty
+        || !w.studio.project().vacant_slot(to.0, to.1)
     {
         return None;
     }

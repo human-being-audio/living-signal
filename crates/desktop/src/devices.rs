@@ -609,10 +609,11 @@ fn setting(window: &Window, at: usize, device: &Device, called: &str, theme: &Th
             )
         }
         "ducker" => {
-            let by = device.listens_to();
-            let place = by.map(|by| by as usize);
-            let by = place.and_then(|by| window.studio.project().tracks.get(by));
-            let words = by.map_or("Nothing", |track| track.name.as_str());
+            let place = device
+                .listens_to()
+                .map(|by| by as usize)
+                .filter(|&i| i < window.studio.project().tracks.len());
+            let short = place.and_then(|i| window.numbered_source(i));
             let said = place
                 .and_then(|by| window.labels.tracks.get(by))
                 .map_or("Nothing", String::as_str);
@@ -624,12 +625,13 @@ fn setting(window: &Window, at: usize, device: &Device, called: &str, theme: &Th
                 opens(
                     &format!("listen-{at}"),
                     &name,
-                    words,
+                    short.as_deref().unwrap_or(said),
                     Menu::Listen(at),
                     theme,
                 )
                 .gap(6.0)
-                .children(by.is_some().then_some(color))
+                .children(place.is_some().then_some(color))
+                .help(said)
                 .a11y_value(said),
             )
         }

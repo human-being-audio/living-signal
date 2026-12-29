@@ -487,6 +487,8 @@ impl Window {
 
 /// Runs before each frame. `true` draws the window again.
 pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
+    // A worker update can close a menu in the same batch as a returned key.
+    let was_blocked = keys::editor_blocked(window);
     let mut changed = window.look() | window.meter(tx.clock());
     window.keep_bounce_focus(tx);
     changed |= devices::racks::finished(window, tx);
@@ -495,7 +497,7 @@ pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     changed |= window.takes.look_again(&window.studio, tx.clock());
     window.takes.keep_focus(tx);
     for key in window.studio.take_presses() {
-        changed |= keys::from_editor(window, &key);
+        changed |= keys::from_editor(window, &key, was_blocked);
     }
     // A transport edit can rebuild the device list too.
     window.keep_library_focus(tx);

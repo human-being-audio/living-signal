@@ -625,6 +625,9 @@ A new name is kept by `Return` or by going on with anything else, and `Esc` drop
   result. Typing in Search itself still edits the query. Never type into
   another field, choose a result or edit notes by way of a plugin. The
   editor keeps its other chords. No key press acts twice.
+  In an action menu, only Space can reach the song. Leave the menu
+  and its highlighted action in place. If a change closes the menu,
+  ignore other shortcuts that arrived while it was open.
 - Primary shortcuts use `⌘` on macOS and `Ctrl` on Windows and Linux.
 
 ### 13. Plugin editors are guests

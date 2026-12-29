@@ -217,9 +217,17 @@ fn covered(window: &Window) -> bool {
             .is_some_and(|open| open.timing.is_some())
 }
 
+pub(super) fn editor_blocked(window: &Window) -> bool {
+    window.menu.is_some()
+        || covered(window)
+        || window.stage != Stage::Play
+        || window.naming.is_on()
+        || window.typing_units()
+}
+
 /// A key declined by another window cannot stand in for typing, a
 /// menu choice or a general command. The browser can keep its focus.
-pub(super) fn from_editor(window: &mut Window, key: &studio::Press) -> bool {
+pub(super) fn from_editor(window: &mut Window, key: &studio::Press, was_blocked: bool) -> bool {
     if !key.command && key.text == " " {
         if let Some(menu) = &mut window.gestures.popup {
             menu.transport = Some((window.studio.undo_step(), window.studio.redo_step()));
@@ -227,13 +235,7 @@ pub(super) fn from_editor(window: &mut Window, key: &studio::Press) -> bool {
         window.act(Command::PlayOrStop);
         return true;
     }
-    if key.shift
-        || window.menu.is_some()
-        || covered(window)
-        || window.stage != Stage::Play
-        || window.naming.is_on()
-        || window.typing_units()
-    {
+    if key.shift || was_blocked || editor_blocked(window) {
         return false;
     }
     match (key.command, key.text.as_bytes()) {

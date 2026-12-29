@@ -181,3 +181,61 @@ fn a_batch_keeps_each_press_in_order_and_focus_on_the_same_result() {
         assert_eq!(d.get("Loop").checked, on);
     }
 }
+
+fn clip_menu() -> (Desk, Understudies) {
+    let (mut d, rack) = opened();
+    crate::context::secondary(&mut d, "Select Drums, Rolling");
+    d.key(Key::Down, Mods::NONE);
+    assert!(d.get("Launch clip").focused);
+    (d, rack)
+}
+
+#[test]
+fn an_editors_shortcuts_cannot_get_through_an_action_menu() {
+    let (mut d, rack) = clip_menu();
+    let song = d.screen.state.studio.project().clone();
+    for key in ["l", "m", "1", "x"] {
+        rack.press(key);
+        d.wait(480);
+        assert_eq!(d.screen.state.studio.project(), &song);
+        assert!(!d.screen.state.studio.has_metronome());
+        assert!(!d.screen.state.studio.is_playing());
+        assert!(d.get("Launch clip").focused);
+    }
+    chord(&rack, "2", true, false);
+    d.wait(480);
+    assert!(d.get("Launch clip").focused);
+    assert_eq!(d.screen.state.studio.project(), &song);
+    d.key(Key::Escape, Mods::NONE);
+    assert!(d.get("Show Launcher").checked);
+    assert!(!d.get("Loop").checked);
+    rack.press("l");
+    d.wait(480);
+    assert!(d.get("Loop").checked);
+}
+
+#[test]
+fn an_editors_space_plays_and_stops_without_moving_the_menu() {
+    let (mut d, rack) = clip_menu();
+    for playing in [true, false] {
+        rack.press(" ");
+        rack.press("m");
+        d.wait(12_288);
+        assert_eq!(d.screen.state.studio.is_playing(), playing);
+        assert!(d.get("Launch clip").focused);
+        assert!(!d.screen.state.studio.has_metronome());
+    }
+}
+
+#[test]
+fn a_worker_change_can_close_the_menu_without_releasing_blocked_shortcuts() {
+    let (mut d, rack) = clip_menu();
+    rack.press("l");
+    rack.set(super::Format::Clap, "Silk", &super::Condition::Missing);
+    d.wait(480);
+    assert!(d.find("Launch clip").is_none());
+    assert!(!d.get("Loop").checked);
+    rack.press("l");
+    d.wait(480);
+    assert!(d.get("Loop").checked);
+}

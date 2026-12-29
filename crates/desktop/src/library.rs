@@ -79,8 +79,8 @@ pub(crate) struct Library {
     version: u64,
     at: Option<usize>,
     // An explicitly chosen gap in a chain belongs to this exact edit.
-    gap: Option<place::Gap>,
-    song: u64,
+    gap: Option<crate::dragging::Destination>,
+    context: place::Context,
 }
 
 impl Library {
@@ -93,17 +93,22 @@ impl Library {
         Arc::ptr_eq(&plugins, &self.plugins) || (plugins.is_empty() && self.plugins.is_empty())
     }
 
-    pub(crate) fn observe(&mut self, studio: &Studio) {
-        if !self.open {
-            return;
-        }
-        if self.song != studio.opened() {
-            self.gap = None;
-            self.song = studio.opened();
-        }
-        if !self.current(studio) {
-            self.load(studio.plugins());
-            self.filter(true);
+    /// A new button key cancels a held press. Return keyboard focus to
+    /// the selected result if that row has survived the change.
+    pub(crate) fn keep_focus(&self, tx: &mut Tx) {
+        if self.open
+            && let Some(at) = self.at
+            && let Some(version) = tx
+                .focused()
+                .and_then(|id| id.strip_prefix(PREFIX))
+                .and_then(|row| row.split_once('-'))
+                .and_then(|(v, _)| v.parse::<u64>().ok())
+            && version != self.version
+            && self.visible(at)
+        {
+            let id = key(self, at);
+            tx.focus(id.clone(), tx.focus_visible());
+            tx.scroll_into_view(&id);
         }
     }
 
@@ -119,11 +124,30 @@ impl Library {
 }
 
 impl Window {
+    pub(crate) fn observe_library(&mut self) {
+        if !self.library.open {
+            return;
+        }
+        let context = place::Context::of(self);
+        let b = &mut self.library;
+        if context != b.context {
+            // Keep the search and selection. Retire both the insertion point
+            // and any unfinished press or drag that named the old destination.
+            b.context = context;
+            b.gap = None;
+            b.version = b.version.wrapping_add(1);
+        }
+        if !b.current(&self.studio) {
+            b.load(self.studio.plugins());
+            b.filter(true);
+        }
+    }
+
     /// Open the browser without selecting a different track or starting a scan.
     pub fn show_library(&mut self) {
+        self.library.context = place::Context::of(self);
         let b = &mut self.library;
         b.open = true;
-        b.song = self.studio.opened();
         b.gap = None;
         b.load(self.studio.plugins());
         b.filter(false);
@@ -150,9 +174,6 @@ fn close(w: &mut Window, tx: &mut Tx) {
 }
 
 fn changed(w: &mut Window, tx: &mut Tx) {
-    if w.library.gap.is_some_and(|gap| !gap.still_here(w)) {
-        w.library.gap = None;
-    }
     let b = &mut w.library;
     b.folded.clear();
     b.filter(false);

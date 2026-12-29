@@ -502,3 +502,5 @@ fn start_a_vst_track_route_its_keys_and_share_an_effect_before_the_first_note() 
     assert_eq!(reopened.send(0, 1).unwrap().volume, -12.);
     assert_eq!(reopened.tracks[1].devices[0].kind, "echo");
 }
+
+mod destination;

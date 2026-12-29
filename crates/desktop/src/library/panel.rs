@@ -376,7 +376,7 @@ fn footer(w: &Window, t: &Theme) -> El {
     let primary = first.map_or_else(|| "Choose a position".into(), |p| p.label(w));
     let other = other.map(|dest| {
         let name = dest.label(w);
-        button("library-also", &name, t)
+        button(&format!("library-also-{version}-{at}"), &name, t)
             .px(6.)
             .shrink()
             .child(word(&name, t.text, t))
@@ -392,7 +392,7 @@ fn footer(w: &Window, t: &Theme) -> El {
     } else {
         primary.clone()
     };
-    let use_it = button("library-use", &label, t)
+    let use_it = button(&format!("library-use-{version}-{at}"), &label, t)
         .help(label.as_str())
         .px(7.)
         .grow(1.)

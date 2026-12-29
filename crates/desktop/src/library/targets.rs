@@ -117,16 +117,11 @@ pub(crate) fn marker(w: &Window, track: usize, at: usize, t: &Theme) -> Option<E
         .w(18.)
         .h_full()
         .px(0.)
-        .fill(
-            if w.library
-                .gap
-                .is_some_and(|g| g.target == Destination::After(track, at) && g.still_here(w))
-            {
-                t.on
-            } else {
-                t.ground
-            },
-        )
+        .fill(if w.library.gap == Some(Destination::After(track, at)) {
+            t.on
+        } else {
+            t.ground
+        })
         .help(name.as_str())
         .child(shape::add(t.quiet))
         .on_press(move |w: &mut Window, tx: &mut Tx| place::open_at(w, track, at, tx));

@@ -30,6 +30,12 @@ the entire rack or silently remove the next effect. A drop on a
 device uses the marked edge. Instruments cannot feed the mix or an
 effects-only layer. Recheck the song, layer and device on release.
 
+A chosen gap belongs to one edit of one chain. Switching tracks or
+rack layers, editing or undoing retires it. Keep the search and show
+the current destination immediately. Returning to the old chain must
+not revive the gap. If the destination changes during a press or drag,
+cancel the gesture. A fresh press uses the new label.
+
 ## Finding a plugin
 
 Match every word across name, maker, role and format. Group the

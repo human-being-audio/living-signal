@@ -253,7 +253,7 @@ impl Window {
         devices::pad::observe(self);
         self.takes.look(&self.studio);
         self.browser.observe(&self.studio);
-        self.library.observe(&self.studio);
+        self.observe_library();
         crate::sampler::observe(self);
         crate::comping::observe(self);
         self.tidy_sound_edits();
@@ -493,6 +493,7 @@ pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     changed |= window.show_added_clip(tx);
     changed |= window.takes.look_again(&window.studio, tx.clock());
     window.takes.keep_focus(tx);
+    window.library.keep_focus(tx);
     // A plugin had no use for these. They do here what they always do.
     for Press {
         text,

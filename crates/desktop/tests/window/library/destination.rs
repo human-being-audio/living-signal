@@ -313,21 +313,25 @@ fn focus(d: &mut Desk, name: &str) {
 }
 
 #[test]
-fn return_directly_after_undo_still_loads_the_choice() {
+fn return_directly_after_a_shortcut_still_loads_the_choice() {
     use rune::KeyEvent;
-    for from in [INSERT, ECHO, "Add Echo to Bass"] {
+    for (from, key, mods) in [
+        (INSERT, Key::Command('z'), Mods::CMD),
+        (ECHO, Key::Command('z'), Mods::CMD),
+        ("Add Echo to Bass", Key::Command('z'), Mods::CMD),
+        ("Add Echo to Bass", Key::Text("l".into()), Mods::NONE),
+    ] {
         let mut d = ready_to_undo();
         let bass = d.get("Devices of Bass").value;
         focus(&mut d, from);
-        d.screen.key(KeyEvent {
-            key: Key::Command('z'),
-            mods: Mods::CMD,
-        });
+        let before = d.screen.state.studio.project().region.on;
+        d.screen.key(KeyEvent { key, mods });
         d.screen.key(KeyEvent {
             key: Key::Enter,
             mods: Mods::NONE,
         });
         d.screen.frame(0.);
+        assert_ne!(d.screen.state.studio.project().region.on, before, "{from}");
         assert_eq!(
             d.get("Devices of Bass").value,
             format!("{bass}, Echo"),

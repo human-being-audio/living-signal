@@ -184,6 +184,12 @@ fn commands(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Keys that nothing with the focus has used.
 pub(crate) fn press(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
+    let used = song_key(window, key, tx);
+    window.keep_library_focus(tx);
+    used
+}
+
+fn song_key(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
     if window.gestures.popup.is_some()
         || window.comp.is_some()
         || window.sampler.is_some()

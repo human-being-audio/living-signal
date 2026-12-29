@@ -43,37 +43,63 @@ impl Studio {
         self.ask(Ask::KeepIn(line));
     }
 
-    /// Carry yesterday's work into a fresh studio before attaching its vault.
-    /// The old copy stays until the new one is safely on disk.
-    pub fn resume(&mut self, lost: Lost, vault: Vault) {
-        if !self.check_recovery() {
-            return;
+    /// At startup, use the newest readable record outside any live session.
+    pub fn resume_latest(&mut self, vault: Vault) {
+        if self.check_recovery() {
+            self.resume_from(vault.lost(), vault);
         }
-        match lost.read() {
-            Ok(mut unsaved) => {
-                // One that was written for a Capture doesn't say when it was played.
-                let written = lost.written().map(since_1970);
-                unsaved.taken = unsaved.taken.or_else(|| {
-                    unsaved.take.as_ref()?;
-                    Some(Taken {
-                        id: Id::new(),
-                        played: written.unwrap_or(0),
-                        ran: None,
-                    })
-                });
-                self.restore(unsaved);
-                self.keep_in(vault);
-                if self.settle() {
-                    lost.discard();
-                }
-            }
+    }
+
+    /// Carry only the chosen record into a fresh studio.
+    pub fn resume(&mut self, lost: Lost, vault: Vault) {
+        if self.check_recovery() {
+            self.resume_from([lost], vault);
+        }
+    }
+
+    fn resume_from(&mut self, records: impl IntoIterator<Item = Lost>, vault: Vault) {
+        let mut first_error = None;
+        // Release every other record's lock before starting devices or the keeper.
+        let found = records.into_iter().find_map(|lost| match lost.read() {
+            Ok(work) => Some((lost, work)),
             Err(error) => {
+                first_error.get_or_insert(error);
+                None
+            }
+        });
+        let Some((lost, mut unsaved)) = found else {
+            if let Some(error) = first_error {
                 let why = format!(
                     "Unsaved work can't be read: {error}. Private files may still be on disk."
                 );
                 self.problems.say_of(About::Keeping, "read", why);
-                self.keep_in(vault);
             }
+            self.keep_in(vault);
+            return;
+        };
+        // One that was written for a Capture doesn't say when it was played.
+        let written = lost.written().map(since_1970);
+        unsaved.taken = unsaved.taken.or_else(|| {
+            unsaved.take.as_ref()?;
+            Some(Taken {
+                id: Id::new(),
+                played: written.unwrap_or(0),
+                ran: None,
+            })
+        });
+        self.restore(unsaved);
+        self.keep_in(vault);
+        // The old copy stays until the new one is safely on disk.
+        if self.settle() {
+            lost.discard();
+        }
+        if first_error.is_some() {
+            self.problems.say_of(
+                About::Keeping,
+                "read",
+                "Opened earlier work. A newer recovery record can't be read and is still on disk.",
+            );
+            self.news += 1;
         }
     }
 

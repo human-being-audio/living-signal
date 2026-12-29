@@ -1,5 +1,6 @@
 //! Only private files made by a rehearsal in this test.
 
+mod startup;
 mod versions;
 
 use std::time::{Duration, Instant};

@@ -598,7 +598,14 @@ Escape leaves the selection, then returns to the slot or placement.
 
 Quitting never asks whether to save. The work is kept and there again the next time, as unsaved as it was.
 
-Recover at startup. Never replace a song in progress with a second
+At startup, try available recovery records from newest to oldest.
+Stop at the first one that can be read. If any were skipped, say
+“Opened earlier work. A newer recovery record can't be read and is still on disk.”
+in Problems. Keep the warning about Save As too, if it applies.
+If none can be read, report the first error. Leave unreadable work
+on disk.
+
+Never replace a song in progress with a second
 recovery record. Leave the current song open and the other copy on
 disk. If asked to do this, say “Unsaved work wasn't opened. Recover it at startup, before working on a song.” in Problems.
 

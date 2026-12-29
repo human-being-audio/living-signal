@@ -304,3 +304,54 @@ fn a_recovered_copy_asks_for_a_name_and_keeps_the_other_song_even_on_cancel() {
     drop(d);
     fs::remove_dir_all(folder).unwrap();
 }
+
+/// A skipped record and a changed Save destination each need their own warning.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_newer_unreadable_record_is_announced_alongside_the_recovered_copy() {
+    use std::{fs, time::Duration};
+    use studio::{Rehearsal, Studio};
+
+    let folder = std::env::temp_dir().join(format!("window-startup-{}", project::Id::new()));
+    fs::create_dir(&folder).unwrap();
+    let file = folder.join("Mist.song");
+    let vault = || project::Vault::open(&folder.join("vault")).expect("vault");
+    let room = Rehearsal::default();
+    let mut old = Studio::new(jam(), Box::new(room.clone()));
+    old.keep_in(vault());
+    old.act(Command::SaveAs(file.clone()));
+    old.act(Command::Tempo(timing::Quarters::whole(143)));
+    old.close();
+    project::save(&file, &Project::default()).unwrap();
+    let newer = fs::read(&file).unwrap();
+    let stamp = vault().lost()[0].written().unwrap() + Duration::from_secs(30);
+    let broken = folder.join("vault/bad.kept");
+    fs::write(&broken, b"{").unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&broken)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+
+    let mut next = Studio::new(jam(), Box::new(room.clone()));
+    next.resume_latest(vault());
+    let mut d = Desk::around(next, room, (1_064., 500.));
+    assert_eq!(d.current().speed, timing::Quarters::whole(143));
+    assert_eq!(d.get("Project").description, "Mist (copy)");
+    let why = "Opened earlier work. A newer recovery record can't be read and is still on disk.";
+    let copy = "Recovered a copy. The original can't be verified. Use Save As to keep this song.";
+    assert_eq!(d.get("Problem").description, format!("2 problems: {why}"));
+    d.click("Problem");
+    assert!(d.find(why).is_some());
+    assert!(d.find(copy).is_some());
+    d.click("Dismiss");
+    d.key(Key::Command('s'), CMD);
+    let (_, options) = d.screen.file_dialog().expect("Save As");
+    assert_eq!(options.file_name.as_deref(), Some("Mist (copy).song"));
+    d.screen.resolve_file_dialog(None).expect("cancel");
+    drop(d);
+    assert_eq!(fs::read(&file).unwrap(), newer);
+    assert_eq!(fs::read(&broken).unwrap(), b"{");
+    fs::remove_dir_all(folder).unwrap();
+}

@@ -39,11 +39,7 @@ fn guarded(mut studio: Studio) -> Studio {
         }
         None => return studio,
     };
-    if let Some(lost) = vault.lost().into_iter().next() {
-        studio.resume(lost, vault);
-    } else {
-        studio.keep_in(vault);
-    }
+    studio.resume_latest(vault);
     studio
 }
 

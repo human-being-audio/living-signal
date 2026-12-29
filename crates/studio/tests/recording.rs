@@ -9,11 +9,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "recording/waiting.rs"]
+mod waiting;
+
 use headless::Frame;
 use project::{Edit, Project, Region, Sound, Track, Vault, What};
 use sound::Recording;
 use studio::{Choice, Command, Midi, Rehearsal, Studio, Venue};
 use timing::Quarters;
+use waiting::{until, wait};
 
 const RATE: usize = Rehearsal::SAMPLE_RATE as usize;
 
@@ -110,19 +114,6 @@ fn sing(studio: &mut Studio, folder: &Folder) {
     assert_eq!(studio.problem(), None);
 }
 
-/// Look until something is so.
-fn until(studio: &mut Studio, is_so: impl Fn(&Studio) -> bool) {
-    let began = Instant::now();
-    while !is_so(studio) {
-        studio.look();
-        assert!(
-            began.elapsed() < Duration::from_secs(20),
-            "it takes for ever"
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
-}
-
 /// Both channels of the first input.
 fn room_of(studio: &Studio) -> Choice {
     let choices = studio.choices();
@@ -143,13 +134,6 @@ fn listen(studio: &mut Studio, track: usize) {
     let choice = Some(room_of(studio));
     studio.act(Command::Listen { track, choice });
     until(studio, |_| true);
-}
-
-fn wait(studio: &mut Studio, room: &Rehearsal, frames: usize) {
-    for _ in 0..frames / 4_800 {
-        room.wait(4_800);
-        studio.look();
-    }
 }
 
 /// Capture, and wait until it is in the song.
@@ -552,19 +536,29 @@ fn nothing_is_written_any_more_once_the_song_has_stopped() {
     listen(&mut studio, VOCALS);
     studio.act(Command::Play);
     wait(&mut studio, &room, 2 * BEAT);
+    until(&mut studio, |s| s.recording().is_some());
+    let stopped = Instant::now();
     studio.act(Command::Stop);
-    // It goes on for two seconds, for the last of what was played.
-    std::thread::sleep(Duration::from_millis(2_500));
-    let length = |folder: &Folder| {
-        fs::metadata(&folder.files("vault", "tape")[0])
-            .unwrap()
-            .len()
-    };
-    let before = length(&folder);
+    assert!(!studio.is_playing());
+    // The worker keeps the last two seconds from when it receives Stop.
+    // It may still be catching up with the input when we send it.
+    until(&mut studio, |s| !s.finishing_recording());
+    assert!(stopped.elapsed() >= Duration::from_secs(2));
+    let files = folder.files("vault", "tape");
+    assert_eq!(files.len(), 1);
+    let length = || fs::metadata(&files[0]).unwrap().len();
+    let before = length();
+    assert!(
+        before > 44,
+        "the tape contains samples beyond the WAV header"
+    );
     wait(&mut studio, &room, 4 * BEAT);
-    std::thread::sleep(Duration::from_millis(700));
-    assert_eq!(length(&folder), before);
     assert_eq!(room.open_inputs(), 1, "how loud it is can still be seen");
+    assert!(!studio.finishing_recording());
+    // Join the writer so a late write cannot escape the comparison.
+    drop(studio);
+    assert_eq!(folder.files("vault", "tape"), files);
+    assert_eq!(length(), before);
 }
 
 #[test]

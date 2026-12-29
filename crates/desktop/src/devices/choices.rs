@@ -360,9 +360,6 @@ impl Window {
         if menu == Menu::Mixer {
             return self.faders();
         }
-        if let Menu::Setting(at) = menu {
-            return self.turnable(at, None);
-        }
         if let Menu::Color(track) = menu {
             return self.colors(track);
         }
@@ -384,8 +381,11 @@ impl Window {
             | Menu::Controls(_)
             | Menu::Connections(_)
             | Menu::Racks(_)
-            | Menu::Setting(_)
             | Menu::Color(_) => Choices::default(),
+            Menu::Setting(id) => devices
+                .iter()
+                .position(|d| d.id == id)
+                .map_or_default(|at| self.turnable(at, None)),
             Menu::Axis(part, axis) => devices
                 .iter()
                 .position(|d| d.id == part)
@@ -502,7 +502,7 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         Menu::Connections(page) => return super::ports::panel(window, page, height, theme),
         Menu::Controls(id) => return super::controls::panel(window, id, theme),
         Menu::Mixer => ("automate-mix".into(), "What to automate in the mix"),
-        Menu::Setting(at) => (format!("automate-{at}"), "What to automate"),
+        Menu::Setting(id) => (super::path::automate_key(id), "What to automate"),
         Menu::Axis(id, axis) => (
             super::pad::key(id, axis),
             if axis == project::Axis::X {

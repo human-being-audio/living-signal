@@ -143,7 +143,7 @@ fn a_jam_survives_while_it_is_still_being_played() {
     drop(studio);
 
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(folder.lost().unwrap());
+    next.recover(folder.lost().unwrap()).expect("fresh studio");
     assert!(next.can_capture());
     assert!(next.is_unsaved(), "it never was saved");
     assert_eq!(next.undo_name(), None, "and there is nothing to go back to");
@@ -177,7 +177,7 @@ fn a_recording_survives_a_new_clip_and_a_restart_before_capture() {
     drop(studio);
 
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(folder.lost().unwrap());
+    next.recover(folder.lost().unwrap()).expect("fresh studio");
     next.act(Command::Capture);
     let project = next.project();
     assert_eq!(project.clips[4].notes, []);
@@ -251,7 +251,8 @@ fn a_blocked_open_keeps_the_first_songs_take_after_restart() {
     drop(first);
 
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(folder.lost().expect("the take survived Open"));
+    next.recover(folder.lost().expect("the take survived Open"))
+        .expect("fresh studio");
     assert_eq!(next.path(), Some(path.as_path()));
     assert!(next.can_capture());
     next.act(Command::Capture);
@@ -405,7 +406,7 @@ fn the_pending_performance_protects_a_later_edit_through_a_restart_and_one_more_
     let take = lost.take.as_ref().expect("a pending take");
     assert_eq!(take.tracks[1].placements.len(), 2);
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(lost);
+    next.recover(lost).expect("fresh studio");
     next.act(Command::Edit(place(264)));
     next.act(Command::Capture);
     assert_eq!(next.problem(), None);
@@ -445,7 +446,7 @@ fn a_pending_take_and_an_overlapping_edit_can_both_be_recovered() {
     assert_eq!(lost.project.tracks[0].placements[0].clip, 3);
     assert_eq!(lost.take.as_ref().unwrap().tracks[0].placements[0].clip, 2);
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(lost);
+    next.recover(lost).expect("fresh studio");
     next.act(Command::Capture);
     assert!(next.problem().is_some_and(|p| p.contains("Undo")));
     assert_eq!(next.project().tracks[0].placements[0].clip, 3);
@@ -466,6 +467,9 @@ mod removed;
 
 #[path = "recovery/long.rs"]
 mod long;
+
+#[path = "recovery/late.rs"]
+mod late;
 
 #[test]
 fn a_stopped_take_keeps_the_draws_through_an_edit_and_a_restart() {
@@ -503,7 +507,7 @@ fn a_stopped_take_keeps_the_draws_through_an_edit_and_a_restart() {
     drop(studio);
 
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(folder.lost().unwrap());
+    next.recover(folder.lost().unwrap()).expect("fresh studio");
     assert!(next.can_capture());
     let before = next.project().clone();
     next.act(Command::Capture);
@@ -527,4 +531,63 @@ fn a_stopped_take_keeps_the_draws_through_an_edit_and_a_restart() {
     next.act(Command::Undo);
     assert_eq!(next.project(), &before);
     assert_eq!(next.project().clips[0].notes[0].chance, 0);
+}
+
+#[test]
+fn a_missing_or_bad_revision_cannot_turn_an_old_record_into_permission_to_overwrite() {
+    use std::fs;
+
+    let folder = Folder::new("unverified-version");
+    let (mut s, _) = studio(&folder);
+    let path = folder.0.join("Dusk.song");
+    s.act(Command::SaveAs(path.clone()));
+    s.act(Command::Tempo(q(129, 1)));
+    s.close();
+    let before = fs::read(&path).unwrap();
+    let mut entries = fs::read_dir(&folder.0).unwrap().flatten();
+    let record = entries
+        .find(|entry| entry.path().extension().is_some_and(|e| e == "kept"))
+        .unwrap()
+        .path();
+    let envelope = fs::read_to_string(&record).unwrap();
+    let field = format!("\"revision\":\"{}\",", sound::hash(&before));
+    assert!(envelope.contains(&field), "the bytes of the saved song");
+    for instead in ["", "\"revision\":123,", "\"revision\":\"bad\","] {
+        fs::write(&record, envelope.replace(&field, instead)).unwrap();
+        let incoming = folder.lost().unwrap();
+        assert!(incoming.revision.is_none());
+        let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
+        next.recover(incoming).unwrap();
+        assert_eq!(next.name(), "Dusk (copy)");
+        assert_eq!(next.path(), None);
+        assert!(next.is_unsaved());
+        assert!(next.problems().any(|p| p.contains("Save As")));
+        next.act(Command::Save);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        next.act(Command::Undo);
+        assert_eq!(next.project().speed, q(129, 1));
+        let invalid = folder.0.join("missing").join("Elsewhere.song");
+        next.act(Command::SaveAs(invalid));
+        assert!(next.is_unsaved());
+        assert_eq!(next.path(), None);
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
+fn a_failed_save_as_still_allows_an_unchanged_original_to_be_saved() {
+    let folder = Folder::new("retry-save-as");
+    let (mut s, _) = studio(&folder);
+    let path = folder.0.join("Unchanged.song");
+    s.act(Command::SaveAs(path.clone()));
+    s.act(Command::Tempo(q(123, 1)));
+    s.act(Command::SaveAs(
+        folder.0.join("missing").join("elsewhere.song"),
+    ));
+    assert_eq!(s.path(), Some(&*path));
+    assert!(s.is_unsaved());
+    s.act(Command::Save);
+    assert_eq!(s.problem(), None);
+    assert!(!s.is_unsaved());
+    assert_eq!(project::open(&path).unwrap().project.speed, q(123, 1));
 }

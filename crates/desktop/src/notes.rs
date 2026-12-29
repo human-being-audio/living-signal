@@ -220,7 +220,7 @@ impl Window {
 
     /// Open the clip in a slot. An empty slot gets a new one.
     pub(crate) fn open_slot(&mut self, track: usize, row: usize, tx: &mut rune::Tx) {
-        if self.studio.slot(track, row) == project::Slot::Empty {
+        if self.studio.project().vacant_slot(track, row) {
             self.act(Command::Edit(Edit::NewClip { track, row }));
         }
         if let project::Slot::Clip(clip) = self.studio.slot(track, row) {

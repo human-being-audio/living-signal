@@ -9,8 +9,8 @@ use std::{cell::RefCell, collections::HashSet, time::Duration};
 
 use host::Inputs;
 use project::{Does, Edit, Id, Onto, Placement, Region};
-use rune::{Cx, El, Key, KeyEvent, Live, LiveText, Mods, TextEdit, Tx, col};
-use studio::{Command, Now, Press, Studio, place, trigger};
+use rune::{Cx, El, Live, LiveText, TextEdit, Tx, col};
+use studio::{Command, Now, Studio, place, trigger};
 use timing::{MeterMap, Quarters};
 
 use crate::{
@@ -492,30 +492,21 @@ impl Window {
 
 /// Runs before each frame. `true` draws the window again.
 pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
+    // A worker update can close a menu in the same batch as a returned key.
+    let was_blocked = keys::editor_blocked(window);
     let mut changed = window.look() | window.meter(tx.clock());
     window.keep_bounce_focus(tx);
     changed |= devices::racks::finished(window, tx);
+    changed |= devices::keep_setting_focus(window, tx);
     changed |= crate::sampler::poll(window, tx);
     changed |= window.show_added_clip(tx);
     changed |= window.takes.look_again(&window.studio, tx.clock());
     window.takes.keep_focus(tx);
-    window.keep_library_focus(tx);
-    // A plugin had no use for these. They do here what they always do.
-    for Press {
-        text,
-        command: cmd,
-        shift,
-    } in window.studio.take_presses()
-    {
-        let mods = Mods {
-            cmd,
-            shift,
-            ..Mods::default()
-        };
-        let key = Key::Text(text);
-        let key = KeyEvent { key, mods };
-        changed |= press_first(window, &key, tx) || press(window, &key, tx);
+    for key in window.studio.take_presses() {
+        changed |= keys::from_editor(window, &key, was_blocked);
     }
+    // A transport edit can rebuild the device list too.
+    window.keep_library_focus(tx);
     window.tidy();
     window.arranged.release_rows(tx);
     if window.open.as_ref().is_some_and(|o| o.unseen) {

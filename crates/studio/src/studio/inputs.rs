@@ -89,6 +89,9 @@ pub(super) struct Inputs {
     /// Every tape that somebody could still want, by its number.
     pub(super) tapes: BTreeMap<u64, PathBuf>,
     pub(super) folder: Option<Folder>,
+    /// An earlier writer may still be about to open its first file.
+    /// Keep that directory alive, without inheriting the right to retire its files.
+    earlier: Option<Folder>,
     /// To remove after the keeper replaces the last copy that might need them.
     pub(super) retired: Vec<PathBuf>,
 }
@@ -98,15 +101,26 @@ pub(super) struct Inputs {
 pub(super) enum Folder {
     /// Beside the unsaved work, which outlives the program.
     Kept(PathBuf),
-    /// Nothing outlives it, so nor do they.
-    Passing(PathBuf),
+    /// A studio that started without a vault owns this private folder.
+    /// Once recovery starts the record can still need what was made here.
+    Temporary {
+        original: PathBuf,
+        vault: Option<PathBuf>,
+    },
 }
 
 impl Folder {
     pub(super) fn path(&self) -> &Path {
         match self {
-            Self::Kept(path) | Self::Passing(path) => path,
+            Self::Kept(path) => path,
+            Self::Temporary { original, vault } => vault.as_deref().unwrap_or(original),
         }
+    }
+
+    /// Only the exact names we create in our own folders can be retired.
+    pub(super) fn owns(&self, path: &Path, name: &str) -> bool {
+        self.path().join(name) == path
+            || matches!(self, Self::Temporary { original, .. } if original.join(name) == path)
     }
 
     pub(super) fn passing() -> Option<Self> {
@@ -117,11 +131,29 @@ impl Folder {
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         builder.create(&path).ok()?;
-        Some(Self::Passing(path))
+        Some(Self::Temporary {
+            original: path,
+            vault: None,
+        })
     }
 }
 
 impl Inputs {
+    /// A second vault can share files with the previous record. Only
+    /// the first one takes ownership of the temporary folder.
+    pub(super) fn keep_in(&mut self, folder: &Path) {
+        if let Some(Folder::Temporary { vault, .. }) = &mut self.folder
+            && vault.is_none()
+        {
+            *vault = Some(folder.to_owned());
+        } else {
+            let prior = self.folder.replace(Folder::Kept(folder.to_owned()));
+            if matches!(prior, Some(Folder::Temporary { .. })) {
+                self.earlier = prior;
+            }
+        }
+    }
+
     /// The recordings of a program that has stopped.
     pub(super) fn recover(&mut self, tapes: BTreeMap<u64, PathBuf>) {
         self.forget_choices();
@@ -155,8 +187,13 @@ impl Inputs {
 
 impl Drop for Folder {
     fn drop(&mut self) {
-        if let Self::Passing(path) = self {
-            let _it_stays = fs::remove_dir_all(path);
+        if let Self::Temporary { original, vault } = self {
+            let _it_stays = if vault.is_some() {
+                // Only if empty. Even a closed studio can need these files again.
+                fs::remove_dir(original)
+            } else {
+                fs::remove_dir_all(original)
+            };
         }
     }
 }
@@ -450,8 +487,8 @@ impl Studio {
                 recorder.end(&path);
                 recorder.settle();
             }
-            let folder = self.inputs.folder.as_ref().map(Folder::path);
-            if folder.is_some_and(|dir| dir.join(format!("{tape:016x}.tape")) == path) {
+            let folder = self.inputs.folder.as_ref();
+            if folder.is_some_and(|dir| dir.owns(&path, &format!("{tape:016x}.tape"))) {
                 if self.keeper.is_some() {
                     self.inputs.retired.push(path);
                 } else {
@@ -611,3 +648,6 @@ impl Studio {
         }
     }
 }
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod media;

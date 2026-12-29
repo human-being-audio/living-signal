@@ -112,6 +112,64 @@ fn the_design_test() {
     assert!(sum.eq(exported.mix.iter().copied()), "and its stems");
 }
 
+/// Exercise the studio lead and the whole take at each requested block size.
+/// Issue each gesture at the first block boundary on or after its cue.
+#[test]
+fn all_thirty_two_beats_match_the_take_and_export_with_studio_preparation() {
+    const FRAMES: usize = (32 * 48_000 * 60_usize).div_ceil(174);
+    assert_eq!(RATE, 48_000);
+    let lead = usize::try_from(LEAD).unwrap();
+    for block in [32_u32, 64, 128, 256, 512, 1_024] {
+        let boundary = |cue: u32| i64::from(cue.div_ceil(block) * block);
+        let setup = Setup {
+            engine: Which::Live,
+            ahead: RATE / 20,
+            warm_up: Some(RATE * 10),
+            ..Setup::default()
+        };
+        let mut live = Session::new(song(RATE, 174, true), jam([0, 0]), setup).unwrap();
+        render_to(&mut live, boundary(100_000), block);
+        let drop = live.launch(&drop_scene(), Quantize::Bar).unwrap();
+        let on = live.turn(OVERSAMPLING, 1.0, Quantize::Bar).unwrap();
+        assert_eq!(drop.frame, on.frame);
+        render_to(&mut live, boundary(300_000), block);
+        live.launch(&Scene(vec![Action::BackToArrangement; 2]), Quantize::Bar)
+            .unwrap();
+        live.turn(OVERSAMPLING, 0.0, Quantize::Beats(1)).unwrap();
+        render_to(&mut live, boundary(600_000), block);
+
+        let until = q(32, 1);
+        let take = live.capture(until).unwrap();
+        assert_eq!(take.control(OVERSAMPLING).len(), 2);
+        let reference = Setup {
+            engine: Which::Reference,
+            ..Setup::default()
+        };
+        let mut replay = Session::new(take.clone(), jam([0, 0]), reference).unwrap();
+        render_to(&mut replay, i64::try_from(lead + FRAMES).unwrap(), 1_024);
+        let exported = export(&take, jam([0, 0]), until).unwrap();
+
+        let live = live.heard();
+        let replay = replay.heard();
+        let range = lead..lead + FRAMES;
+        assert!(live[range.clone()].iter().copied().any(crate::is_loud));
+        let bits = |frame: Frame| frame.map(f32::to_bits);
+        for (at, frame) in range.enumerate() {
+            let expected = bits(live[frame]);
+            assert_eq!(bits(replay[frame]), expected, "replay {block} at {at}");
+            assert_eq!(bits(exported.mix[at]), expected, "export {block} at {at}");
+        }
+        let bass = &exported.stems[BASS];
+        let kick = &exported.stems[KICK];
+        assert_eq!(bass.len(), exported.mix.len());
+        assert_eq!(kick.len(), exported.mix.len());
+        for (at, &frame) in exported.mix.iter().enumerate() {
+            let sum = [0, 1].map(|side| libm::tanhf(bass[at][side] + kick[at][side]));
+            assert_eq!(bits(sum), bits(frame), "stems {block} at {at}");
+        }
+    }
+}
+
 /// Plays a sine that repeats every so many frames.
 struct Sine {
     frames: i64,

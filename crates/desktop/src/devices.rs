@@ -11,10 +11,11 @@ pub(crate) mod ports;
 pub(crate) mod racks;
 pub(crate) use controls::Adjustment;
 
+use gestures::PluginAction;
 use project::{Device, read_beat};
 use rune::{El, Tx, col, el, row, text};
 use serde_json::Value;
-use studio::{Command, Condition, latency, length};
+use studio::{Condition, latency, length};
 use timing::{Latency, Meter, Quarters};
 
 use crate::{
@@ -157,6 +158,7 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
         .child(el().grow(1.0))
         .child(
             button("close-devices", "Close devices", theme)
+                .press_on_return()
                 .child(shape::close(theme.text))
                 .on_press(Window::close_chain),
         );
@@ -264,6 +266,7 @@ fn long(beats: Quarters) -> String {
 /// A button that opens a list.
 fn opens(key: &str, name: &str, words: &str, menu: Menu, theme: &Theme) -> El {
     button(key, name, theme)
+        .press_on_return()
         .justify_start()
         .child(text(words).font(theme.label()).color(theme.text).truncate())
         .on_press(move |window: &mut Window, tx: &mut Tx| window.open_menu(menu, tx))
@@ -297,7 +300,9 @@ fn device(
     let top = gestures::heading(place, device.id, header, &called, theme);
     let mut box_ = col()
         .key(path::card_key(device.id))
+        .focus_return("add-device")
         .focusable(true)
+        .focus_ring(1.5, -1., theme.text)
         .on_secondary_press(move |w: &mut Window, point, tx| {
             gestures::device(w, track, at, point, tx);
         })
@@ -317,7 +322,14 @@ fn device(
     } else {
         delay
     };
-    let status = doing(window, (track, at), &called, (missing, shown_delay), theme);
+    let status = doing(
+        window,
+        (track, at),
+        device.id,
+        &called,
+        (missing, shown_delay),
+        theme,
+    );
     let turn = on_device(window, (track, at), device, &called, theme);
     // Echo and Ducker need all three rows. Their level shares the
     // middle row, so it never covers Controls or Automate.
@@ -519,6 +531,32 @@ fn behind(
     (sound, loud)
 }
 
+/// If a worker stops with the chooser open, its trigger disappears
+/// too. Keep the keys on that instance, even if another took its slot.
+pub(crate) fn keep_setting_focus(w: &mut Window, tx: &mut Tx) -> bool {
+    let Some(Menu::Setting(id)) = w.menu else {
+        return false;
+    };
+    let place = w.shown().and_then(|(track, devices)| {
+        devices
+            .iter()
+            .position(|d| d.id == id)
+            .map(|at| (track, at))
+    });
+    if place.is_some_and(|(track, at)| !w.studio.settings(track, at).is_empty()) {
+        return false;
+    }
+    w.menu = None;
+    if place.is_some() {
+        let card = path::card_key(id);
+        tx.focus(card.clone(), tx.focus_visible());
+        tx.scroll_into_view_in("chain", card);
+    } else if w.chain.is_some() {
+        tx.focus("add-device", tx.focus_visible());
+    }
+    true
+}
+
 /// What can be turned and what has a window of its own.
 fn on_device(
     window: &Window,
@@ -531,19 +569,24 @@ fn on_device(
     let turns = !studio.settings(track, at).is_empty();
     let automate = turns.then(|| {
         opens(
-            &format!("automate-{at}"),
+            &path::automate_key(device.id),
             &format!("Automate {called}"),
             "Automate",
-            Menu::Setting(at),
+            Menu::Setting(device.id),
             theme,
         )
+        .focus_return(path::card_key(device.id))
     });
     let open = studio.has_editor(track, at).then(|| {
-        button(&format!("open-{at}"), &format!("Open {called}"), theme)
+        PluginAction::Open
+            .button(
+                window,
+                (track, at),
+                device.id,
+                &format!("Open {called}"),
+                theme,
+            )
             .child(text("Open").font(theme::label()).color(theme.text))
-            .on_press(move |window: &mut Window| {
-                window.act(Command::ShowPlugin { track, device: at });
-            })
     });
     let knobs = (!device.parameters().is_empty()).then(|| {
         opens(
@@ -569,6 +612,7 @@ fn on_device(
 fn doing(
     window: &Window,
     (track, device): (usize, usize),
+    id: project::Id,
     called: &str,
     (missing, delay): (bool, Latency),
     theme: &Theme,
@@ -578,12 +622,10 @@ fn doing(
         Some(Condition::Stopped(why)) => {
             let name = format!("Start {called} again");
             let words = text("Start again").font(theme::label()).color(theme.text);
-            let again = button(&format!("start-{device}"), &name, theme)
+            let again = PluginAction::Restart
+                .button(window, (track, device), id, &name, theme)
                 .description(why)
-                .child(words)
-                .on_press(move |window: &mut Window| {
-                    window.act(Command::StartAgain { track, device });
-                });
+                .child(words);
             Some(again)
         }
         Some(Condition::Running | Condition::Missing) | None if missing => {
@@ -607,10 +649,11 @@ fn setting(window: &Window, at: usize, device: &Device, called: &str, theme: &Th
             )
         }
         "ducker" => {
-            let by = device.listens_to();
-            let place = by.map(|by| by as usize);
-            let by = place.and_then(|by| window.studio.project().tracks.get(by));
-            let words = by.map_or("Nothing", |track| track.name.as_str());
+            let place = device
+                .listens_to()
+                .map(|by| by as usize)
+                .filter(|&i| i < window.studio.project().tracks.len());
+            let short = place.and_then(|i| window.numbered_source(i));
             let said = place
                 .and_then(|by| window.labels.tracks.get(by))
                 .map_or("Nothing", String::as_str);
@@ -622,12 +665,13 @@ fn setting(window: &Window, at: usize, device: &Device, called: &str, theme: &Th
                 opens(
                     &format!("listen-{at}"),
                     &name,
-                    words,
+                    short.as_deref().unwrap_or(said),
                     Menu::Listen(at),
                     theme,
                 )
                 .gap(6.0)
-                .children(by.is_some().then_some(color))
+                .children(place.is_some().then_some(color))
+                .help(said)
                 .a11y_value(said),
             )
         }

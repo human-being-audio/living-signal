@@ -1,4 +1,5 @@
 use std::{
+    path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         mpsc::{Receiver, RecvTimeoutError, Sender, channel},
@@ -17,6 +18,9 @@ use crate::{
     ports::{Notice, Source},
     spoken::{self, Spoken},
 };
+
+#[cfg(test)]
+mod tests;
 
 /// How long one may take to start. Some read a lot of samples.
 const STARTS: Duration = Duration::from_secs(60);
@@ -111,6 +115,20 @@ impl Minder {
         is_offline: bool,
         news: Sender<Notice>,
     ) -> Self {
+        let (minder, mut mind) = Self::pair(wanted, library, is_offline, news);
+        thread::spawn(move || {
+            mind.mind();
+            lock(&mind.state).is_over = true;
+        });
+        minder
+    }
+
+    fn pair(
+        wanted: Wanted,
+        library: Library,
+        is_offline: bool,
+        news: Sender<Notice>,
+    ) -> (Self, Mind) {
         let (tell, asked) = channel();
         let state = Arc::new(Mutex::new(State {
             condition: Condition::Starting,
@@ -124,7 +142,7 @@ impl Minder {
             is_over: false,
         }));
         let source = Source::default();
-        let mut mind = Mind {
+        let mind = Mind {
             source: source.clone(),
             memory: wanted.memory.clone(),
             wanted: wanted.clone(),
@@ -134,16 +152,13 @@ impl Minder {
             asked,
             state: Arc::clone(&state),
         };
-        thread::spawn(move || {
-            mind.mind();
-            lock(&mind.state).is_over = true;
-        });
-        Self {
+        let minder = Self {
             wanted,
             source,
             tell,
             state,
-        }
+        };
+        (minder, mind)
     }
 
     pub(crate) fn condition(&self) -> Condition {
@@ -309,26 +324,31 @@ impl Mind {
         false
     }
 
-    fn mind(&mut self) {
-        let mut stopped: Option<Instant> = None;
+    /// Wait for a file in the right format, or for the device to go away.
+    fn find(&self) -> Option<PathBuf> {
         loop {
-            let path = match self.library.place(self.wanted.format, &self.wanted.id) {
-                Place::In(path) => path,
-                Place::Looking => {
-                    if self.wait(|| true) {
-                        continue;
+            let again = match self.library.place(self.wanted.format, &self.wanted.id) {
+                Place::In(path) => {
+                    if lock(&self.state).condition == Condition::Missing {
+                        self.become_(Condition::Starting, None);
                     }
-                    return;
+                    return Some(path);
                 }
-                Place::Nowhere => {
+                Place::Looking => self.wait(|| true),
+                Place::Nowhere(news) => {
                     self.become_(Condition::Missing, None);
-                    let news = self.library.news();
-                    if self.wait(|| self.library.news() != news) {
-                        continue;
-                    }
-                    return;
+                    self.wait(|| self.library.news() != news)
                 }
             };
+            if !again {
+                return None;
+            }
+        }
+    }
+
+    fn mind(&mut self) {
+        let mut stopped: Option<Instant> = None;
+        while let Some(path) = self.find() {
             let state = self.memory.as_ref().and_then(Memory::bytes);
             let start = Start {
                 path: &path,

@@ -48,6 +48,10 @@ These look like good security and would make a worse DAW. Don't add them.
 - A project can name plugins. Only plugins already installed on this machine load, matched by format and ID. Projects carry no scripts, executable macros or binaries. Future racks may describe bounded mappings between controls. Nothing a song links to is downloaded automatically.
 - Plugin state is opaque. Check its length, hand it only to the plugin that wrote it, and keep it byte for byte when that plugin is missing.
 - A plugin that fails to load becomes a placeholder. The rest of the project opens.
+- A lookup that finds no matching format and ID keeps the catalog
+  revision from before the lookup. A scan that finishes before the
+  device says Missing still wakes it. Check the same format and ID
+  again and show Starting before opening the recovered plugin.
 
 ### 2. Parsing is bounded
 - Check object keys before parsing any project, recovery copy or packed take fields. With arbitrary precision enabled, `serde_json` uses `$serde_json::private::Number` to pass a number through its reader. Refuse that exact field name even if escaped. The same text in a value is harmless. A refused file stays on disk.

@@ -108,6 +108,7 @@ impl Window {
                 self.stage = crate::window::Stage::Play;
             }
             self.arranged = crate::arrangement::Arranged::default();
+            self.routing = crate::grid::routing::Routing::default();
             (self.open, self.menu) = (None, None);
             (self.turning, self.adjusting) = (None, None);
             // A copy can have all the same IDs. A move belongs to one open song.

@@ -174,7 +174,18 @@ a send in place if it has a lane or another send to the same return.
 If a track name includes the word `to`, give a screen reader the
 numbers of both tracks as well as their names for each send.
 
-Every return has a row of faders under the mixer, one for each track that could give it something. At the bottom, which is where they start, they give nothing and say nothing. Under those stands where each track goes, `Mix` or a group, as soon as any goes somewhere else, and always while editing. Pressing it lists what it can go into, and `New group`, which comes in front of the track. What would send a track round in a circle isn't in the list. Count sends, groups, sidechains and additional plugin outputs together, even while a plugin is missing. If the bass ducker listens to Drums, let Drums receive the bass only after that sidechain is disconnected. Groups and returns are tracks like any other, with devices, volume, mute and solo.
+Open `I/O` beside Mix for `MIDI From`, `Audio From`, `Monitor` and `Audio To`.
+The keys play one track, from all MIDI inputs and channels, as when
+pressing its name. Opening the controls leaves the keys where they were.
+`Sends` shows or hides the returns. With none yet it offers `New return`.
+Then the plus beside the first return adds another. In a short window
+bring the requested rows into view. Right-click a track and choose
+`Show inputs and sends` for both. On the Arrangement the same command,
+or `I/O` under the name, shows that track's path beside its devices.
+Use the same names, delay, faders and feedback exclusions in both views.
+Give tracks with the same name their numbers in destination lists.
+
+Every visible return has a row of faders under the mixer, one for each track that could give it something. At the bottom, which is where they start, they give nothing and say nothing. Above the volume faders stands where each track goes, `Mix` or a group, as soon as any goes somewhere else, and always while editing. Pressing it lists what it can go into, and `New group`, which comes in front of the track. What would send a track round in a circle isn't in the list. Count sends, groups, sidechains and additional plugin outputs together, even while a plugin is missing. If the bass ducker listens to Drums, let Drums receive the bass only after that sidechain is disconnected. Groups and returns are tracks like any other, with devices, volume, mute and solo.
 
 **Take lanes** belongs to the source clip in both views. Show the
 current comp and a row per pass, numbered from 1 in playing order.
@@ -219,10 +230,10 @@ The interval controls count from the start of the source.
 
 [How a comp works](proposals/comping.md).
 
-Under where a track goes stands what it listens to, `No input` or `Scarlett 1`, while editing or as soon as any track listens. On the Arrangement it is a microphone beside the name. Pressing it lists every channel that there is, alone and in pairs. There is no button to record: while the song plays, whatever comes in is recorded, and `Capture` keeps it like everything else that was played. Someone who has just sung something good doesn't have to have known it before.
+Above where a track goes stands what it listens to, `No input` or `Scarlett 1`, while editing or as soon as any track listens. On the Arrangement it is a microphone beside the name. Pressing it lists every channel that there is, alone and in pairs. There is no button to record: while the song plays, whatever comes in is recorded, and `Capture` keeps it like everything else that was played. Someone who has just sung something good doesn't have to have known it before.
 
 - **What listens can always be seen.** The transport says `Listening`, or shows a red dot and how long it has been recording, in every view. A line above the input of a track is as long as what comes in is loud, also while the song is stopped.
-- **Monitor** is a check box in the input menu once a track has an input. It starts off. When on, headphones appear beside the microphone or recording dot in either view. The menu gives the delay in milliseconds once both clocks are known. Clips play on and the player hears both through the track. The meter above the input still shows what comes in.
+- **Monitor** is a switch in the strip and a check box in the input menu once a track has an input. It starts off. Opening the controls leaves the current inputs alone. An audio input opens only when somebody chooses it. When on, headphones appear beside the microphone or recording dot in either view. The menu gives the delay in milliseconds once both clocks are known. Clips play on and the player hears both through the track. The meter above the input still shows what comes in.
 - **A recording grows where its clip will be**, in the color of its track and in time with the song, also if that track is muted. In a loop each pass begins a new one.
 
 The names of a track's devices stand under its mixer strip, and those of the whole mix under its own. Pressing them opens the chain at the bottom of the window, in the order the sound goes through it, each device with what it delays. An instrument is always first, and a track can do without one. Controls and pads stay with their device when it moves, and go when it goes. A change that can't be played, such as two tracks listening to each other in a circle, doesn't happen, and the transport says why.

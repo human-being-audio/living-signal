@@ -60,6 +60,7 @@ pub struct Window {
     pub studio: Studio,
     pub(crate) roll_room: std::cell::Cell<(f32, f32)>,
     pub(crate) gestures: crate::context::Gestures,
+    pub(crate) routing: grid::routing::Routing,
     pub(crate) comparison: Option<Box<crate::comparison::Comparison>>,
     /// Part identities at the last command or update from the studio.
     pub(crate) parts: Parts,
@@ -145,6 +146,7 @@ impl Window {
             comparison: None,
             roll_room: std::cell::Cell::default(),
             gestures: crate::context::Gestures::default(),
+            routing: grid::routing::Routing::default(),
             parts: Parts::of(studio.project(), studio.opened()),
             parts_at: studio.news(),
             labels: grid::Labels::of(&studio),

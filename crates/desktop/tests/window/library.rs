@@ -460,3 +460,45 @@ fn a_long_catalog_keeps_duplicate_names_distinct_for_the_keyboard() {
     );
     assert!(!d.screen.state.studio.is_playing());
 }
+
+#[test]
+fn start_a_vst_track_route_its_keys_and_share_an_effect_before_the_first_note() {
+    let (mut d, rack) = hosted(Project::default());
+    d.click("Choose an instrument");
+    d.click("VST3");
+    d.click("New track with Daybreak");
+    d.click("Inputs and outputs");
+    assert_eq!(d.get("MIDI input of Daybreak").value, "Off");
+    d.click("MIDI input of Daybreak");
+    assert_eq!(d.get("MIDI input of Daybreak").value, "All inputs");
+    assert_eq!(d.get("Daybreak input").value, "No input");
+    assert_eq!(d.get("Daybreak goes into").value, "Mix");
+    d.click("Sends");
+    d.click("New return");
+    let send = "Daybreak to Return 1";
+    let spot = d.spot(send, 1.);
+    d.pull(spot, (118. / 66. * 48., 0.));
+    assert_eq!(d.get(send).value, "−12.0 dB");
+    d.click("Devices of Return 1");
+    d.click("New device");
+    d.click("Echo");
+    assert!(d.get("Devices of Return 1").value.contains("Echo"));
+    d.click("Devices of Daybreak");
+    d.click("New clip on Daybreak");
+    d.key(Key::Enter, Mods::NONE);
+    assert_eq!(d.screen.state.studio.project().clips[0].notes.len(), 1);
+    d.click("Show Arrangement");
+    d.click("Inputs and sends of Daybreak");
+    assert_eq!(d.get(send).value, "−12.0 dB");
+    assert_eq!(d.get("MIDI input of Daybreak").value, "All inputs");
+    assert!(!d.get("Monitor Daybreak").checked);
+    assert_eq!(d.room.open_inputs(), 0);
+    assert!(!d.screen.state.studio.is_playing());
+    assert_eq!(rack.shown(), Vec::<String>::new());
+    let text = d.screen.state.studio.project().to_text();
+    let mut reopened = Project::from_text(&text).unwrap();
+    reopened.plug_in(&mut 1);
+    assert_eq!(reopened.plugins()[0].format, Format::Vst3);
+    assert_eq!(reopened.send(0, 1).unwrap().volume, -12.);
+    assert_eq!(reopened.tracks[1].devices[0].kind, "echo");
+}

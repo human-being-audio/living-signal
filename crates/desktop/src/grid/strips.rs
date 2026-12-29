@@ -7,12 +7,12 @@ use rune::{El, el, row, text};
 
 use super::{Cell, ROW, SCENES, TRACK, first, name, short, small, with_note};
 use crate::{
-    Window, inputs,
+    Window,
     meters::strip,
     mixer::{Knob, fader, over, switch},
     shape,
     theme::{self, Theme},
-    window::{Menu, Stage},
+    window::Stage,
 };
 
 /// What can be done to each track.
@@ -119,85 +119,6 @@ pub(super) fn pans(window: &Window, theme: &Theme) -> El {
             .child(switch(window, which, true, SWITCH, theme));
     }
     pans
-}
-
-/// A row for each return, with how much each track gives it.
-pub(super) fn sends(window: &Window, theme: &Theme) -> Vec<El> {
-    let project = window.studio.project();
-    let mut rows = vec![];
-    for to in project.returns() {
-        let called = row().px(8.0).h(ROW).items_center();
-        let called = called.child(name(&project.tracks[to].name, false, theme));
-        let mut sends = row()
-            .key(format!("sends-{}", window.track_id(to)))
-            .h(ROW)
-            .fill(theme.ground)
-            .child(first(theme).child(called));
-        for (track, is_reached) in project.reached_from(to).into_iter().enumerate() {
-            sends = sends.child(if is_reached {
-                // It would hear itself.
-                el().w(TRACK).h(ROW)
-            } else {
-                fader(window, Some(track), Knob::Send(to), TRACK, theme)
-            });
-        }
-        rows.push(sends);
-    }
-    rows
-}
-
-/// Where each track goes, if any goes somewhere else than into the mix. While
-/// editing it is always there, unless notes need the room.
-pub(super) fn outputs(window: &Window, theme: &Theme) -> Option<El> {
-    let project = window.studio.project();
-    let is_plain = project.tracks.iter().all(|track| track.into.is_none());
-    let is_editing = window.stage == Stage::Edit && window.open.is_none();
-    if is_plain && !is_editing {
-        return None;
-    }
-    let mut outputs = row()
-        .key("outputs")
-        .h(ROW)
-        .fill(theme.ground)
-        .child(first(theme));
-    for (index, track) in project.tracks.iter().enumerate() {
-        let into = track.into.map(|into| into as usize);
-        let shown = into
-            .and_then(|to| project.tracks.get(to))
-            .map_or("Mix", |to| to.name.as_str());
-        let said = into
-            .and_then(|to| window.labels.tracks.get(to))
-            .map_or("Mix", String::as_str);
-        let inside = name(shown, false, theme);
-        let output = small(
-            &format!("output-{}", window.track_id(index)),
-            &format!("{} goes into", window.labels.tracks[index]),
-            shape::later(theme.quiet),
-            theme,
-        );
-        let output = output
-            .gap(6.0)
-            .child(inside)
-            .w(TRACK)
-            .a11y_value(said)
-            .expanded(window.menu == Some(Menu::Output(index)))
-            .on_press(move |window: &mut Window| window.menu = Some(Menu::Output(index)));
-        outputs = outputs.child(output);
-    }
-    Some(outputs)
-}
-
-/// What each track listens to, if any does. While editing it is always there as well.
-pub(super) fn inputs(window: &Window, theme: &Theme) -> Option<El> {
-    let tracks = 0..window.studio.project().tracks.len();
-    inputs::are_shown(window).then(|| {
-        row()
-            .key("inputs-of-tracks")
-            .h(ROW)
-            .fill(theme.ground)
-            .child(first(theme))
-            .children(tracks.map(|track| inputs::button(window, track, TRACK, theme)))
-    })
 }
 
 /// What each track plays through, and the whole mix. Pressing it shows more.

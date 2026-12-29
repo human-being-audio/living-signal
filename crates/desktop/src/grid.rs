@@ -3,6 +3,7 @@ use cell::Cell;
 pub(crate) mod gestures;
 mod identity;
 mod labels;
+pub(crate) mod routing;
 mod strips;
 mod transfer;
 
@@ -10,7 +11,7 @@ use project::{Does, Edit, Named, Slot};
 use rune::{Color, El, HasPopup, Tx, col, el, row, text};
 use studio::{Command, Mark, Studio};
 
-use strips::{chains, controls, inputs, most_controls, outputs, pans, sends, stops, volumes};
+use strips::{chains, controls, most_controls, pans, stops, volumes};
 
 pub(crate) use labels::Labels;
 use transfer::Places;
@@ -48,23 +49,20 @@ const HUE: f32 = 22.0;
 /// The Launcher: a column for each track, and a row for each scene.
 pub(crate) fn view(window: &Window, height: f32, theme: &Theme) -> El {
     let (_, rows) = window.size();
-    let sends = sends(window, theme);
-    let outputs = outputs(window, theme);
-    let inputs = inputs(window, theme);
+    let sends = routing::sends(window, theme);
+    let io = routing::io(window, theme);
     let lanes = most_controls(window);
-    let extras = {
-        let rows = [&inputs, &outputs].into_iter().flatten().count();
-        lanes + sends.len() + rows
-    };
+    let extras = lanes + sends.len() + io.len();
     let mut room = Room::of(height, extras);
     if theme.look != theme::Look::Original && room.strips {
         room.align(height, extras, rows);
     }
     let places = (window.stage == Stage::Edit).then(|| Places::of(window));
     let places = places.as_ref();
-    let mut grid = col()
-        .key("launcher")
-        .child(names(window, room, places, theme));
+    let mut grid =
+        col()
+            .key("launcher")
+            .child(names(window, room, places, !sends.is_empty(), theme));
     for row in 0..rows {
         grid = grid
             .child(scene(window, row, places, theme).key(format!("row-{}", window.scene_id(row))));
@@ -86,11 +84,10 @@ pub(crate) fn view(window: &Window, height: f32, theme: &Theme) -> El {
     let mut below = below
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
         .child(stops(window, theme).key("stops"))
+        .children(io)
         .child(volumes(window, room.meter, theme).key("volumes"))
         .child(pans(window, theme).key("pans"))
         .children(sends)
-        .children(outputs)
-        .children(inputs)
         .child(chains(window, theme).key("chains"));
     for line in 0..lanes {
         let controls = controls(window, line, theme);
@@ -190,11 +187,18 @@ fn top(window: &Window, which: Which, (width, room): (f32, Room), name: El, them
 
 /// The names of the tracks, which stay in sight. Pressing one has the keys of a
 /// controller play it.
-fn names(window: &Window, room: Room, places: Option<&Places>, theme: &Theme) -> El {
-    let mix = row().w(SCENES).h(ROW).px(8.0).items_center();
+fn names(
+    window: &Window,
+    room: Room,
+    places: Option<&Places>,
+    showing_sends: bool,
+    theme: &Theme,
+) -> El {
+    let mix = row().w(SCENES).h(ROW).px(3.0).gap(2.).items_center();
     let mix = mix
         .child(name("Mix", true, theme).font(theme.strip_title()))
         .children(places.map(|p| p.header(theme)))
+        .children(routing::tabs(window, showing_sends, theme))
         .children(gestures::live(window, theme));
     let mix = top(window, None, (SCENES, room), mix, theme).sticky_left(0.0);
     let height = if room.scopes { TOP } else { TOP - SCOPE };

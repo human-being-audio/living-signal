@@ -333,7 +333,7 @@ fn header(window: &Window, index: usize, away: bool, theme: &Theme) -> El {
         .grow(1.0);
     let paint = window.paint(Some(index), theme);
     let is_shown = window.stage == Stage::Edit || window.studio.listens_to(index).is_some();
-    let listens = is_shown.then(|| inputs::button(window, index, 24.0, theme));
+    let listens = is_shown.then(|| inputs::button(window, index, 24., theme));
     let line = row()
         .w_full()
         .h(ROW - SCOPE - 1.0)
@@ -348,12 +348,20 @@ fn header(window: &Window, index: usize, away: bool, theme: &Theme) -> El {
         .child(switch(window, Some(index), false, 24.0, theme))
         .child(switch(window, Some(index), true, 24.0, theme));
     let inside = HEADER - BAND - METER * 2.0 - 1.0;
+    let routing = (window.stage == Stage::Play)
+        .then(|| crate::grid::routing::strip_button(window, index, theme));
+    let scope_width = if routing.is_some() {
+        inside - crate::grid::routing::TOGGLE
+    } else {
+        inside
+    };
     let scope = window.scopes.view(
         Some(id.get()),
-        (inside, SCOPE),
+        (scope_width, SCOPE),
         (window.beats(), paint),
         theme,
     );
+    let scope = row().w(inside).h(SCOPE).children(routing).child(scope);
     crate::grid::gestures::track(
         row()
             .key(format!("track-{id}"))

@@ -109,6 +109,8 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
     let is_mix = track == tracks.len();
     let called = if is_mix { "Mix" } else { &tracks[track].name };
     let path = window.path(track);
+    let (inset, strip) = crate::grid::routing::strip(window, track, theme);
+    let width = (width - inset).max(0.);
     let (chain, across) = cards(window, (width, whole), track, devices, &path, theme);
     let spectrum = spectrum(window, (width, whole), track, across, theme);
     let add = racks::add_button(&path, theme);
@@ -176,6 +178,7 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
+                .children(strip)
                 .child(chain)
                 .children(spectrum),
         );

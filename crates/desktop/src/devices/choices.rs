@@ -461,11 +461,7 @@ impl Window {
 fn monitor(window: &Window, track: usize, theme: &Theme) -> El {
     let on = window.studio.is_monitoring(track);
     let color = if on { theme.text } else { theme.quiet };
-    let mut state = String::from(if on { "On" } else { "Off" });
-    if on && let Some(delay) = window.monitor_delay(track) {
-        state.push_str(" · ");
-        state.push_str(&delay.detail());
-    }
+    let state = window.monitor_state(track);
     button("monitor", "Monitor", theme)
         .role("menuitemcheckbox")
         .checked(on)
@@ -517,7 +513,8 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         Menu::Color(track) => (format!("hue-{}", window.track_id(track)), "Colors"),
     };
     // Devices are at the bottom of the window, and the transport is at the top.
-    let is_above = matches!(menu, Menu::Input(_)) && window.showing == Showing::Arrangement;
+    let is_above = matches!(menu, Menu::Input(track) if !crate::grid::routing::shows(window, track))
+        && window.showing == Showing::Arrangement;
     let side = if is_above || matches!(menu, Menu::Signature | Menu::Color(_)) {
         Side::Bottom
     } else {
@@ -555,6 +552,9 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         let Choice { on, .. } = choice;
         let is_alone = choice.beside.is_empty();
         let beside = (!is_alone).then(|| word(&choice.beside.join(" "), theme));
+        let title = choice
+            .track
+            .map_or(choice.name.as_str(), |i| window.labels.tracks[i].as_str());
         let item = button(&format!("choice-{index}"), &choice.whole(window), theme)
             .role("menuitemradio")
             .checked(on)
@@ -563,11 +563,7 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
             .gap(12.0)
             .fill(if on { theme.on } else { theme.control })
             .children(choice.hue.map(|hue| swatch(hue, theme)))
-            .child(
-                text(choice.name.as_str())
-                    .font(theme::label())
-                    .color(theme.text),
-            )
+            .child(text(title).font(theme::label()).color(theme.text))
             .child(el().grow(1.0))
             .children(beside)
             .on_press(move |window: &mut Window, tx: &mut Tx| {

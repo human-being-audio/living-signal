@@ -150,6 +150,7 @@ pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &
     } = shown;
     let note = &hit.note;
     let at = self::key(hit);
+    let context = Rc::clone(notes);
     let (own, focused) = (Rc::clone(notes), Rc::clone(notes));
     let paint = shown.paint;
     let outline = if *selected { theme.text } else { paint.signal };
@@ -157,32 +158,7 @@ pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &
         beats(note.at) * scale,
         (beats(note.length) * scale).max(3.0),
     );
-    let grip = (*selected && (open.writing.is_none() || width < 42.0)).then(|| {
-        el().absolute((edge(width) - 3.0).max(0.0) / 2.0, 2.0)
-            .size(3.0, height - 6.0)
-            .fill(theme.ground)
-            .border(0.75, theme.text)
-            .a11y_hidden()
-    });
-    let handle = el()
-        .absolute(width - edge(width), 0.0)
-        .size(edge(width), height)
-        .children(grip)
-        .cursor(Cursor::ResizeEw);
-    let handle = if open.writing.is_some() && width >= 42.0 {
-        let ink = if *selected {
-            theme.well
-        } else if shown.sounding {
-            paint.ink
-        } else {
-            theme.text
-        };
-        handle
-            .hover_fill(ink.alpha(0.19))
-            .press_fill(ink.alpha(0.29))
-    } else {
-        handle
-    };
+    let handle = handle(open, shown, width, height, theme);
     let study = open.writing.is_some() && theme.look != Look::Original && width >= 12.;
     let radius = if study {
         theme.edge(5.)
@@ -223,6 +199,16 @@ pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &
             }
         }))
         .child(handle)
+        .on_secondary_press(move |w: &mut Window, at, tx| {
+            if w.stage == crate::window::Stage::Map {
+                return;
+            }
+            let note = &context[index];
+            if !note.selected {
+                w.choose_note(&note.hit, false);
+            }
+            super::actions::context(w, at, tx);
+        })
         .on_key(move |window: &mut Window, key, tx| {
             if key.key != Key::Enter {
                 return false;
@@ -295,4 +281,36 @@ fn face(shown: &Shown, width: f32, height: f32, theme: &Theme) -> El {
                 .color(ink),
         )
         .a11y_hidden()
+}
+
+fn handle(open: &Open, shown: &Shown, width: f32, height: f32, theme: &Theme) -> El {
+    let Shown {
+        paint, selected, ..
+    } = shown;
+    let grip = (*selected && (open.writing.is_none() || width < 42.0)).then(|| {
+        el().absolute((edge(width) - 3.0).max(0.0) / 2.0, 2.0)
+            .size(3.0, height - 6.0)
+            .fill(theme.ground)
+            .border(0.75, theme.text)
+            .a11y_hidden()
+    });
+    let handle = el()
+        .absolute(width - edge(width), 0.0)
+        .size(edge(width), height)
+        .children(grip)
+        .cursor(Cursor::ResizeEw);
+    if open.writing.is_some() && width >= 42.0 {
+        let ink = if *selected {
+            theme.well
+        } else if shown.sounding {
+            paint.ink
+        } else {
+            theme.text
+        };
+        handle
+            .hover_fill(ink.alpha(0.19))
+            .press_fill(ink.alpha(0.29))
+    } else {
+        handle
+    }
 }

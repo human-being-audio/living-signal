@@ -460,13 +460,26 @@ impl Dial {
         let lane = self.lane(window);
         let state = if lane.is_some() { ", automated" } else { "" };
         let label = format!("{called} {title}{state}");
+        let label_for_menu = label.clone();
         let slider = if self.knob.is_switch() {
             self.switch(window, &label, heard, theme)
         } else {
             self.slider(window, &label, title, heard, theme)
         };
         let held = lane.is_some_and(|at| window.studio.is_held(at));
-        let slider = crate::automation::held(slider, held);
+        let slider = crate::automation::held(slider, held).on_secondary_press(
+            move |w: &mut Window, at, tx| {
+                let mut p = crate::context::Popup::new(&label_for_menu, self.key());
+                p.add("Reset to default", move |w, _| {
+                    w.adjusting = None;
+                    self.set(w, self.knob.usual, false);
+                });
+                if self.lane(w).is_none() {
+                    p.add("Automate", move |w, _| self.automate(w));
+                }
+                p.open(w, at, tx);
+            },
+        );
         let action = if let Some(at) = lane {
             crate::automation::mode(window, at, theme)
         } else {

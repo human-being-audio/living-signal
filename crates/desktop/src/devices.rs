@@ -2,6 +2,7 @@
 
 mod choices;
 mod controls;
+mod gestures;
 mod path;
 pub(crate) mod ports;
 pub(crate) mod racks;
@@ -102,13 +103,7 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
     {
         chain = chain.child(racks::empty(id, path.notes_only, theme));
     }
-    let chain = el()
-        .key("chain")
-        .h_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .scroll_x()
-        .child(chain);
+    let chain = chain_scroll(chain, track);
     let spectrum = spectrum(window, (width, whole), track, path.places.len(), theme);
     let add = racks::add_button(&path, theme);
     let name = path.names.last().map_or(called, String::as_str);
@@ -297,6 +292,10 @@ fn device(
     }
     let mut box_ = col()
         .key(format!("device-{at}"))
+        .focusable(true)
+        .on_secondary_press(move |w: &mut Window, point, tx| {
+            gestures::device(w, track, at, point, tx);
+        })
         .role("group")
         .label(called.as_str())
         .w_full()
@@ -504,4 +503,14 @@ fn setting(window: &Window, at: usize, device: &Device, called: &str, theme: &Th
         }
         _ => None,
     }
+}
+
+fn chain_scroll(chain: El, track: usize) -> El {
+    el().key("chain")
+        .on_secondary_press(move |w: &mut Window, point, tx| gestures::chain(w, track, point, tx))
+        .h_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .scroll_x()
+        .child(chain)
 }

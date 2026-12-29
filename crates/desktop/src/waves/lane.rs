@@ -56,6 +56,8 @@ pub(crate) fn lane(
     let missing = is_missing.then(|| shape::broken((width, height - 1.0), 1.0, theme.quiet));
     let paper = el()
         .key("sound-of-clip")
+        .focusable(true)
+        .on_secondary_press(sound_actions)
         .role("img")
         .label(label(project, clip, is_missing, lost.as_deref()))
         .size(width, height)
@@ -98,4 +100,21 @@ fn scale(w: f32, h: f32, t: &Theme) -> Shape {
             .rect([0., h - 3., w, 1.], line);
     }
     lines.rect([0., middle.floor(), w, 1.], line)
+}
+
+fn sound_actions(w: &mut Window, at: rune::PointerPress, tx: &mut rune::Tx) {
+    use crate::sound_edits::Target;
+    let Some(open) = &w.open else {
+        return;
+    };
+    let clip = &w.studio.project().clips[open.clip];
+    let mut p = crate::context::Popup::new(&clip.name, "sound-of-clip");
+    if clip.sounds.iter().all(|c| c.crossfade.is_none()) {
+        p.add("Edit sound…", |w, tx| Target::Clip.show(w, tx));
+        p.add("Reverse", |w, _| Target::Clip.reverse(w));
+    }
+    p.add("Beat anchors…", |w, tx| {
+        crate::anchors::open(w, Target::Clip, tx);
+    });
+    p.open(w, at, tx);
 }

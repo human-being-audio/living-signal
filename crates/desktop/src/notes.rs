@@ -311,7 +311,9 @@ pub(crate) fn view(
         .max()
         .unwrap_or(clip.length);
     let (width, meter) = (beats(longest) * open.beat, window.clip_meter());
-    let paper = paper(clip, width, open, meter, window.note_step(), theme).on_drag(draw);
+    let paper = paper(clip, width, open, meter, window.note_step(), theme)
+        .on_secondary_press(actions::context)
+        .on_drag(draw);
     let mut sheet = el()
         .key("sheet")
         .size(width, f32::from(COUNT) * open.row_height())
@@ -333,7 +335,7 @@ pub(crate) fn view(
     let sounds = waves::lane(window, open, clip, height, theme);
     let pins = pins::lane(open, &shown, (width, meter), theme);
     let scroll = el()
-        .key("notes")
+        .key("notes").on_secondary_press(actions::context)
         .role("listbox")
         .multiselectable(true)
         .label(format!("Notes of {}", clip.name))

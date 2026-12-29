@@ -27,6 +27,9 @@ fn device_keys(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> Option<bool>
 }
 
 fn menu_keys(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> Option<bool> {
+    if window.gestures.popup.is_some() {
+        return Some(false);
+    }
     if crate::comparison::key(window, key) {
         return Some(true);
     }
@@ -164,7 +167,8 @@ pub(crate) fn press_first(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> b
 
 /// Keys that nothing with the focus has used.
 pub(crate) fn press(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if window.comp.is_some()
+    if window.gestures.popup.is_some()
+        || window.comp.is_some()
         || window.sampler.is_some()
         || window.browser.open
         || matches!(

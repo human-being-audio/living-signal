@@ -10,6 +10,7 @@ mod automation;
 mod bars;
 mod comparison;
 mod comping;
+mod context;
 mod demo;
 mod devices;
 mod drops;

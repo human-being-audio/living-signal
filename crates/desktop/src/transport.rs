@@ -56,6 +56,7 @@ pub(crate) fn view(window: &Window, cx: &Cx<Window>, theme: &Theme) -> El {
         .key("transport")
         .role("toolbar")
         .label("Transport")
+        .on_secondary_press(transport_actions)
         .w_full()
         .h(HEIGHT)
         .pl(inset + 8.0)
@@ -606,4 +607,21 @@ fn word_button(name: &str, enabled: bool, theme: &Theme, press: fn(&mut Window, 
         .child(text(name).font(theme.label()).color(color))
         .disabled(!enabled)
         .on_press(press)
+}
+
+fn transport_actions(w: &mut Window, at: rune::PointerPress, tx: &mut Tx) {
+    let mut p = crate::context::Popup::new("Transport", "play");
+    let state = |on| if on { "On" } else { "Off" };
+    p.item("Loop", state(w.studio.project().region.on), true, |w, _| {
+        w.switch_loop();
+    });
+    p.item(
+        "Metronome",
+        state(w.studio.has_metronome()),
+        true,
+        |w, _| w.switch_metronome(),
+    );
+    p.add("Buffer size and latency…", |w, _| w.show_latency(true));
+    p.add("Takes…", |w, tx| w.switch_takes(true, tx));
+    p.open(w, at, tx);
 }

@@ -36,6 +36,34 @@ pub(crate) struct Menu<A: Action> {
 }
 
 impl<A: Action> Menu<A> {
+    /// Keep availability, shortcuts and the effect identical to the toolbar.
+    pub(crate) fn contextual(&self, w: &Window, p: &mut crate::context::Popup) {
+        for (i, &(action, label, keys)) in self.choices.iter().enumerate() {
+            let enabled = action.available(w);
+            if !enabled && action.hide_when_disabled() {
+                continue;
+            }
+            if self.breaks.contains(&i) {
+                p.section();
+            }
+            let hint = action.checked(w).map_or_else(
+                || shortcut(keys),
+                |on| {
+                    if on {
+                        "On".to_owned()
+                    } else {
+                        "Off".to_owned()
+                    }
+                },
+            );
+            p.item(label, hint, enabled, move |w, tx| {
+                if action.available(w) {
+                    action.perform(w, tx);
+                }
+            });
+        }
+    }
+
     fn item(&self, index: usize) -> String {
         format!("{}-{index}", self.key)
     }
@@ -96,12 +124,7 @@ impl<A: Action> Menu<A> {
                 list = list.child(el().w_full().h(1.0).fill(theme.line));
             }
             let color = if enabled { theme.text } else { theme.quiet };
-            let prefix = if keys.len() == 1 || keys.starts_with("Shift+") {
-                COMMAND
-            } else {
-                ""
-            };
-            let shortcut = format!("{prefix}{keys}");
+            let shortcut = shortcut(keys);
             let item = button(&self.item(index), name, theme);
             let (item, detail) = if let Some(on) = action.checked(window) {
                 let state = if on { "On" } else { "Off" };
@@ -145,5 +168,13 @@ impl<A: Action> Menu<A> {
             );
         }
         outer.child(list)
+    }
+}
+
+fn shortcut(keys: &str) -> String {
+    if keys.len() == 1 || keys.starts_with("Shift+") {
+        format!("{COMMAND}{keys}")
+    } else {
+        keys.to_owned()
     }
 }

@@ -49,14 +49,7 @@ impl Window {
 
     pub(crate) fn turn(&mut self, which: Which, knob: Knob, drag: &Drag, by: f32, width: f32) {
         match drag.phase {
-            Phase::Down if drag.clicks == 2 => {
-                self.turning = None;
-                if let Knob::Control(control) = knob {
-                    let usual = self.knob(control).usual;
-                    return self.turn_control(control, usual, false);
-                }
-                self.put(which, knob, knob.usual(), false);
-            }
+            Phase::Down if drag.clicks == 2 => self.reset_fader(which, knob),
             Phase::Down => {
                 let value = self.set_to(which, knob);
                 let hand = self

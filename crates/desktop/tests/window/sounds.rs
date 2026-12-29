@@ -397,7 +397,7 @@ const CMD: Mods = Mods {
 const SHIFT: Mods = Mods { shift: true, ..CMD };
 const ONE: &str = "Voice, One at 1, 1 bar";
 
-fn with_sound(name: &str, beats: usize) -> (Folder, Desk) {
+pub(super) fn with_sound(name: &str, beats: usize) -> (Folder, Desk) {
     let folder = Folder::new(name);
     let mut desk = Desk::empty();
     desk.click("Show Arrangement");

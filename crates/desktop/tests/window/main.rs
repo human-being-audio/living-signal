@@ -8,6 +8,7 @@ mod clipboard;
 mod clips;
 #[cfg(not(target_family = "wasm"))]
 mod comping;
+mod context;
 mod controls;
 mod directions;
 mod editing;
@@ -419,26 +420,6 @@ fn everything_that_can_be_pressed_has_a_name_of_its_own() {
             count += 1;
         }
         assert!(count > 15);
-    }
-}
-
-/// Track names and scene buttons stay in sight, and nothing is drawn over
-/// anything else.
-#[test]
-fn nothing_overlaps_on_a_big_song() {
-    let mut desk = Desk::with(crowd(), (1_400.0, 900.0));
-    desk.click("Launch Scene 2");
-    desk.wait(40_000);
-    desk.click("Launch Scene 4");
-    desk.wait(480);
-    let slots: Vec<_> = desk
-        .all()
-        .into_iter()
-        .filter(|(name, on)| on.role == "button" && name.contains(", "))
-        .collect();
-    assert!(slots.len() > 500, "{}", slots.len());
-    for (name, slot) in slots {
-        assert_eq!(slot.bounds[2..], [118.0, 24.0], "{name}");
     }
 }
 

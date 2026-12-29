@@ -226,6 +226,12 @@ fn chain(window: &Window, index: usize, whose: &str, width: f32, theme: &Theme) 
         let inside = name(words, on && theme.look != theme::Look::Original, theme);
         let key = format!("chain-{}", window.track_id(index));
         small(&key, &format!("Devices of {whose}"), inside, theme)
+            .on_secondary_press(move |w: &mut Window, point, tx| {
+                let mut p =
+                    crate::context::Popup::new("Devices", format!("chain-{}", w.track_id(index)));
+                super::gestures::devices(&mut p, index);
+                p.open(w, point, tx);
+            })
             .w(width)
             .a11y_value(called.as_str())
             .checked(on)

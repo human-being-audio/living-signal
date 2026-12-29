@@ -101,6 +101,7 @@ pub(crate) enum Showing {
 /// What is on screen.
 pub struct Window {
     pub studio: Studio,
+    pub(crate) gestures: crate::context::Gestures,
     pub(crate) comparison: Option<Box<crate::comparison::Comparison>>,
     /// Part identities at the last command or update from the studio.
     pub(crate) parts: Parts,
@@ -183,6 +184,7 @@ impl Window {
     pub fn new(studio: Studio) -> Self {
         let mut window = Self {
             comparison: None,
+            gestures: crate::context::Gestures::default(),
             parts: Parts::of(studio.project(), studio.opened()),
             parts_at: studio.news(),
             labels: grid::Labels::of(&studio),
@@ -268,6 +270,8 @@ impl Window {
         self.studio.look();
         self.follow_bounce();
         if self.parts_at != self.studio.news() {
+            // A replaced track or device must never inherit an open action.
+            self.gestures.popup = None;
             self.parts_at = self.studio.news();
             self.labels = grid::Labels::of(&self.studio);
             let after = Parts::of(self.studio.project(), self.studio.opened());
@@ -605,6 +609,7 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
         .children(crate::finding::view(window, size.1, &theme))
         .children(crate::sampler::view(window, size.1, &theme))
         .children(crate::comping::view(window, size.1, &theme))
+        .children(crate::context::view(window, size.1, &theme))
         .children(window.menu.map(|menu| match menu {
             Menu::Project => transport::project(window, size.1, &theme),
             menu => devices::menu(window, menu, size.1, &theme),

@@ -1,3 +1,6 @@
+mod cell;
+use cell::Cell;
+pub(crate) mod gestures;
 mod identity;
 mod labels;
 mod strips;
@@ -191,7 +194,8 @@ fn names(window: &Window, room: Room, places: Option<&Places>, theme: &Theme) ->
     let mix = row().w(SCENES).h(ROW).px(8.0).items_center();
     let mix = mix
         .child(name("Mix", true, theme).font(theme.strip_title()))
-        .children(places.map(|p| p.header(theme)));
+        .children(places.map(|p| p.header(theme)))
+        .children(gestures::live(window, theme));
     let mix = top(window, None, (SCENES, room), mix, theme).sticky_left(0.0);
     let height = if room.scopes { TOP } else { TOP - SCOPE };
     let mut names = row()
@@ -248,7 +252,13 @@ fn names(window: &Window, room: Room, places: Option<&Places>, theme: &Theme) ->
                 let on = window.studio.plays_on() == Some(index);
                 window.act(Command::PlayOn((!on).then_some(index)));
             });
-        names = names.child(top(window, Some(index), (TRACK, room), header, theme));
+        names = names.child(top(
+            window,
+            Some(index),
+            (TRACK, room),
+            gestures::track(header, index),
+            theme,
+        ));
     }
     names
 }
@@ -381,7 +391,10 @@ fn scene(window: &Window, index: usize, places: Option<&Places>, theme: &Theme) 
         let (what, delete) = (Named::Scene(index), Edit::RemoveScene(index));
         changing(window, what, called, delete, SCENES, places, theme)
     } else {
-        with_note(button, window, does, (&lands, theme.quiet))
+        gestures::scene(
+            with_note(button, window, does, (&lands, theme.quiet)),
+            index,
+        )
     };
     let button = first(theme).child(button);
     let mut scene = row().h(ROW).role("row").child(button);
@@ -464,6 +477,7 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     let mark = studio.mark(track, index);
     if mark == Mark::Empty {
         let slot = empty(window, track, index, places, theme);
+        let slot = gestures::actions(slot, track, index);
         return drops::on_slot(slot, window, (track, index), theme);
     }
     let called = title(studio, track, index);
@@ -480,57 +494,60 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
         .filter(|_| has_clip)
         .map(|p| p.clip(window, index, track, called, theme));
     let writing = window.writing_first_clip();
-    let (width, height) = if writing {
-        (146.0, 34.0)
-    } else if place.is_some() {
-        (TRACK - ROW, ROW)
-    } else {
-        (TRACK, ROW)
-    };
-    let cell = Cell {
-        key: slot_key(window, track, index),
-        name: window.labels.slot(track, index, called),
-        width,
-        does,
-    };
+    let (cell, height) = Cell::slot(window, track, index, called, place.is_some(), does);
+    let width = cell.width;
     // A clip has the color of its track, and in full only while it is heard.
     let clip = studio.clip(track, index);
     let joined = clip.is_some_and(|clip| clip.sounds.iter().any(|cut| cut.crossfade.is_some()));
     let words = slot_name(called, mark, writing, joined, theme);
-    let mut slot = cell
-        .view(window, theme)
-        .h(height)
-        .a11y_value(state)
-        .child(drawn);
-    if writing {
-        slot = slot.clip_rounded(theme.edge(6.0)).px(11.0).gap(10.0);
-    }
+    let split = has_clip && !writing && window.stage == Stage::Play && !window.gestures.live;
+    let mut slot = if split {
+        gestures::split(
+            cell,
+            window,
+            track,
+            index,
+            (drawn, words.color(ink)),
+            &state,
+            theme,
+        )
+    } else {
+        let mut slot = cell
+            .view(window, theme)
+            .h(height)
+            .a11y_value(state)
+            .child(drawn);
+        if writing {
+            slot = slot.clip_rounded(theme.edge(6.0)).px(11.).gap(10.);
+        }
+        if has_clip {
+            slot.child(words.color(ink).grow(1.))
+        } else {
+            slot.child(name(called, mark != Mark::Ready, theme))
+        }
+    };
     if joined && window.stage != Stage::Map {
         slot = slot.description_static("Crossfade");
     }
-    slot = if is_on {
+    if is_on {
         let signal = if writing {
             theme.note_ground(paint)
         } else {
             paint.signal
         };
-        slot.fill(signal)
-            .hover_fill(signal)
-            .child(words.color(paint.ink).grow(1.0))
+        slot = slot.fill(signal).hover_fill(signal);
     } else if has_clip {
-        identity::idle(slot, theme, paint, height).child(words.color(theme.text).grow(1.0))
-    } else {
-        slot.child(name(called, mark != Mark::Ready, theme))
-    };
+        slot = identity::idle(slot, theme, paint, height);
+    }
+    if split && gestures::selected(window, track, index) {
+        slot = slot.border(1.5, ink);
+    }
     if let Mark::Queued { .. } = mark {
         slot = slot.border(2.0, paint.signal);
     }
     slot = with_note(slot, window, does, (&lands, ink));
     if has_clip {
-        // Any other time, the other button opens it.
-        slot = slot.on_secondary_press(move |window: &mut Window, _, _| {
-            window.open_slot(track, index);
-        });
+        slot = gestures::actions(slot, track, index);
         if window.stage == Stage::Edit {
             slot = slot
                 .press_on_return()
@@ -596,53 +613,6 @@ fn title(studio: &Studio, track: usize, index: usize) -> &str {
         Slot::Empty | Slot::Clip(_) => studio
             .clip(track, index)
             .map_or("", |clip| clip.name.as_str()),
-    }
-}
-
-/// Something in the grid that can be pressed.
-struct Cell {
-    key: String,
-    /// For those who can't see it.
-    name: String,
-    width: f32,
-    does: Does,
-}
-
-impl Cell {
-    /// The gap around a cell is part of it, so that there is nothing between two
-    /// of them to hit by mistake.
-    fn view(self, window: &Window, theme: &Theme) -> El {
-        let Self {
-            key,
-            name,
-            width,
-            does,
-        } = self;
-        let cell = row()
-            .key(key)
-            .role("button")
-            .label(name)
-            .focusable(true)
-            .press_on_return()
-            .focus_ring(1.5, -1.0, theme.text)
-            .w(width)
-            .h(ROW)
-            .px(7.0)
-            .gap(6.0)
-            .items_center()
-            .fill(if theme.look == theme::Look::Folio {
-                theme.panel
-            } else {
-                theme.control
-            })
-            .hover_fill(theme.over_control)
-            .radius(if theme.look == theme::Look::Orbit {
-                6.0
-            } else {
-                0.0
-            })
-            .border(1.0, theme.ground);
-        window.on_stage(cell, does, theme)
     }
 }
 

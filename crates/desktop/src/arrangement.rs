@@ -345,14 +345,21 @@ fn header(window: &Window, index: usize, away: bool, theme: &Theme) -> El {
         (window.beats(), paint),
         theme,
     );
-    row()
-        .w(HEADER)
-        .h(ROW)
-        .sticky_left(0.0)
-        .fill(theme.panel)
-        .child(el().size(BAND, ROW - 1.0).fill(paint.signal))
-        .child(col().w(inside).h(ROW - 1.0).child(line).child(scope))
-        .child(window.meters.view(index, (METER, ROW - 1.0), paint, theme))
+    crate::grid::gestures::track(
+        row()
+            .key(format!("track-{id}"))
+            .focusable(true)
+            .role("group")
+            .label(name.as_str()),
+        index,
+    )
+    .w(HEADER)
+    .h(ROW)
+    .sticky_left(0.0)
+    .fill(theme.panel)
+    .child(el().size(BAND, ROW - 1.0).fill(paint.signal))
+    .child(col().w(inside).h(ROW - 1.0).child(line).child(scope))
+    .child(window.meters.view(index, (METER, ROW - 1.0), paint, theme))
 }
 
 /// The same grid behind every track. Each lane adds its own hit handler.
@@ -376,6 +383,9 @@ fn empty_lane(paper: &El, track: usize, id: Id, width: f32) -> El {
     let empty = paper
         .clone()
         .key(format!("empty-{id}"))
+        .on_secondary_press_local(move |w: &mut Window, event, tx| {
+            select::context(w, track, event, tx);
+        })
         .on_drag(move |window: &mut Window, drag, _| select::paper(window, track, drag));
     el().key(format!("lane-{id}")).size(width, ROW).child(empty)
 }
@@ -498,6 +508,7 @@ fn block(
             select::choose(window, placed, key.mods.shift);
             true
         })
+        .on_secondary_press(move |w: &mut Window, at, tx| actions::context(w, placed, at, tx))
         .on_drag(move |window: &mut Window, drag, _| take(window, placed, drag));
     let block = describe(block, &clip.name, uses, &caption.help);
     // A split will go exactly here. The small caps distinguish

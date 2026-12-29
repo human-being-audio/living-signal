@@ -122,6 +122,8 @@ impl Window {
     reason = "the range is that of a fader"
 )]
 pub(crate) fn accessible(slider: El, which: Which, knob: Knob, value: f32) -> El {
+    let slider = slider
+        .on_secondary_press(move |w: &mut Window, at, tx| w.fader_actions(which, knob, at, tx));
     let slider = slider.on_focus_change(move |w: &mut Window, focused, _| {
         if !focused && w.typed(which, knob).is_some() {
             w.turning = None;
@@ -146,4 +148,47 @@ pub(crate) fn accessible(slider: El, which: Which, knob: Knob, value: f32) -> El
         .on_step_limit(move |w: &mut Window, end, _| {
             w.put(which, knob, if end { hi } else { lo }, false);
         })
+}
+
+impl Window {
+    pub(super) fn reset_fader(&mut self, which: Which, knob: Knob) {
+        self.turning = None;
+        if let Knob::Control(control) = knob {
+            let usual = self.knob(control).usual;
+            self.turn_control(control, usual, false);
+        } else {
+            self.put(which, knob, knob.usual(), false);
+        }
+    }
+
+    fn fader_actions(
+        &mut self,
+        which: Which,
+        knob: Knob,
+        at: rune::PointerPress,
+        tx: &mut rune::Tx,
+    ) {
+        let (key, name) = super::fader_name(self, which, knob);
+        let track = which.unwrap_or(self.studio.project().tracks.len());
+        let base = format!("{key}-{}", self.track_id(track));
+        let origin = match knob {
+            Knob::Send(to) => format!("{base}-{}", self.track_id(to)),
+            Knob::Control(i) => format!("control-{}", self.control_id(i)),
+            _ => base,
+        };
+        let mut p = crate::context::Popup::new(name, origin);
+        p.add("Reset to default", move |w, _| w.reset_fader(which, knob));
+        if knob == Knob::Tempo {
+            p.add("Time signature…", |w, tx| {
+                w.open_menu(crate::window::Menu::Signature, tx);
+            });
+        } else {
+            p.add("Mixer controls…", move |w, tx| {
+                w.show_devices(track);
+                w.open_menu(crate::window::Menu::Mixer, tx);
+            });
+            crate::grid::gestures::devices(&mut p, track);
+        }
+        p.open(self, at, tx);
+    }
 }

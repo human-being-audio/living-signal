@@ -212,3 +212,25 @@ pub(super) fn blank(window: &Window, track: usize, theme: &Theme) -> Option<El> 
             .on_press(move |window: &mut Window| new_clip(window, track, at)),
     )
 }
+
+pub(super) fn context(w: &mut Window, track: usize, event: rune::PointerEvent, tx: &mut rune::Tx) {
+    let meters = w.studio.meters();
+    let snap = w.edit_grid.pointer(Snap::Bar, false);
+    let at = snap.before(meters, event.x / w.arranged.beat());
+    let Some(end) = meters.meter_at(at).ok().and_then(|m| at.plus(m.bar()).ok()) else {
+        return;
+    };
+    let row = &w.studio.project().tracks[track];
+    let fits = w
+        .parts
+        .last_before(row, |p| p.at < end)
+        .is_none_or(|p| p.at.plus(p.length).is_ok_and(|to| to <= at));
+    let mut p = crate::context::Popup::new(
+        format!("{} · {}", w.labels.tracks[track], exact_point(at, meters)),
+        format!("track-{}", row.id),
+    );
+    p.item("New clip", "", fits, move |w, _| new_clip(w, track, at));
+    p.add("Set Start here", move |w, _| w.act(Command::StartAt(at)));
+    p.add("Grid…", |w, _| w.show_grid(false));
+    p.open(w, event.window(), tx);
+}

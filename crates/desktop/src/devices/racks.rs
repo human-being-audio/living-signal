@@ -129,7 +129,7 @@ fn enter(w: &mut Window, layer: Option<Id>, tx: &mut Tx) {
     tx.focus("add-device", tx.focus_visible());
 }
 
-fn new_device(w: &mut Window, notes: Option<Id>, tx: &mut Tx) {
+pub(super) fn new_device(w: &mut Window, notes: Option<Id>, tx: &mut Tx) {
     if let Some(layer) = notes {
         let device = Device::rack(NOTES, vec![Layer::new("Chain 1")]);
         let id = device.id;

@@ -251,3 +251,15 @@ pub(crate) fn menu(window: &Window, height: f32, theme: &Theme) -> Option<El> {
     let title = format!("{count} {what}  ·  Cursor {mark}");
     Some(MENU.view(window, height - 12.0, &title, theme))
 }
+
+pub(super) fn context(w: &mut Window, at: rune::PointerPress, tx: &mut Tx) {
+    let Some(open) = w.open.as_ref() else {
+        return;
+    };
+    let mut p =
+        crate::context::Popup::new(format!("Notes · {} selected", open.selected.len()), "notes");
+    MENU.contextual(w, &mut p);
+    p.section();
+    p.add("Grid…", |w, _| w.show_grid(true));
+    p.open(w, at, tx);
+}

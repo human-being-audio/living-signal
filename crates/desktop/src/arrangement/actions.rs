@@ -360,3 +360,18 @@ pub(crate) fn menu(window: &Window, height: f32, theme: &Theme) -> Option<El> {
     let title = format!("{count} {what}  ·  Start {mark}");
     Some(MENU.view(window, room, &title, theme))
 }
+
+pub(super) fn context(w: &mut Window, placed: Placed, at: rune::PointerPress, tx: &mut Tx) {
+    if w.stage == Stage::Map {
+        return;
+    }
+    if !w.arranged.selected.contains(&placed) {
+        super::select::choose(w, placed, false);
+    }
+    let mut p = crate::context::Popup::new(
+        format!("Clips · {} selected", w.arranged.selected.len()),
+        format!("placed-{}", placed.1.id),
+    );
+    MENU.contextual(w, &mut p);
+    p.open(w, at, tx);
+}

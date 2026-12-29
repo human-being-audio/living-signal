@@ -200,14 +200,14 @@ fn header(w: &Window, t: &Theme) -> El {
         .child(group().children(formats))
 }
 
-fn maker(name: &str, n: usize, folded: bool, t: &Theme) -> El {
+fn maker(section: &super::Section, n: usize, folded: bool, t: &Theme) -> El {
     let arrow = if folded {
         shape::folded(t.quiet)
     } else {
         shape::unfolded(t.quiet)
     };
-    let title = name.to_owned();
-    button(&format!("maker-{name}"), &format!("{name} devices"), t)
+    let id = section.maker.clone();
+    button(&id.key(), &section.label, t)
         .w_full()
         .h(26.)
         .px(7.)
@@ -216,13 +216,19 @@ fn maker(name: &str, n: usize, folded: bool, t: &Theme) -> El {
         .expanded(!folded)
         .press_on_return()
         .child(arrow)
-        .child(text(name).font(t.title()).color(t.text).truncate().shrink())
+        .child(
+            text(section.title.as_str())
+                .font(t.title())
+                .color(t.text)
+                .truncate()
+                .shrink(),
+        )
         .child(el().grow(1.))
         .child(text(n.to_string()).font(t.index()).color(t.quiet))
         .on_press(move |w: &mut Window| {
             let b = &mut w.library;
-            if !b.folded.remove(&title) {
-                b.folded.insert(title.clone());
+            if !b.folded.remove(&id) {
+                b.folded.insert(id.clone());
             }
             b.filter(true);
         })
@@ -299,9 +305,8 @@ fn results(w: &Window, t: &Theme) -> El {
         .padding(5.)
         .fill(t.ground);
     for (at, r) in b.rows.iter().enumerate() {
-        let name = r.item.maker();
         if let Some(n) = r.group {
-            list = list.child(maker(name, n, b.folded.contains(name), t));
+            list = list.child(maker(&b.sections[r.section], n, !b.visible(at), t));
         }
         if b.visible(at) {
             list = list.child(entry(b, at, t));

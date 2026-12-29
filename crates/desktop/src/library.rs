@@ -4,7 +4,7 @@ mod panel;
 mod place;
 mod targets;
 use crate::{Window, window::Stage};
-use catalog::{Item, Row};
+use catalog::{Item, Maker, Row, Section};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use std::{collections::HashSet, sync::Arc};
 use studio::{Listed, Studio};
@@ -70,14 +70,15 @@ pub(crate) struct Library {
     edit: TextEdit,
     role: Role,
     family: Family,
-    folded: HashSet<String>,
+    folded: HashSet<Maker>,
     plugins: Arc<[Listed]>,
-    entries: Vec<Item>,
+    sections: Vec<Section>,
     rows: Vec<Row>,
     found: usize,
     more: usize,
     version: u64,
     at: Option<usize>,
+    restore: Option<String>,
     // An explicitly chosen gap in a chain belongs to this exact edit.
     gap: Option<crate::dragging::Destination>,
     context: place::Context,
@@ -93,29 +94,29 @@ impl Library {
         Arc::ptr_eq(&plugins, &self.plugins) || (plugins.is_empty() && self.plugins.is_empty())
     }
 
-    /// A new button key cancels a held press. Return keyboard focus to
-    /// the selected result if that row has survived the change.
-    pub(crate) fn keep_focus(&self, tx: &mut Tx) {
-        if self.open
-            && let Some(at) = self.at
-            && let Some(version) = tx
-                .focused()
-                .and_then(|id| id.strip_prefix(PREFIX))
-                .and_then(|row| row.split_once('-'))
-                .and_then(|(v, _)| v.parse::<u64>().ok())
-            && version != self.version
-            && self.visible(at)
-        {
+    /// A new key cancels a held press. Only restore focus if it was
+    /// on the chosen result and the user has not moved it elsewhere.
+    pub(crate) fn keep_focus(&mut self, tx: &mut Tx) {
+        let Some(old) = self.restore.take() else {
+            return;
+        };
+        if !self.open || tx.focused() != Some(old.as_str()) {
+            return;
+        }
+        if let Some(at) = self.at.filter(|&at| self.visible(at)) {
             let id = key(self, at);
             tx.focus(id.clone(), tx.focus_visible());
             tx.scroll_into_view(&id);
+        } else {
+            // A missing result leaves Return with no destination.
+            tx.focus(SEARCH, true);
         }
     }
 
     fn visible(&self, at: usize) -> bool {
         self.rows
             .get(at)
-            .is_some_and(|r| !self.folded.contains(r.item.maker()))
+            .is_some_and(|r| !self.folded.contains(&self.sections[r.section].maker))
     }
 
     fn first(&self) -> Option<usize> {
@@ -130,6 +131,10 @@ impl Window {
         }
         let context = place::Context::of(self);
         let b = &mut self.library;
+        let rescan = !b.current(&self.studio);
+        if (rescan || context != b.context) && b.restore.is_none() {
+            b.restore = b.at.map(|at| key(b, at));
+        }
         if context != b.context {
             // Keep the search and selection. Retire both the insertion point
             // and any unfinished press or drag that named the old destination.
@@ -137,7 +142,7 @@ impl Window {
             b.gap = None;
             b.version = b.version.wrapping_add(1);
         }
-        if !b.current(&self.studio) {
+        if rescan {
             b.load(self.studio.plugins());
             b.filter(true);
         }
@@ -148,6 +153,7 @@ impl Window {
         self.library.context = place::Context::of(self);
         let b = &mut self.library;
         b.open = true;
+        b.restore = None;
         b.gap = None;
         b.load(self.studio.plugins());
         b.filter(false);

@@ -66,7 +66,7 @@ impl Project {
 
     pub(super) fn put_sound(&mut self, sound: &Sound, onto: Onto) {
         let is_there = match onto {
-            Onto::Slot { track, row } => self.slot_mut(track, row).is_some(),
+            Onto::Slot { track, row } => track < self.tracks.len() && row < self.scenes.len(),
             Onto::At { track, at } => track < self.tracks.len() && at >= Quarters::ZERO,
             Onto::New { at } => {
                 self.on_new_track(sound, at);
@@ -118,9 +118,10 @@ impl Project {
             ..Clip::default()
         });
         let is_put = match onto {
-            Onto::Slot { track, row } => self.slot_mut(track, row).map(|slot| {
-                *slot = Slot::Clip(clip);
-            }),
+            Onto::Slot { track, row } => {
+                self.set_slot(track, row, Slot::Clip(clip));
+                Some(())
+            }
             Onto::At { track, at } => {
                 let placed = Placement {
                     id: Id::new(),

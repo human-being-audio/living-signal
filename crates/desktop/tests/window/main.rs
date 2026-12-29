@@ -184,10 +184,21 @@ impl Desk {
 /// recording down. No sound passes meanwhile, and a rehearsal is much faster than they are.
 #[track_caller]
 fn until(desk: &mut Desk, mut is_so: impl FnMut(&Desk) -> bool) {
+    let began = std::time::Instant::now();
     let mut tries = 0;
     while !is_so(desk) {
         tries += 1;
-        assert!(tries < 4_000, "it never was");
+        let s = &desk.screen.state.studio;
+        assert!(
+            tries < 4_000,
+            "after {tries} checks in {:?}, playing={}, capturing={}, reads={}, finishing recording={}, waiting takes={}",
+            began.elapsed(),
+            s.is_playing(),
+            s.is_capturing(),
+            s.reads(),
+            s.finishing_recording(),
+            s.waiting_takes().count(),
+        );
         desk.wait(0);
         std::thread::sleep(std::time::Duration::from_millis(1));
     }

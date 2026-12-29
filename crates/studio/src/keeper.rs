@@ -17,7 +17,7 @@ use timing::Quarters;
 mod copies;
 
 use crate::takes::{Finished, Held, Waiting, under_way};
-use copies::{Copies, SongCopy};
+use copies::{Copies, SongCopy, Unwritten};
 
 /// How long after something changed it is written down, with whatever else has
 /// changed by then.
@@ -240,7 +240,7 @@ struct Work {
     /// runs the studio still has the passes.
     only_take: HashMap<Id, String>,
     /// Those that nobody could read back, and why.
-    unwritable: HashMap<Id, String>,
+    unwritable: HashMap<Id, Unwritten>,
     tapes: BTreeMap<u64, PathBuf>,
     waiting: Vec<Sender<bool>>,
     retired: Vec<PathBuf>,
@@ -277,12 +277,16 @@ impl Work {
                 takes,
                 retired,
             } => {
+                let first = self.song.project.is_none();
                 self.song = Arc::new(SongCopy {
                     project: Some(*project),
                     path,
                     revision,
                     sounds,
                 });
+                if first && self.source.is_some() {
+                    self.copies.restored = Some(self.song.clone());
+                }
                 self.unsaved = unsaved;
                 self.base = base;
                 self.wait_for(takes);
@@ -351,7 +355,12 @@ impl Work {
                     || self.takes.failed.is_some()
                     || !self.takes.all.is_empty();
                 if has_take
-                    && let Err(why) = self.copies.song_alone(vault, &self.song, self.unsaved)
+                    && let Err(why) = self.copies.song_alone(
+                        vault,
+                        &self.song,
+                        self.unsaved,
+                        self.source.as_ref(),
+                    )
                 {
                     return Err(io::Error::other(format!(
                         "{error}. The song also could not be kept ({why})"
@@ -428,7 +437,7 @@ impl Work {
         if self.source.is_some()
             && (defer
                 || self.song.project.is_none()
-                || !self.unwritable.is_empty()
+                || self.unwritable.values().any(|take| !take.same_file)
                 || !self.only_take.is_empty())
         {
             return;
@@ -502,7 +511,7 @@ impl Work {
 
     /// Everything else is kept, but somebody has to know.
     fn left_out(&self) -> Result<(), String> {
-        if let Some(why) = self.unwritable.values().next() {
+        if let Some(Unwritten { why, .. }) = self.unwritable.values().next() {
             return Err(format!("a take can't be written down: {why}"));
         }
         if let Some(why) = self.only_take.values().next() {
@@ -653,9 +662,11 @@ impl Work {
             match written {
                 // It stays in the list, so that its recordings stay as well.
                 Err(error) if is_hopeless(&error) => {
-                    self.unwritable.insert(id, error.to_string());
-                    // The copy that there is can have most of it.
-                    self.preserve();
+                    let lost = Unwritten::new(vault, take, &error);
+                    if !lost.same_file {
+                        self.preserve();
+                    }
+                    self.unwritable.insert(id, lost);
                 }
                 // Another try would end like this one.
                 written => self.only_take.extend(written?.map(|why| (id, why))),

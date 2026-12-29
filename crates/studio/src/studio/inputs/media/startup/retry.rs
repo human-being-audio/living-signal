@@ -225,3 +225,160 @@ fn a_changed_or_unreadable_source_stays_locked_and_is_not_removed_on_retry() {
         assert_eq!(vault().lost().len(), 1);
     }
 }
+
+/// Every record names an older take by its own file. The source has
+/// nothing more, so it must not stay behind at each restart.
+#[test]
+fn a_missing_take_file_never_adds_a_record_at_each_restart() {
+    let folder = Folder::passing().unwrap();
+    let vault = || Vault::open(folder.path()).expect("vault");
+    let room = Rehearsal::default();
+    let mut s = setup(&room);
+    s.keep_in(vault());
+    begin(&mut s, &room);
+    stop(&mut s, &room);
+    begin(&mut s, &room);
+    stop(&mut s, &room);
+    s.close();
+    drop(s);
+    assert_eq!(files(&folder, "take").len(), 1);
+    let tapes = files(&folder, "tape");
+    assert_eq!(tapes.len(), 2);
+    fs::remove_file(files(&folder, "take").pop_first().unwrap()).unwrap();
+    for turn in 0..4 {
+        let mut next = fresh();
+        next.resume_latest(vault());
+        assert!(next.can_capture());
+        next.act(Command::Tempo(Quarters::whole(130 + turn)));
+        next.close();
+        drop(next);
+        let left = vault().lost();
+        assert_eq!(left.len(), 1);
+        let work = left[0].read().unwrap();
+        assert_eq!(work.project.speed, Quarters::whole(130 + turn));
+        assert_eq!(work.takes.len(), 1);
+        work.takes[0].read().unwrap_err();
+        assert_eq!(files(&folder, "tape"), tapes);
+    }
+    let home = Folder::passing().unwrap();
+    let mut next = fresh();
+    next.resume_latest(vault());
+    next.act(Command::DiscardTakes);
+    next.act(Command::SaveAs(home.path().join("Done.song")));
+    next.close();
+    drop(next);
+    assert!(files(&folder, "kept").is_empty());
+    assert!(files(&folder, "tape").is_empty());
+}
+
+#[test]
+fn an_original_that_is_already_gone_needs_no_warning() {
+    let folder = Folder::passing().unwrap();
+    at(&folder, 101, 100);
+    let old = files(&folder, "kept").pop_first().unwrap();
+    let (ready, obstacle) = blocked(&folder);
+    let mut s = fresh();
+    s.resume_latest(ready);
+    fs::remove_file(old).unwrap();
+    fs::remove_dir(obstacle).unwrap();
+    assert!(s.settle());
+    assert_eq!(s.problem(), None);
+    s.close();
+}
+
+/// The song alone would be the newer record, and hide the take.
+#[test]
+fn a_failed_start_leaves_the_take_first_in_line() {
+    let folder = Folder::passing().unwrap();
+    let vault = || Vault::open(folder.path()).expect("vault");
+    let room = Rehearsal::default();
+    let mut previous = setup(&room);
+    previous.keep_in(vault());
+    begin(&mut previous, &room);
+    stop(&mut previous, &room);
+    previous.close();
+    drop(previous);
+    let (ready, obstacle) = blocked(&folder);
+    let mut s = fresh();
+    s.resume_latest(ready);
+    s.close();
+    drop(s);
+    fs::remove_dir(obstacle).unwrap();
+    assert_eq!(files(&folder, "kept").len(), 1);
+    let mut next = fresh();
+    next.resume_latest(vault());
+    assert!(next.can_capture());
+    next.close();
+}
+
+#[test]
+fn a_failed_start_still_keeps_a_new_edit_or_an_unprotected_song() {
+    for edit in [false, true] {
+        let folder = Folder::passing().unwrap();
+        let vault = || Vault::open(folder.path()).expect("vault");
+        let room = Rehearsal::default();
+        let mut previous = setup(&room);
+        previous.keep_in(vault());
+        previous.act(Command::Tempo(Quarters::whole(111)));
+        begin(&mut previous, &room);
+        stop(&mut previous, &room);
+        previous.close();
+        drop(previous);
+        let old = files(&folder, "kept").pop_first().unwrap();
+        let (ready, obstacle) = blocked(&folder);
+        let mut s = fresh();
+        s.resume_latest(ready);
+        assert!(!s.settle());
+        if edit {
+            s.act(Command::Tempo(Quarters::whole(123)));
+        } else {
+            fs::remove_file(&old).unwrap();
+        }
+        assert!(!s.settle());
+        s.close();
+        drop(s);
+        fs::remove_dir(obstacle).unwrap();
+        let records: Vec<_> = vault()
+            .lost()
+            .into_iter()
+            .map(|l| l.read().unwrap())
+            .collect();
+        let song = records
+            .iter()
+            .find(|r| r.take.is_none())
+            .expect("a separate song");
+        assert_eq!(
+            song.project.speed,
+            Quarters::whole(if edit { 123 } else { 111 })
+        );
+        assert_eq!(records.iter().any(|r| r.take.is_some()), edit);
+        assert_eq!(records.len(), if edit { 2 } else { 1 });
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_link_to_the_same_bytes_cannot_authorize_removal() {
+    let folder = Folder::passing().unwrap();
+    at(&folder, 101, 100);
+    let old = files(&folder, "kept").pop_first().unwrap();
+    let other = old.with_extension("copy");
+    let (ready, obstacle) = blocked(&folder);
+    let mut s = fresh();
+    s.resume_latest(ready);
+    fs::rename(&old, &other).unwrap();
+    std::os::unix::fs::symlink(&other, &old).unwrap();
+    fs::remove_dir(obstacle).unwrap();
+    assert!(s.settle());
+    assert!(old.is_symlink());
+    assert!(
+        s.problem()
+            .is_some_and(|msg| msg.contains("couldn't be removed"))
+    );
+    fs::remove_file(&old).unwrap();
+    fs::rename(&other, &old).unwrap();
+    assert!(s.settle());
+    assert!(!old.exists());
+    assert_eq!(s.problem(), None);
+    s.close();
+}

@@ -67,6 +67,12 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install --yes libasound2-dev
         if: runner.os == 'Linux'
       - run: rustup toolchain install
+      - name: Reuse the pinned Rune repository
+        id: rune
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/git/db/rune-*
+          key: rune-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - name: Reuse compiled dependencies
         id: deps
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -99,6 +105,15 @@ jobs:
       - name: Remove workspace and vendored code from the cache
         if: steps.deps.outputs.cache-hit != 'true'
         run: cargo clean --locked --workspace -p leyline
+      # One writer per system. The package boundaries job saves Linux's copy.
+      - name: Save the pinned Rune repository
+        if: >-
+          runner.os != 'Linux' && matrix.suite != 'renders' &&
+          steps.rune.outputs.cache-hit != 'true' && steps.rune.outputs.cache-primary-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/git/db/rune-*
+          key: ${{ steps.rune.outputs.cache-primary-key }}
 
   wasm:
     name: WebAssembly
@@ -116,14 +131,33 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - name: Reuse the pinned Rune repository
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/git/db/rune-*
+          key: rune-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Reuse compiled WebAssembly dependencies
+        id: deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/debug/build
+            target/wasm32-unknown-unknown/debug/build
+            target/wasm32-wasip1/debug/build
+          key: wasm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', '.cargo/config.toml', '.cargo/ci.toml') }}
       - run: cargo check -p engine --target wasm32-unknown-unknown --locked
       - run: cargo lint-web
       - run: cargo lint-wasi
       # WASI aborts before the test harness can replay a captured panic.
       - run: cargo test --workspace --exclude host --exclude desktop --exclude plugins --exclude plugin-worker --exclude rack --exclude test-plugin --target wasm32-wasip1 --locked --config .cargo/ci.toml -- --no-capture
+      - name: Remove workspace and vendored code from the cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: cargo clean --locked --workspace -p leyline --target wasm32-unknown-unknown --target wasm32-wasip1
 
   boundaries:
     name: Python, package boundaries and unused dependencies
+    env:
+      SHEAR_VERSION: '1.14.1'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -143,11 +177,31 @@ jobs:
       - run: .venv/bin/ruff check
       - run: .venv/bin/ty check
       - run: rustup toolchain install
+      - name: Reuse the pinned Rune repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/git/db/rune-*
+          key: rune-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - run: python tools/lengths.py
       - run: python -B tools/test_boundaries.py
       - run: python -B tools/boundaries.py
-      - run: cargo install --locked --debug --version '=1.14.1' cargo-shear
-      - run: cargo shear --locked --deny-warnings
+      - name: Reuse the pinned cargo-shear executable
+        id: shear
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/shear/bin/cargo-shear
+          key: shear-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.SHEAR_VERSION }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}
+      - name: Build cargo-shear
+        if: steps.shear.outputs.cache-hit != 'true'
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: cargo install --root "$RUNNER_TEMP/shear" --locked --debug --version "=$SHEAR_VERSION" cargo-shear
+      - name: Check for unused dependencies
+        run: |
+          test -x "$RUNNER_TEMP/shear/bin/cargo-shear"
+          export PATH="$RUNNER_TEMP/shear/bin:$PATH"
+          test "$(cargo shear --version)" = "Version: $SHEAR_VERSION"
+          cargo shear --locked --deny-warnings
 
   dependencies:
     name: Dependencies

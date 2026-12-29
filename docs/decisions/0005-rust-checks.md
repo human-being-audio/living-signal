@@ -89,13 +89,24 @@ as one workspace. When changing the split, compare the features with
 `cargo tree --locked --target <triple> --format '{p} {f}'` and check the
 test names by binary, including documentation tests.
 
-Reuse compiled dependencies on native runners. Key them by test group,
+Reuse compiled dependencies on native and WebAssembly runners. Key them by test group,
 system, architecture, toolchain, lockfile, manifests and Cargo settings.
 On a miss, run the whole job cold. Before the cache action saves a
 successful build, `cargo clean --locked --workspace -p leyline` removes
-our packages and the vendored graph. Only the build directory for
-dependencies goes into the cache. The workspace, including the test
+our packages and the vendored graph. For WebAssembly, name both targets
+when cleaning. Save only the dependency build directories, including
+the host tools for cross compilation. The workspace, including the test
 plugin, builds afresh on every run.
+
+Even the browser check resolves the workspace's pinned Rune revision.
+Reuse its bare repository from [Cargo's Git cache](https://doc.rust-lang.org/cargo/guide/cargo-home.html)
+on the same system and lockfile. Cargo still makes its own checkout.
+Save one copy per system, in the package boundaries job on Linux and
+the timing kernel job on macOS and Windows. Other jobs can restore it.
+Keep the cargo-shear executable in a separate directory keyed by system,
+architecture, version, toolchain and Cargo settings. On a miss build it
+from the pinned release with its lockfile. Check its version and run it
+on every revision.
 
 Give the cold build and the tests time in the same job. On Windows
 the first test started 24 minutes into a 30-minute job. On Linux the

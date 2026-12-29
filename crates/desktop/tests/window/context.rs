@@ -227,3 +227,42 @@ fn escape_from_a_control_menu_keeps_the_device_open_and_automation_uses_that_kno
     d.click("Automate");
     assert_eq!(d.get("Bass 1 Cutoff, automated").value, "700 Hz");
 }
+
+#[test]
+fn a_menu_kept_open_by_space_must_not_act_on_a_replacement_track() {
+    let mut d = Desk::with(jam(), (1064., 450.));
+    secondary(&mut d, BODY);
+    d.letter(" ");
+    d.wait(12_288);
+    assert!(d.get("Edit clip").focused);
+    d.screen
+        .state
+        .act(studio::Command::Edit(project::Edit::RemoveTrack(0)));
+    d.screen.frame(0.);
+    assert!(d.find("Edit clip").is_none());
+}
+
+#[test]
+fn space_in_an_action_menu_controls_transport_without_choosing_the_item() {
+    let mut d = Desk::with(jam(), (1064., 450.));
+    d.click("Play");
+    d.wait(12_288);
+    assert!(d.screen.state.studio.is_playing());
+    secondary(&mut d, BODY);
+    d.key(Key::Down, Mods::NONE);
+    assert!(d.get("Launch clip").focused);
+    d.letter(" ");
+    d.wait(12_288);
+    assert!(
+        !d.screen.state.studio.is_playing(),
+        "Space still stops the song"
+    );
+    assert!(d.get("Launch clip").focused);
+    d.letter(" ");
+    d.wait(12_288);
+    assert!(d.screen.state.studio.is_playing());
+    assert!(d.get("Launch clip").focused);
+    assert_ne!(d.get(FIRE).value, "playing");
+    d.key(Key::Escape, Mods::NONE);
+    assert!(d.get(BODY).focused);
+}

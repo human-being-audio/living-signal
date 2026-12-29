@@ -250,6 +250,7 @@ impl Window {
     }
 
     pub fn act(&mut self, command: Command) {
+        self.gestures.before_command(&command);
         if matches!(command, Command::RackFile(_) | Command::Edit(Edit::Rack(_))) {
             // A failed request must not uncover an older confirmation.
             self.rack_result = None;
@@ -276,13 +277,12 @@ impl Window {
         self.studio.look();
         self.follow_bounce();
         if self.parts_at != self.studio.news() {
-            // A replaced track or device must never inherit an open action.
-            self.gestures.popup = None;
             self.gestures.destination = None;
             self.parts_at = self.studio.news();
             self.labels = grid::Labels::of(&self.studio);
             let after = Parts::of(self.studio.project(), self.studio.opened());
             let before = std::mem::take(&mut self.parts);
+            self.gestures.after_news(&self.studio, before != after);
             self.follow(&before, &after);
             self.parts = after;
             self.tidy_clips();

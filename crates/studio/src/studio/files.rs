@@ -152,7 +152,7 @@ impl Studio {
         self.library.came_from(unsaved.sounds);
         self.path = unsaved.path;
         self.revision = unsaved.revision.filter(|_| saved.is_some());
-        if self.path.is_some() && self.revision.is_none() {
+        if self.is_copy() {
             self.problems.say_of(
                 About::Saving,
                 "copy",
@@ -405,6 +405,8 @@ impl Studio {
             Some("Capture your take first")
         } else if self.saving.is_some() {
             Some("Wait until the song is saved")
+        } else if self.is_copy() {
+            Some("Use Save As to keep this copy.")
         } else if self.is_unsaved() {
             Some("Save or undo your changes first")
         } else {

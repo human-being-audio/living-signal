@@ -547,6 +547,9 @@ If recovery cannot match the original song, say
 “Recovered a copy. The original can't be verified. Use Save As to keep this song.”
 Add “(copy)” to the name. Keep the music editable and let Save ask
 where to put it. A successful Save As gives it its new name.
+Undo cannot make the old file safe to replace. When Open or New
+has to wait for this copy, say “Use Save As to keep this copy.”
+A take still comes first. Ask for Capture before Save As.
 
 **Files left on disk.** Discard keeps a take for Undo until the
 song closes. If the keeper cannot check another recovery record, say

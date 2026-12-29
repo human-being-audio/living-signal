@@ -361,6 +361,11 @@ impl Studio {
         };
         let step = self.history.note(name);
         self.takes.discard(&ids, step);
+        // A new Discard asks about a new set of files. If the previous
+        // warning is still visible, let a successful check clear it.
+        if self.problems.of(About::Keeping, "cleanup").is_none() {
+            self.said_cleanup = None;
+        }
     }
 
     pub(super) fn undo(&mut self) {

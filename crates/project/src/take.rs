@@ -40,6 +40,18 @@ impl Recorded {
     }
 }
 
+/// One checked take for a private recovery record.
+#[derive(Debug)]
+pub struct PendingTake {
+    /// The song with the take in it.
+    pub project: Project,
+    /// The other version when an edit overlaps the take.
+    pub before: Option<Project>,
+    /// At least three quarters of an allowance for turns, notes, cuts or
+    /// their extra fields has been used.
+    pub near_limit: bool,
+}
+
 impl Project {
     /// The sample rate of the output that a take was heard on, if it has one of these tapes.
     /// The moments of a tape count the frames of that output, whatever the song is played on
@@ -286,6 +298,20 @@ impl Project {
         take: &Song,
         recorded: &HashMap<u64, Recorded>,
     ) -> Result<(Self, Option<Self>), &'static str> {
+        let written = self.take_checkpoint(take, recorded)?;
+        Ok((written.project, written.before))
+    }
+
+    /// As [`Self::pending_take`], also reporting the space used by this
+    /// performance and the fields that reached the captured project.
+    ///
+    /// # Errors
+    /// The take cannot be represented in the current song.
+    pub fn take_checkpoint(
+        &self,
+        take: &Song,
+        recorded: &HashMap<u64, Recorded>,
+    ) -> Result<PendingTake, &'static str> {
         self.check_take_destinations(take)?;
         let mut undo = None;
         let mut budget = Expansion::default();
@@ -376,7 +402,11 @@ impl Project {
             prior.beside.captured(&self.controls, &prior.controls);
         }
         project.beside.captured(&self.controls, &project.controls);
-        Ok((project, undo))
+        Ok(PendingTake {
+            project,
+            before: undo,
+            near_limit: take.near_take_limit() || budget.near_limit(),
+        })
     }
 
     /// The performance writes a held turn once. Keep its editable boundaries

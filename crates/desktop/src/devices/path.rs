@@ -58,6 +58,13 @@ pub(super) struct Path {
 }
 
 impl Window {
+    /// A long source name may lose its end. Put the number first
+    /// whenever the full name in the menu has needed one.
+    pub(super) fn numbered_source(&self, index: usize) -> Option<String> {
+        let name = &self.studio.project().tracks.get(index)?.name;
+        (name != self.labels.tracks.get(index)?).then(|| format!("{} · {name}", index + 1))
+    }
+
     pub(crate) fn device_name(&self, track: usize, at: usize, d: &Device) -> String {
         let names = self.studio.names().get(track);
         let name = names.and_then(|names| names.get(at));

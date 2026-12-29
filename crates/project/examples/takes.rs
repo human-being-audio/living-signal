@@ -110,6 +110,7 @@ fn main() {
         };
         let unsaved = Unsaved {
             path: None,
+            revision: None,
             project: project.clone(),
             before: None,
             take: ids.first().map(|_| take.clone()),

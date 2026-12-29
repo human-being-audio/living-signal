@@ -63,11 +63,12 @@ open. These are goals. See the [current build](../README.md) for what works.
 **Adopted on 26 December 2026.** Settle what songs and plugins will depend on
 before adding the features that would freeze it. Each step ends with music.
 
-The [review after note chance](reviews/2026-12-27i.md#proposed-order-for-review)
-distinguishes implemented work from outstanding checks. The agreed
-order is to keep [long performances](reviews/2026-12-27i.md#the-performance-that-gets-too-long)
-safe, restore hosted checks alongside that work, then make a blocking
-audio callback fail a test before expanding the instrument.
+The specified [20-minute performance](proposals/takes.md) now fits at
+16 and 64 tracks and the [hosted checks](reviews/2026-12-29.md#an-entire-performance)
+have run on all three systems. The warning covers the model budget.
+[Repeated extra fields](reviews/2026-12-29.md#where-the-take-warning-stops)
+can still exhaust Capture first. Protect the song at those limits and
+make a blocking audio callback fail a test before expanding the instrument.
 
 1. **Safe and settled.** [Keep every take](proposals/takes.md) until the player
    discards it, and mark where a recording lost frames. Agree the shared
@@ -108,8 +109,9 @@ audio callback fail a test before expanding the instrument.
    settings for how a clip launches. *Done when* a comped vocal and a
    captured jam end up in one song. Tested in rehearsal through save,
    reopen and stems. Recording and listening by hand are still open.
-5. **Alpha.** Named plugins, long sessions, engine scaling, signing and the
-   license. *Done when* other producers finish tracks with it.
+5. **Alpha.** Named plugins, long sessions, engine scaling, signing and
+   binary distribution. The [source license](PRODUCT.md#source-license)
+   is MIT. *Done when* other producers finish tracks with it.
 
 ### Contracts to settle in the first step
 

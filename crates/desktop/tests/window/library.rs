@@ -1,4 +1,6 @@
 //! A device can be the first choice, before there is a track to select.
+mod focus;
+
 use crate::{Desk, jam};
 use project::{Format, Project};
 use rune::{Key, Mods};
@@ -502,3 +504,6 @@ fn start_a_vst_track_route_its_keys_and_share_an_effect_before_the_first_note() 
     assert_eq!(reopened.send(0, 1).unwrap().volume, -12.);
     assert_eq!(reopened.tracks[1].devices[0].kind, "echo");
 }
+
+mod destination;
+mod makers;

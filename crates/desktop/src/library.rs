@@ -1,10 +1,11 @@
 //! A left-hand browser shared by the Launcher and Arrangement.
 mod catalog;
+mod focus;
 mod panel;
 mod place;
 mod targets;
 use crate::{Window, window::Stage};
-use catalog::{Item, Row};
+use catalog::{Item, Maker, Row, Section};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use std::{collections::HashSet, sync::Arc};
 use studio::{Listed, Studio};
@@ -13,8 +14,8 @@ pub(crate) use panel::{browse, dock, opener, width};
 pub(crate) use place::{apply, plan};
 pub(crate) use targets::{clip, end, first, instrument, marker, new_track, track};
 const TOGGLE: &str = "device-browser";
+const DOCK: &str = "library";
 const SEARCH: &str = "library-search";
-const PREFIX: &str = "library-row-";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Role {
@@ -70,17 +71,18 @@ pub(crate) struct Library {
     edit: TextEdit,
     role: Role,
     family: Family,
-    folded: HashSet<String>,
+    folded: HashSet<Maker>,
     plugins: Arc<[Listed]>,
-    entries: Vec<Item>,
+    sections: Vec<Section>,
     rows: Vec<Row>,
     found: usize,
     more: usize,
     version: u64,
     at: Option<usize>,
     // An explicitly chosen gap in a chain belongs to this exact edit.
-    gap: Option<place::Gap>,
-    song: u64,
+    gap: Option<crate::dragging::Destination>,
+    context: place::Context,
+    restore: Option<focus::Pick>,
 }
 
 impl Library {
@@ -93,24 +95,10 @@ impl Library {
         Arc::ptr_eq(&plugins, &self.plugins) || (plugins.is_empty() && self.plugins.is_empty())
     }
 
-    pub(crate) fn observe(&mut self, studio: &Studio) {
-        if !self.open {
-            return;
-        }
-        if self.song != studio.opened() {
-            self.gap = None;
-            self.song = studio.opened();
-        }
-        if !self.current(studio) {
-            self.load(studio.plugins());
-            self.filter(true);
-        }
-    }
-
     fn visible(&self, at: usize) -> bool {
         self.rows
             .get(at)
-            .is_some_and(|r| !self.folded.contains(r.item.maker()))
+            .is_some_and(|r| !self.folded.contains(&self.sections[r.section].maker))
     }
 
     fn first(&self) -> Option<usize> {
@@ -119,11 +107,39 @@ impl Library {
 }
 
 impl Window {
+    pub(crate) fn observe_library(&mut self) -> bool {
+        if !self.library.open {
+            return false;
+        }
+        let context = place::Context::of(self);
+        let b = &mut self.library;
+        let rescan = !b.current(&self.studio);
+        if !rescan && context == b.context {
+            return false;
+        }
+        if b.restore.is_none() {
+            b.restore = Some(b.pick());
+        }
+        if context != b.context {
+            // Keep the search and selection. Retire both the insertion point
+            // and any unfinished press or drag that named the old destination.
+            b.context = context;
+            b.gap = None;
+            b.version = b.version.wrapping_add(1);
+        }
+        if rescan {
+            b.load(self.studio.plugins());
+            b.filter(true);
+        }
+        true
+    }
+
     /// Open the browser without selecting a different track or starting a scan.
     pub fn show_library(&mut self) {
+        self.library.context = place::Context::of(self);
         let b = &mut self.library;
         b.open = true;
-        b.song = self.studio.opened();
+        b.restore = None;
         b.gap = None;
         b.load(self.studio.plugins());
         b.filter(false);
@@ -142,7 +158,7 @@ pub(crate) fn toggle(w: &mut Window, tx: &mut Tx) {
     tx.focus(SEARCH, true);
 }
 
-fn close(w: &mut Window, tx: &mut Tx) {
+pub(crate) fn close(w: &mut Window, tx: &mut Tx) {
     w.library.open = false;
     w.library.gap = None;
     w.gestures.destination = None;
@@ -150,9 +166,6 @@ fn close(w: &mut Window, tx: &mut Tx) {
 }
 
 fn changed(w: &mut Window, tx: &mut Tx) {
-    if w.library.gap.is_some_and(|gap| !gap.still_here(w)) {
-        w.library.gap = None;
-    }
     let b = &mut w.library;
     b.folded.clear();
     b.filter(false);
@@ -197,7 +210,7 @@ fn row_key(w: &mut Window, at: usize, key: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn key(b: &Library, at: usize) -> String {
-    format!("{PREFIX}{}-{at}", b.version)
+    b.pick().row(at)
 }
 
 /// Library search owns its text. The sound finder retains Command-F
@@ -224,6 +237,12 @@ pub(crate) fn shortcut(w: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     false
+}
+
+/// The browser can stay open while a musician works in the roll.
+/// Only focus in its own subtree keeps keys away from the song.
+pub(crate) fn focused(w: &Window, tx: &Tx) -> bool {
+    w.library.open && tx.focus_within(DOCK)
 }
 
 pub(crate) fn typing(w: &Window, tx: &Tx) -> bool {

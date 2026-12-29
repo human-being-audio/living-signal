@@ -13,17 +13,24 @@ use project::{
 use rune::Tx;
 use studio::Command;
 
-#[derive(Clone, Copy)]
-pub(super) struct Gap {
-    track: usize,
+/// A position belongs to the visible chain in one edit of one song.
+/// Track numbers, device indices and even Undo depth can all be reused.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Context {
+    song: u64,
+    track: Option<usize>,
     layer: Option<Id>,
     step: Option<Id>,
-    pub(super) target: Destination,
 }
 
-impl Gap {
-    pub(super) fn still_here(self, w: &Window) -> bool {
-        w.chain == Some(self.track) && self.layer == w.layer && self.step == w.studio.undo_step()
+impl Context {
+    pub(super) fn of(w: &Window) -> Self {
+        Self {
+            song: w.studio.opened(),
+            track: w.chain,
+            layer: w.layer,
+            step: w.studio.undo_step(),
+        }
     }
 }
 
@@ -37,12 +44,7 @@ pub(super) fn open_at(w: &mut Window, track: usize, index: usize, tx: &mut Tx) {
     b.role = Role::Effects;
     b.family = Family::Any;
     b.folded.clear();
-    b.gap = Some(Gap {
-        track,
-        layer: w.layer,
-        step: w.studio.undo_step(),
-        target: Destination::After(track, index),
-    });
+    b.gap = Some(Destination::After(track, index));
     b.filter(false);
     tx.focus(SEARCH, true);
 }
@@ -203,11 +205,7 @@ pub(super) fn locate(w: &Window, item: &Item, target: Destination) -> Option<Pla
 pub(super) fn actions(w: &Window, item: &Item) -> (Option<Place>, Option<Place>) {
     let new = Some(Place::New);
     if let Some(gap) = w.library.gap {
-        let here = gap
-            .still_here(w)
-            .then(|| locate(w, item, gap.target))
-            .flatten();
-        return (here, new);
+        return (locate(w, item, gap), new);
     }
     let Some(track) = w.chain else {
         return (new, None);
@@ -226,14 +224,17 @@ pub(super) fn actions(w: &Window, item: &Item) -> (Option<Place>, Option<Place>)
     (new, replace)
 }
 
+// The window may have changed between drawing an action and receiving it.
+fn ready(w: &Window) -> bool {
+    w.stage == Stage::Play
+        && w.library.open
+        && w.library.context == Context::of(w)
+        && w.library.current(&w.studio)
+}
+
 pub(crate) fn plan(w: &Window, version: u64, at: usize, target: Destination) -> Option<Edit> {
     let b = &w.library;
-    if !b.open
-        || b.version != version
-        || !b.current(&w.studio)
-        || !b.visible(at)
-        || w.stage != Stage::Play
-    {
+    if b.version != version || !b.visible(at) || !ready(w) {
         return None;
     }
     let item = &b.rows.get(at)?.item;
@@ -242,7 +243,7 @@ pub(crate) fn plan(w: &Window, version: u64, at: usize, target: Destination) -> 
 }
 
 pub(super) fn activate(w: &mut Window, at: usize, tx: &mut Tx) {
-    if !w.library.current(&w.studio) || !w.library.visible(at) || w.stage != Stage::Play {
+    if !ready(w) || !w.library.visible(at) {
         return;
     }
     let item = &w.library.rows[at].item;
@@ -252,7 +253,7 @@ pub(super) fn activate(w: &mut Window, at: usize, tx: &mut Tx) {
 }
 
 pub(super) fn secondary(w: &mut Window, tx: &mut Tx) {
-    if !w.library.current(&w.studio) || w.stage != Stage::Play {
+    if !ready(w) {
         return;
     }
     let Some(item) = w.library.chosen() else {
@@ -283,6 +284,7 @@ pub(crate) fn apply(w: &mut Window, edit: Edit, tx: &mut Tx) {
         w.layer = layer;
         w.library.gap = None;
         w.library.at = None;
+        w.library.restore = None;
         if let Some(id) = w.device_key(track, at) {
             tx.focus(id.clone(), true);
             tx.scroll_into_view(&id);

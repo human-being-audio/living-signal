@@ -244,6 +244,9 @@ where the point is, hold Shift for fine movement, or use the arrow keys.
 X increases to the right and Y upwards. Assigning the same control to
 the other axis exchanges the two. A plugin setting without a lane says
 **Add lane**. Read the current value from the plugin before adding it.
+Beside the value of an axis with a lane show `Touch`, `Latch` or
+`Write`, and `Return` while a hand holds it. Each axis goes back on
+its own.
 Show the **Sidechain** source at the device that hears it. A Ducker
 listens before volume. Plugin inputs offer the same taps and names as
 Connections. Keep the header for moving the device.
@@ -288,6 +291,13 @@ the first scene or at the Arrangement start marker. Show format,
 role and maker in the browser, including for single-format plugins. A rehearsal
 without a host says so and cannot offer a rescan. See
 [starting with a device](proposals/device-browser.md).
+
+While the focus is in the device browser, editing keys belong there.
+Keep the notes, selected clips and edit grid as they are. Tab moves
+between controls. Escape from a result returns to search. Escape
+from search, a filter, a maker or an action closes just the browser.
+Space types a space in search and plays or stops elsewhere. A click
+back in the roll or Arrangement restores its shortcuts immediately.
 
 In the compact chain choosers, plugins are in the same lists as our own devices, which come first. Each has its maker beside its name, and its format only if the same plugin is there as CLAP and as VST3: `Pro-Q 4` by `FabFilter CLAP` and by `FabFilter VST3`. Any that still read the same are numbered. Typing narrows the list down, by format too, and `Return` takes the first that fits. Of a long list only the first 200 are drawn, and the line after them says how many more fit: `1804 more`. A plugin says `Starting`, `Missing` or `Start again` where others say what they delay. While it doesn't run, an effect lets the sound through and an instrument is silent. It keeps its name and everything that it remembers either way. If the ports in the song don't match the plugin, use the same rule as for a missing device. Say which connections cannot be heard, on export as well as in the window. A change to the active ports waits for the current settings. If a plugin doesn't answer, say so and leave the song and its Undo where they were. Files that turned out to be no working plugin are at the end of the list by their whole file name, with the reason, above `Find plugins again`. They have to fit what was typed as well.
 

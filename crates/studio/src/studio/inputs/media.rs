@@ -408,3 +408,100 @@ fn an_occupied_name_is_left_alone_and_reported_separately_from_a_save_failure() 
     s.settle();
     assert_eq!(s.problem(), None);
 }
+
+fn warns(studio: &Studio) -> bool {
+    studio.problems().any(|p| p.contains("Private files"))
+}
+
+#[test]
+fn dismissing_a_cleanup_warning_lasts_through_edits_and_retries() {
+    let target = Folder::passing().unwrap();
+    let room = Rehearsal::default();
+    let mut s = setup(&room);
+    s.keep_in(Vault::open(target.path()).unwrap());
+    begin(&mut s, &room);
+    stop(&mut s, &room);
+    assert!(s.settle());
+    let damaged = target.path().join("unreadable.kept");
+    fs::write(&damaged, b"{").unwrap();
+    s.act(Command::DiscardTakes);
+    assert!(s.settle());
+    assert!(warns(&s));
+    s.act(Command::Dismiss);
+    assert!(!warns(&s));
+    s.act(Command::Edit(project::Edit::AddScene));
+    assert!(s.settle());
+    assert!(!warns(&s));
+    s.act(Command::Undo);
+    assert!(s.settle());
+    assert!(!warns(&s));
+    s.act(Command::Undo);
+    assert!(s.settle());
+    assert_eq!(s.waiting_takes().count(), 1);
+    s.act(Command::DiscardTakes);
+    assert!(s.settle());
+    assert!(warns(&s));
+    assert_eq!(fs::read(&damaged).unwrap(), b"{");
+}
+
+#[test]
+fn undo_withdraws_a_warning_about_a_discard_and_redo_checks_again() {
+    let target = Folder::passing().unwrap();
+    let room = Rehearsal::default();
+    let mut s = setup(&room);
+    s.keep_in(Vault::open(target.path()).unwrap());
+    begin(&mut s, &room);
+    stop(&mut s, &room);
+    assert!(s.settle());
+    let tape = s.inputs.tapes.values().next().unwrap().clone();
+    let damaged = target.path().join("old.kept");
+    fs::write(&damaged, br#"{"version":3}"#).unwrap();
+    s.act(Command::DiscardTakes);
+    assert!(s.settle() && warns(&s));
+    s.act(Command::Undo);
+    assert!(s.settle());
+    assert!(!warns(&s));
+    assert!(tape.exists());
+    assert_eq!(s.waiting_takes().count(), 1);
+    s.act(Command::Redo);
+    assert!(s.settle() && warns(&s));
+    fs::remove_file(damaged).unwrap();
+    assert!(s.settle());
+    assert!(!warns(&s));
+    s.close();
+    assert!(!tape.exists());
+}
+
+#[test]
+fn a_second_discard_can_warn_again_and_one_undo_still_leaves_the_first() {
+    let target = Folder::passing().unwrap();
+    let room = Rehearsal::default();
+    let mut s = setup(&room);
+    s.keep_in(Vault::open(target.path()).unwrap());
+    begin(&mut s, &room);
+    stop(&mut s, &room);
+    s.act(Command::Play);
+    until(&mut s, |s| s.is_recorded(0));
+    room.feed(&vec![NEXT; 144_000]);
+    until(&mut s, |s| s.recording().is_some_and(|t| t >= 2.));
+    stop(&mut s, &room);
+    assert!(s.settle());
+    let tapes: Vec<_> = s.inputs.tapes.values().cloned().collect();
+    assert_eq!(tapes.len(), 2);
+    let first = s.waiting_takes().find(|(_, newest)| !*newest).unwrap().0;
+    let damaged = target.path().join("other.kept");
+    fs::write(&damaged, b"{").unwrap();
+    s.act(Command::DiscardTake(first));
+    assert!(s.settle() && warns(&s));
+    s.act(Command::Dismiss);
+    assert!(s.settle() && !warns(&s));
+    s.act(Command::DiscardTakes);
+    assert!(s.settle() && warns(&s));
+    s.act(Command::Undo);
+    assert!(s.settle() && warns(&s));
+    assert_eq!(s.waiting_takes().count(), 1);
+    s.act(Command::Undo);
+    assert!(s.settle() && !warns(&s));
+    assert_eq!(s.waiting_takes().count(), 2);
+    assert!(tapes.iter().all(|p| p.exists()));
+}

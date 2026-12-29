@@ -105,8 +105,6 @@ pub(crate) enum Keep {
     Tapes(BTreeMap<u64, PathBuf>),
     /// Write down whatever there is, and say so.
     Settle(Sender<bool>),
-    /// Check for an obstacle now, before Undo releases the files at close.
-    CheckDiscards,
     /// Write down whatever is left, and go.
     Done,
 }
@@ -300,7 +298,6 @@ impl Work {
                 }
             }
             Keep::Preserve => self.preserve(),
-            Keep::CheckDiscards => self.review = true,
             Keep::Tapes(tapes) => self.tapes = tapes,
             Keep::Settle(waiting) => {
                 self.waiting.push(waiting);
@@ -314,6 +311,8 @@ impl Work {
     fn wait_for(&mut self, takes: Waiting) {
         self.filed
             .extend(takes.all.iter().map(|take| take.label.id));
+        // Check a new Discard or Redo now, while Undo still owns it.
+        self.review |= takes.discarded > self.takes.discarded;
         self.takes = takes;
     }
 
@@ -415,12 +414,17 @@ impl Work {
         self.without_passes.retain(|id| waiting.contains(id));
         self.only_take.retain(|id, _| waiting.contains(id));
         let review = std::mem::take(&mut self.review);
+        let nothing_due = self.retired.is_empty() && self.filed.len() == waiting.len();
+        if nothing_due && self.takes.discarded == 0 {
+            self.cleanup = None;
+            return;
+        }
         // A failed check might involve large files. Tidy the take state
         // as usual, but wait for an explicit retry before scanning again.
         if self.cleanup.is_some() && !review && !retry {
             return;
         }
-        if self.retired.is_empty() && self.filed.len() == waiting.len() {
+        if nothing_due {
             if review || self.cleanup.is_some() {
                 self.cleanup = (!vault.can_check_files()).then_some(UNCHECKED);
             }

@@ -544,7 +544,9 @@ What has gone wrong is told in the transport until somebody dismisses it. Where 
 song closes. If the keeper cannot check another recovery record, say
 “Private files may stay on disk. A recovery record can’t be checked.”
 in Problems. A failed removal is a separate problem from a failed
-save. Clear the cleanup warning after a successful retry. The size in
+save. Dismiss silences the same warning through edits and retries.
+Check again on the next Discard. Clear the warning after a successful
+retry, or when Undo leaves nothing to remove. The size in
 Takes counts the takes of this song, including Undo. It says nothing
 about files left by earlier sessions.
 

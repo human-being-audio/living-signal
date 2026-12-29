@@ -346,6 +346,8 @@ pub struct Studio {
     last_run: u64,
     /// Do not repeat a warning the player dismissed during this run.
     warned_run: Option<u64>,
+    /// Remember a cleanup warning even after the player dismisses it.
+    said_cleanup: Option<&'static str>,
     modes: HashMap<Id, Automation>,
     sounds: bool,
     now: Option<Now>,
@@ -436,6 +438,7 @@ impl Studio {
             run: 0,
             last_run: 0,
             warned_run: None,
+            said_cleanup: None,
             modes: HashMap::new(),
             sounds: false,
             now: None,

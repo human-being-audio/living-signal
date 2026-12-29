@@ -71,6 +71,7 @@ fn waiting(all: &[&Arc<Finished>]) -> Waiting {
     Waiting {
         newest: all.first().map(|take| take.label.id),
         all: all.iter().copied().cloned().collect(),
+        discarded: 0,
         failed: None,
     }
 }

@@ -251,7 +251,8 @@ impl Studio {
     }
 
     fn hear_keeper(&mut self, report: crate::keeper::Report) {
-        if self.problems.of(About::Keeping, "cleanup") != report.cleanup {
+        if self.said_cleanup != report.cleanup {
+            self.said_cleanup = report.cleanup;
             if let Some(why) = report.cleanup {
                 self.problems.say_of(About::Keeping, "cleanup", why);
             } else {

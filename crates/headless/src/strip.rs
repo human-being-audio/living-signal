@@ -104,6 +104,17 @@ impl Strip {
 
 impl Path {
     fn play(&mut self, step: f32, frames: &[Frame], into: &mut [Frame]) {
+        // The caller splits at every turn. A steady gain still multiplies
+        // every sample, even at zero. Let the ramp handle a change of sign at zero.
+        if self.now.map(f32::to_bits) == self.wanted.map(f32::to_bits)
+            && self.now.into_iter().all(f32::is_finite)
+        {
+            let [left, right] = self.now;
+            for (frame, out) in frames.iter().zip(into) {
+                *out = [frame[0] * left, frame[1] * right];
+            }
+            return;
+        }
         for (frame, out) in frames.iter().zip(into) {
             for side in 0..2 {
                 let left = self.wanted[side] - self.now[side];
@@ -215,5 +226,46 @@ impl Levels {
             .iter()
             .map(|[left, right]| [take(left), take(right)])
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Path;
+
+    #[test]
+    fn steady_sides_keep_the_sign_of_zero_and_follow_the_next_turn() {
+        const STEP: f32 = 200.0 / 48_000.0;
+        let mut path = Path {
+            before: false,
+            open: true,
+            share: 1.0,
+            now: [0.0, -0.0],
+            wanted: [-0.0, 0.0],
+        };
+        let mut out = [[0.0; 2]; 2];
+        let bits = |frame: [f32; 2]| frame.map(f32::to_bits);
+        path.play(STEP, &[[1.0, -1.0]; 2], &mut out);
+        assert_eq!(out.map(bits), [[0x8000_0000; 2]; 2]);
+        path.play(STEP, &[[1.0, -1.0], [f32::INFINITY, f32::NAN]], &mut out);
+        assert_eq!(bits(out[0]), [0x8000_0000; 2]);
+        assert!(out[1].into_iter().all(f32::is_nan));
+
+        // The left side reaches its aim. The right changes direction halfway.
+        let input = [[2.0, -1.0]; 2];
+        path.wanted = [1.0 / 120.0, 1.0 / 60.0];
+        path.play(STEP, &input, &mut out);
+        assert_eq!(
+            out,
+            [[1.0 / 120.0, -1.0 / 240.0], [1.0 / 60.0, -1.0 / 120.0]]
+        );
+        path.wanted = [1.0 / 120.0, 1.0 / 240.0];
+        path.play(STEP, &input, &mut out);
+        assert_eq!(out, [[1.0 / 60.0, -1.0 / 240.0]; 2]);
+        path.play(STEP, &[[1.0, -2.0], [-0.0, 0.0]], &mut out);
+        assert_eq!(
+            out.map(bits),
+            [bits([1.0 / 120.0, -1.0 / 120.0]), [0x8000_0000, 0]]
+        );
     }
 }

@@ -4,11 +4,7 @@ use engine::{Crew, Frame, RenderError};
 use model::{Action, Scene, Song};
 use timing::{Connection, Latency, Node, NodeId, Nudge, OutOfRange, ProjectFrame, Quarters};
 
-use crate::{
-    Rig, Session, SessionError, Setup, Tape,
-    devices::{Meters, Speakers},
-    part::BLOCK,
-};
+use crate::{Rig, Session, SessionError, Setup, Tape, devices::Speakers, part::BLOCK};
 
 /// Below this, about -100 dB, nothing counts as sounding.
 const SILENCE: f32 = 0.000_01;
@@ -127,8 +123,9 @@ pub fn render(
     crew: Option<&Arc<Crew>>,
     mut write: impl FnMut(usize, &[Frame]) -> ControlFlow<()>,
 ) -> Result<Option<Rendered>, SessionError> {
-    let mut outputs = vec![(rig.speakers, rig.tape.clone())];
-    for from in rig.stems.clone() {
+    let mut outputs = Vec::with_capacity(rig.stems.len() + 1);
+    outputs.push((rig.speakers, rig.tape.clone()));
+    for &from in &rig.stems {
         let count = u32::try_from(rig.graph.nodes.len()).map_err(|_| OutOfRange)?;
         let (tap, tape) = (NodeId::new(count), Tape::default());
         let inputs = vec![Connection {
@@ -143,7 +140,7 @@ pub fn render(
         });
         rig.devices.push(Box::new(Speakers {
             tape: tape.clone(),
-            meters: Meters::new(Arc::default(), 0),
+            meters: None,
         }));
         outputs.push((tap, tape));
     }

@@ -1,4 +1,4 @@
-use std::f32::consts::TAU;
+use std::{f32::consts::TAU, sync::LazyLock};
 
 use engine::{Inputs, Now, Outputs, Processor};
 use project::parameter::{DRIVE, OVERSAMPLING};
@@ -62,7 +62,7 @@ pub(crate) struct Drive {
 /// The same for one side.
 #[derive(Clone)]
 struct Side {
-    filter: [f32; TAPS],
+    filter: &'static [f32; TAPS],
     limit: f32,
     input: Past<128>,
     /// The distorted signal at the higher rate. Only kept up while it is used.
@@ -76,8 +76,11 @@ struct Side {
 
 impl Default for Side {
     fn default() -> Self {
+        // Share only the coefficients. Resolve them while building the
+        // device so processing never has to wait for initialization.
+        static FILTER: LazyLock<[f32; TAPS]> = LazyLock::new(low_pass);
         Self {
-            filter: low_pass(),
+            filter: LazyLock::force(&FILTER),
             limit: libm::tanhf(GAIN),
             input: Past::new(),
             shaped: Past::new(),

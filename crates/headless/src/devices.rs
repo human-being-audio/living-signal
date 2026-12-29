@@ -328,12 +328,15 @@ impl Processor for Meters {
 /// The end of the chain. It keeps what it hears first.
 pub(crate) struct Speakers {
     pub(crate) tape: Tape,
-    pub(crate) meters: Meters,
+    /// Only the main output has listeners. Export stems just keep the samples.
+    pub(crate) meters: Option<Meters>,
 }
 
 impl Processor for Speakers {
     fn process(&mut self, now: &Now, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        self.meters.process(now, inputs, outputs);
+        if let Some(meters) = &mut self.meters {
+            meters.process(now, inputs, outputs);
+        }
         let mut tape = self.tape.lock().unwrap_or_else(PoisonError::into_inner);
         tape.extend(inputs.audio(0));
     }

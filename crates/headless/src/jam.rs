@@ -91,7 +91,7 @@ impl Jam {
         let master = add(still, &[sum], Some(CLIPPER), clipper);
         let speakers = Speakers {
             tape: tape.clone(),
-            meters: Meters::new(Arc::clone(&levels), 1),
+            meters: Some(Meters::new(Arc::clone(&levels), 1)),
         };
         let speakers = add(still, &[master], None, Box::new(speakers));
 

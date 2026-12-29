@@ -341,7 +341,7 @@ impl<'a> Wiring<'a> {
         let hears: Vec<_> = hears.map(|strip| self.stem(strip)).collect();
         let speakers = Speakers {
             tape: rig.tape.clone(),
-            meters: Meters::new(Arc::clone(&rig.levels), self.count + 1),
+            meters: Some(Meters::new(Arc::clone(&rig.levels), self.count + 1)),
         };
         let speakers = (None, Box::new(speakers) as Box<dyn Processor>);
         let still = Nudge::default();

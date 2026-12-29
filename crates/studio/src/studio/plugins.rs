@@ -589,6 +589,9 @@ impl Studio {
     /// A print can see a new value before its notification reaches
     /// the song. Keep that answer entirely within the print.
     pub(super) fn for_render(&mut self, rate: u32) -> (Vec<Wanted>, Vec<u64>) {
+        // Include edits already handed to the song, even between
+        // window frames. Only the fresh answers below belong to the print.
+        self.listen();
         let (memories, silent) = self.rack.snapshot(RECALL);
         let mut fresh: std::collections::HashMap<_, _> = memories.into_iter().collect();
         let mut wanted = self.wanted(rate);

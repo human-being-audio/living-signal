@@ -1902,6 +1902,13 @@ on the editing thread, without waiting for a worker or requesting
 another save. Late messages cannot replace it. [Rack tests](../crates/rack/src/minder/tests.rs)
 check Undo before and after retirement and a second replacement.
 
+A Save, Export or Bounce immediately after Undo must include these
+settings even if the replacement is still starting and the window
+has not refreshed. Process outstanding notices on the editing thread
+before asking the running workers. A fresher reply wins. A print
+alone never marks a change as saved. [Check without a window
+frame](../crates/studio/tests/on_disk/printing.rs) between commands.
+
 **Bounds and checks.** At most eight extra inputs and eight extra
 outputs on one device, one stereo pair apiece, 64 saved connections
 in a song. One job carries up to 1,024 frames. No per-piece allocation

@@ -20,7 +20,7 @@ fn snapshot(folder: &Folder, name: &str) -> Unsaved {
 fn check_scene(kept: Unsaved) {
     assert!(kept.take.is_some(), "no checkpoint during playback");
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(kept);
+    next.recover(kept).expect("fresh studio");
     assert!(next.can_capture());
     let before = next.project().clone();
     next.act(Command::Capture);
@@ -114,4 +114,51 @@ fn a_new_vault_after_a_failed_write_ignores_ordinary_playback() {
     s.look();
     assert!(s.settle());
     check_scene(snapshot(&fresh, "next-run"));
+}
+
+#[test]
+fn a_refused_copy_can_still_be_used_after_an_edit_or_a_failed_write() {
+    let original = Folder::new("older-unsaved");
+    let (mut s, _room) = studio(&original);
+    s.act(Command::Tempo(q(132, 1)));
+    s.close();
+    let incoming = original.lost().unwrap();
+    let blocked = Folder::new("no-room-to-resume");
+    let limited = blocked.vault().with_files_up_to(1);
+    let fresh = || Studio::new(jam(), Box::new(Rehearsal::default()));
+    let mut active = fresh();
+    active.act(Command::Tempo(q(133, 1)));
+    let refused = active.recover(incoming.clone()).unwrap_err();
+    assert_eq!(*refused, incoming);
+    assert_eq!(active.project().speed, q(133, 1));
+    active.keep_in(limited);
+    assert!(!active.settle());
+    active.act(Command::Tempo(q(134, 1)));
+    let v = original.vault();
+    active.resume(v.lost().into_iter().next().unwrap(), v);
+    assert_eq!(active.project().speed, q(134, 1));
+    assert_eq!(original.lost().unwrap(), incoming);
+    assert!(!active.settle());
+    active.close();
+
+    let mut retry = fresh();
+    retry.recover(*refused).expect("fresh studio");
+    assert_eq!(retry.project().speed, q(132, 1));
+}
+
+#[test]
+fn a_keeper_with_no_edits_still_belongs_to_its_original_song() {
+    let original = Folder::new("incoming-song");
+    let (mut other, _room) = studio(&original);
+    other.act(Command::Tempo(q(132, 1)));
+    other.close();
+    let folder = Folder::new("fresh-keeper");
+    let (mut active, _room) = studio(&folder);
+    let song = active.project().clone();
+    let refused = active.recover(original.lost().unwrap()).unwrap_err();
+    assert_eq!(*refused, original.lost().unwrap());
+    assert_eq!(*active.project(), song);
+    active.act(Command::Tempo(q(133, 1)));
+    active.close();
+    assert_eq!(folder.lost().unwrap().project.speed, q(133, 1));
 }

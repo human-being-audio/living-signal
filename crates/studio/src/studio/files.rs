@@ -40,9 +40,12 @@ impl Studio {
         self.ask(Ask::KeepIn(line));
     }
 
-    /// Carry yesterday's work into this vault. The old copy stays until the new
-    /// one is safely on disk.
+    /// Carry yesterday's work into a fresh studio before attaching its vault.
+    /// The old copy stays until the new one is safely on disk.
     pub fn resume(&mut self, lost: Lost, vault: Vault) {
+        if !self.check_recovery() {
+            return;
+        }
         match lost.read() {
             Ok(mut unsaved) => {
                 // One that was written for a Capture doesn't say when it was played.
@@ -55,7 +58,7 @@ impl Studio {
                         ran: None,
                     })
                 });
-                self.recover(unsaved);
+                self.restore(unsaved);
                 self.keep_in(vault);
                 if self.settle() {
                     lost.discard();
@@ -71,9 +74,39 @@ impl Studio {
         }
     }
 
+    // Even reading can fail. Don't send either the incoming project or a
+    // replacement vault to a keeper still responsible for this song.
+    fn check_recovery(&mut self) -> bool {
+        if self.keeper.is_none()
+            && self.path.is_none()
+            && !self.is_playing()
+            && self.why_not_open().is_none()
+        {
+            return true;
+        }
+        self.problems.say_of(
+            About::Keeping,
+            "resume",
+            "Unsaved work wasn't opened. Recover it at startup, before working on a song.",
+        );
+        self.news += 1;
+        false
+    }
+
     /// Carry on with work that was not saved. Undoing goes back to the song as it
     /// was saved, if it still is.
-    pub fn recover(&mut self, mut unsaved: Unsaved) {
+    ///
+    /// # Errors
+    /// If the studio is already in use, return the work intact for a fresh one.
+    pub fn recover(&mut self, unsaved: Unsaved) -> Result<(), Box<Unsaved>> {
+        if !self.check_recovery() {
+            return Err(Box::new(unsaved));
+        }
+        self.restore(unsaved);
+        Ok(())
+    }
+
+    fn restore(&mut self, mut unsaved: Unsaved) {
         self.cancel_rack_load();
         self.stop();
         self.hang_up();

@@ -590,6 +590,10 @@ Escape leaves the selection, then returns to the slot or placement.
 
 Quitting never asks whether to save. The work is kept and there again the next time, as unsaved as it was.
 
+Recover at startup. Never replace a song in progress with a second
+recovery record. Leave the current song open and the other copy on
+disk. If asked to do this, say “Unsaved work wasn't opened. Recover it at startup, before working on a song.” in Problems.
+
 ### 11. One action per command
 A command has one implementation, whether it comes from a button, menu, key, MIDI controller, command line or test. Anything worth doing on stage can be mapped to a key or controller, with the faders of the mixer and its switches too. A knob takes hold of a fader once it passes where the fader is, so touching one never makes the sound jump. One turn of a knob is one undo step. `Map` in the transport turns the stage into a list of targets: press one, then touch the pad or knob that should do it. What is mapped belongs to the project, and mapping is one undo step.
 

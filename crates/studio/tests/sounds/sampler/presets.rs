@@ -134,7 +134,7 @@ fn two_recalls_one_private_copy_then_recovery_and_a_song_on_its_own() {
     let reopened = Vault::open(&vault.0).unwrap();
     let lost = reopened.lost().into_iter().next().unwrap().read().unwrap();
     let (mut s, room) = studio(Project::default());
-    s.recover(lost);
+    s.recover(lost).expect("fresh studio");
     read(&mut s);
     plays(&mut s, &room, &expected);
     let target = Folder::new("rack-song");

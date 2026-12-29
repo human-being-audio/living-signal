@@ -505,3 +505,81 @@ fn a_second_discard_can_warn_again_and_one_undo_still_leaves_the_first() {
     assert_eq!(s.waiting_takes().count(), 2);
     assert!(tapes.iter().all(|p| p.exists()));
 }
+
+#[test]
+fn a_second_resume_leaves_both_the_latest_edit_and_the_other_performance() {
+    let folder = Folder::passing().unwrap();
+    let vault = || Vault::open(folder.path()).expect("vault");
+    let room = Rehearsal::default();
+    let mut first = setup(&room);
+    first.keep_in(vault());
+    begin(&mut first, &room);
+    stop(&mut first, &room);
+    assert!(first.settle());
+    let tape = first.inputs.tapes.values().next().unwrap().clone();
+    first.close();
+    drop(first);
+
+    let fresh = || setup(&Rehearsal::default());
+    let mut second = fresh();
+    second.keep_in(vault());
+    second.act(Command::Tempo(Quarters::whole(132)));
+    second.close();
+    drop(second);
+
+    let at = |speed| {
+        vault()
+            .lost()
+            .into_iter()
+            .find(|l| l.read().unwrap().project.speed == Quarters::whole(speed))
+            .expect("own record")
+    };
+    let mut active = fresh();
+    active.resume(at(132), vault());
+    active.act(Command::Tempo(Quarters::whole(133)));
+    assert!(active.settle());
+    let before = active.undo_step();
+    active.resume(at(120), vault());
+    assert_eq!(active.project().speed, Quarters::whole(133));
+    assert_eq!(active.undo_step(), before);
+    assert!(!active.can_capture());
+    assert!(active.problems().any(
+        |p| p == "Unsaved work wasn't opened. Recover it at startup, before working on a song."
+    ));
+    assert!(active.settle());
+    active.close();
+    drop(active);
+
+    assert_eq!(vault().lost().len(), 2);
+    assert!(at(133).read().unwrap().take.is_none());
+    assert!(tape.is_file() && tape.with_extension("tape.moments").is_file());
+    let mut retry = fresh();
+    retry.resume(at(120), vault());
+    capture(&mut retry);
+    check_audio(&retry, false);
+    retry.close();
+    assert!(at(133).read().unwrap().take.is_none());
+}
+
+#[test]
+fn even_an_unreadable_second_record_must_leave_the_active_keeper_alone() {
+    let folder = Folder::passing().unwrap();
+    let vault = || Vault::open(folder.path()).expect("vault");
+    let mut current = setup(&Rehearsal::default());
+    current.keep_in(vault());
+    let damaged = folder.path().join("older.kept");
+    fs::write(&damaged, b"{").unwrap();
+    let lost = vault().lost().into_iter().next().unwrap();
+    current.resume(lost, vault().with_files_up_to(1));
+    assert!(current.problems().any(
+        |p| p == "Unsaved work wasn't opened. Recover it at startup, before working on a song."
+    ));
+    current.act(Command::Tempo(Quarters::whole(133)));
+    assert!(current.settle());
+    current.close();
+    assert_eq!(fs::read(damaged).unwrap(), b"{");
+    let records = vault().lost();
+    assert_eq!(records.len(), 2);
+    let saved = records.iter().find_map(|r| r.read().ok()).unwrap();
+    assert_eq!(saved.project.speed, Quarters::whole(133));
+}

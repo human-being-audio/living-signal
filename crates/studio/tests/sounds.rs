@@ -404,7 +404,7 @@ fn work_that_was_lost_comes_back_with_its_sounds() {
     let lost = ours.lost().into_iter().next().unwrap().read().unwrap();
 
     let (mut studio, room) = self::studio(empty());
-    studio.recover(lost);
+    studio.recover(lost).expect("fresh studio");
     read(&mut studio);
     assert_eq!(studio.problem(), None);
     studio.act(Command::Play);

@@ -262,6 +262,11 @@ that exchange needs a lock.
   Only a directory created here for this session can become an earlier
   recording folder. Never infer permission to delete a file from a path
   found in a recovery record.
+- Restore one record into a fresh studio, before attaching a keeper.
+  Reject a second attempt before reading the record. It must never
+  change which song a running keeper writes, even if the incoming
+  record is damaged. Return a refused in-memory copy to the caller.
+  Attaching a keeper later still protects the current song.
 - Two recovery records in one folder can name the same recording,
   even after restarting. Before retiring a private WAV, tape with its
   timing file, or take, exclude files still named by another record.

@@ -71,6 +71,7 @@ fn waiting(all: &[&Arc<Finished>]) -> Waiting {
     Waiting {
         newest: all.first().map(|take| take.label.id),
         all: all.iter().copied().cloned().collect(),
+        discarded: 0,
         failed: None,
     }
 }
@@ -80,6 +81,7 @@ fn edited(project: &Project, takes: Waiting) -> Keep {
         project: Box::new(project.clone()),
         base: None,
         path: None,
+        revision: None,
         unsaved: true,
         sounds: BTreeMap::new(),
         takes,
@@ -104,7 +106,7 @@ fn a_run_that_has_ended_leaves_what_is_played_in_the_next() {
     work.add(Keep::Captured(2, Ok(played(&song, 8))));
     let first = finished(played(&song, 4), song.clone());
     assert!(work.add(Keep::Ended(1, waiting(&[&first]))) == Next::Write);
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
     let left = folder.vault().lost();
     drop(vault);
     assert!(left.is_empty(), "it is still in use");
@@ -125,7 +127,7 @@ fn a_take_that_nobody_could_read_back_is_not_in_the_way_of_later_ones() {
     let (folder, song) = (Folder::new(), song());
     let (mut vault, mut work) = (folder.vault(), Work::default());
     work.add(edited(&song, Waiting::default()));
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
     // As the newest it leaves the copy that there is alone.
     let other = self::song();
     let lost = finished(played(&other, 4), song.clone());
@@ -136,17 +138,17 @@ fn a_take_that_nobody_could_read_back_is_not_in_the_way_of_later_ones() {
     // Once there is a newer one, that and every later edit are kept again.
     let next = finished(played(&song, 8), song.clone());
     work.add(Keep::Ended(2, waiting(&[&next, &lost])));
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
     let mut later = song.clone();
     later.name = "Later".into();
     work.add(edited(&later, waiting(&[&next, &lost])));
-    assert!(work.write(&mut vault).unwrap());
-    work.forget_takes(&vault);
+    assert!(work.write(&mut vault).unwrap().kept);
+    work.retire(&vault, true);
     // Somebody is told as long as it waits.
     assert!(work.left_out().is_err_and(|why| why.contains("removed")));
     work.wait_for(waiting(&[&next]));
-    assert!(work.write(&mut vault).unwrap());
-    work.forget_takes(&vault);
+    assert!(work.write(&mut vault).unwrap().kept);
+    work.retire(&vault, true);
     assert_eq!(work.left_out(), Ok(()));
     drop((work, vault));
     let left = folder.vault().lost();
@@ -172,7 +174,7 @@ fn a_take_whose_file_is_gone_is_not_in_the_way_even_as_the_newest() {
         passes,
     });
     work.add(edited(&song, waiting(&[&gone])));
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
     assert!(work.left_out().is_err());
     drop((work, vault));
     let left = folder.vault().lost().pop().unwrap().read().unwrap();
@@ -221,15 +223,15 @@ fn a_take_that_is_written_already_gets_its_passes() {
     let newest = finished(played(&song, 4), song.clone());
     let older = finished(played(&song, 8), song.clone());
     work.add(Keep::Ended(1, waiting(&[&newest, &older])));
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
     assert!(!vault.has_take(newest.label.id) && vault.has_take(older.label.id));
     let cut = cut(&song, &song, "", &[20, 12]);
     let both = [&newest, &older].map(|take| Arc::new(take.with(&cut)));
     work.add(edited(&song, waiting(&[&both[0], &both[1]])));
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
     // Whatever comes later leaves them there.
     work.add(edited(&song, waiting(&[&both[0], &both[1]])));
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
     assert_eq!(work.left_out(), Ok(()));
     drop((work, vault));
     let left = folder.vault().lost().pop().unwrap().read().unwrap();
@@ -269,11 +271,11 @@ fn passes_that_cannot_be_written_down_leave_the_take() {
         let newest = finished(played(&song, 4), song.clone());
         let older = finished(played(&song, 8), song.clone());
         work.add(edited(&song, waiting(&[&newest, &older])));
-        assert!(work.write(&mut vault).unwrap());
+        assert!(work.write(&mut vault).unwrap().kept);
         assert_eq!(work.left_out(), Ok(()));
         let takes = [&newest, &older].map(|take| Arc::new(take.with(&cut)));
         work.add(edited(&song, waiting(&[&takes[0], &takes[1]])));
-        assert!(work.write(&mut vault).unwrap(), "{says}");
+        assert!(work.write(&mut vault).unwrap().kept, "{says}");
         let told = work.left_out().unwrap_err();
         assert!(told.contains("passes") && told.contains(says), "{told}");
         // Room at the end of a file is allowed. Whoever writes it again takes that away.
@@ -287,7 +289,7 @@ fn passes_that_cannot_be_written_down_leave_the_take() {
         let mut later = song.clone();
         later.name = "Later".into();
         work.add(edited(&later, waiting(&[&takes[0], &takes[1]])));
-        assert!(work.write(&mut vault).unwrap());
+        assert!(work.write(&mut vault).unwrap().kept);
         for path in &paths {
             assert!(std::fs::read_to_string(path).unwrap().ends_with('\n'));
         }
@@ -318,7 +320,7 @@ fn a_record_is_kept_without_what_it_says_about_passes() {
         let mut song = song.clone();
         song.name = name.into();
         work.add(edited(&song, waiting(&[&take])));
-        assert!(work.write(&mut vault).unwrap());
+        assert!(work.write(&mut vault).unwrap().kept);
         let told = work.left_out().unwrap_err();
         assert!(
             told.contains("passes") && told.contains("too large"),
@@ -327,7 +329,7 @@ fn a_record_is_kept_without_what_it_says_about_passes() {
     }
     // It goes with the take.
     work.wait_for(waiting(&[]));
-    work.forget_takes(&vault);
+    work.retire(&vault, true);
     assert_eq!(work.left_out(), Ok(()));
     drop((work, vault));
     let left = folder.vault().lost().pop().unwrap().read().unwrap();
@@ -353,7 +355,7 @@ fn passes_wait_for_a_folder_that_takes_nothing_now() {
     work.add(edited(&song, waiting(&[&take])));
     work.write(&mut vault).unwrap_err();
     std::fs::remove_dir_all(&path).unwrap();
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
     assert_eq!(work.left_out(), Ok(()));
     drop((work, vault));
     let left = folder.vault().lost().pop().unwrap().read().unwrap();
@@ -368,7 +370,7 @@ fn a_take_that_exceeds_the_file_limit_still_leaves_the_song() {
     let mut work = Work::default();
     work.add(edited(&song, Waiting::default()));
     work.add(Keep::Captured(1, Ok(played(&song, 8))));
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
 
     // The title appears in both the song and the take. There is room for one.
     song.name = "a".repeat(4_000);
@@ -399,7 +401,7 @@ fn a_later_complete_record_supersedes_the_song_only_after_it_fits() {
     let mut work = Work::default();
     work.add(edited(&song, Waiting::default()));
     work.add(Keep::Captured(1, Ok(played(&song, 8))));
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
     let copies = || {
         let mut kept: Vec<_> = std::fs::read_dir(&folder.0)
             .unwrap()
@@ -430,7 +432,7 @@ fn a_later_complete_record_supersedes_the_song_only_after_it_fits() {
     song.name = "Together".into();
     work.add(edited(&song, Waiting::default()));
     work.add(Keep::Captured(1, Ok(played(&song, 12))));
-    assert!(work.write(&mut vault).unwrap());
+    assert!(work.write(&mut vault).unwrap().kept);
     assert_eq!(copies().len(), 1);
     drop((work, vault));
     let records = folder.vault().lost();
@@ -438,4 +440,116 @@ fn a_later_complete_record_supersedes_the_song_only_after_it_fits() {
     let saved = records[0].read().unwrap();
     assert_eq!(saved.project, song);
     assert_eq!(places(&saved), [Quarters::whole(12)]);
+}
+
+#[test]
+fn retiring_a_recording_cannot_damage_the_copy_before_a_refusal() {
+    let (folder, song) = (Folder::new(), song());
+    let (mut vault, mut work) = (folder.vault(), Work::default());
+    let id = Id::new();
+    let path = folder.0.join(format!("{:016x}.tape", id.get()));
+    let moments = path.with_extension("tape.moments");
+    std::fs::write(&path, b"recording").unwrap();
+    std::fs::write(&moments, b"moments").unwrap();
+    work.add(edited(&song, Waiting::default()));
+    work.add(Keep::Tapes([(id.get(), path.clone())].into()));
+    work.add(Keep::Captured(1, Ok(played(&song, 4))));
+    assert!(work.write(&mut vault).unwrap().kept);
+    // The rest of the performance refers to a track outside its own song.
+    let mut refused = finished(played(&self::song(), 8), song.clone());
+    Arc::get_mut(&mut refused).unwrap().label.tapes.insert(id);
+    work.add(Keep::Ended(1, waiting(&[&refused])));
+    assert_eq!(
+        work.write(&mut vault).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    work.add(Keep::Captured(2, Ok(played(&song, 12))));
+    assert!(work.write(&mut vault).unwrap().kept);
+    // Even when Undo can no longer bring it back.
+    work.add(Keep::Tapes(BTreeMap::new()));
+    work.add(Keep::Ended(2, Waiting::default()));
+    work.retired.push(path.clone());
+    assert!(work.write(&mut vault).unwrap().kept);
+    work.retire(&vault, true);
+    drop((work, vault));
+
+    let records = folder.vault().lost();
+    assert_eq!(records.len(), 2);
+    let earlier = records
+        .iter()
+        .map(|r| r.read().unwrap())
+        .find(|r| r.take.is_some())
+        .unwrap();
+    assert_eq!(places(&earlier), [Quarters::whole(4)]);
+    assert_eq!(earlier.tapes.get(&id.get()), Some(&path));
+    assert_eq!(std::fs::read(path).unwrap(), b"recording");
+    assert_eq!(std::fs::read(moments).unwrap(), b"moments");
+}
+
+#[test]
+fn another_record_can_still_need_the_wave_and_the_take() {
+    let (folder, song) = (Folder::new(), song());
+    let (mut first, mut current) = (folder.vault(), folder.vault());
+    let path = folder.0.join(format!("{}.wav", Id::new()));
+    let other = folder.0.join(format!("{}.wav", Id::new()));
+    std::fs::write(&path, b"private wave").unwrap();
+    std::fs::write(&other, b"not shared").unwrap();
+    let later = finished(played(&song, 8), song.clone());
+    let shared = finished(played(&song, 4), song.clone());
+    let mut a = Work::default();
+    let mut project = edited(&song, waiting(&[&later, &shared]));
+    if let Keep::Project { sounds, .. } = &mut project {
+        sounds.insert("original".into(), path.clone());
+    }
+    a.add(project);
+    assert!(a.write(&mut first).unwrap().kept);
+    assert!(first.has_take(shared.label.id));
+    // Its lock is held throughout. The other record is still in use.
+    let mut work = Work::default();
+    work.add(edited(&song, waiting(&[&later, &shared])));
+    assert!(work.write(&mut current).unwrap().kept);
+    work.add(edited(&song, waiting(&[&later])));
+    work.retired.extend([path.clone(), other.clone()]);
+    assert!(work.write(&mut current).unwrap().kept);
+    work.retire(&current, true);
+    assert!(first.has_take(shared.label.id));
+    assert_eq!(std::fs::read(&path).unwrap(), b"private wave");
+    assert!(!other.exists());
+    // Removing the final reference still releases both files.
+    a.add(edited(&song, Waiting::default()));
+    a.retired.push(path.clone());
+    assert!(a.write(&mut first).unwrap().kept);
+    a.retire(&first, true);
+    assert!(!first.has_take(shared.label.id));
+    assert!(!path.exists());
+}
+
+/// Tapes can reach the keeper before the song. An empty successful
+/// write at that point says nothing about the recovered work.
+#[test]
+fn an_empty_start_and_a_partial_keep_cannot_release_the_source() {
+    let (folder, song) = (Folder::new(), song());
+    let mut work = Work::default();
+    work.add(edited(&song, Waiting::default()));
+    assert!(work.write(&mut folder.vault()).unwrap().kept);
+    let (source, _) = folder.vault().lost().pop().unwrap().resume().unwrap();
+    let mut vault = folder.vault().with_files_up_to(6_000);
+    let mut work = Work {
+        source: Some(source),
+        ..Work::default()
+    };
+    assert!(!work.write(&mut vault).unwrap().kept);
+    work.retire(&vault, true);
+    assert!(work.source.is_some());
+    let cut = cut(&song, &song, &"n".repeat(3_000), &[20, 12]);
+    let newest = finished(played(&song, 4), song.clone());
+    let take = Arc::new(newest.with(&cut));
+    work.add(edited(&song, waiting(&[&take])));
+    assert!(work.write(&mut vault).unwrap().kept);
+    work.retire(&vault, true);
+    assert!(work.left_out().unwrap_err().contains("passes"));
+    assert!(work.source.is_some());
+    assert!(folder.vault().lost().is_empty());
+    drop((work, vault));
+    assert_eq!(folder.vault().lost().len(), 2);
 }

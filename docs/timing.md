@@ -19,7 +19,7 @@ It holds the same way for clips, the Arrangement, agents, previews, freeze and e
 | Latency that is constant within an epoch | Latency changes without a new epoch |
 | Devices that report their latency correctly | Unverified third-party latency |
 | Tempo that holds, changes and ramps, and time signatures, with loops over any of it | Following a tempo from outside |
-| Scheduled playback | Live MIDI |
+| Scheduled playback and [controller gestures after receipt](#playing-by-hand) | Travel from the physical key to the studio, and independent voices at one pitch on one track |
 | Recorded inputs and live inputs from their entry into the track | Exact physical delay through a sound card or between unsynchronised clocks |
 
 Refusing is part of the contract. An unsupported case never falls back to an approximation. The scope grows only when the evidence does.
@@ -294,8 +294,8 @@ Count a turn and every candidate note and sound cut, including a miss
 or a silent turn. Inspect at most 65,536 units per track and 1,048,576
 in all. Also keep the shared limit of 65,536 turns and newly realised
 candidates. A turn always costs one here. Only within one placement
-and one unchanged version may a complete turn of up to 64 notes,
-without sound cuts, reuse its immutable notes. Decide every note
+and one unchanged version may a complete turn
+reuse its immutable notes and sound cuts. Decide every note
 again with the same frame edges and visit count as playback. Use the
 exact set of survivors, including the empty set. Charge all candidates
 on the first occurrence of each result, even the notes that missed.
@@ -313,6 +313,85 @@ record and report the failure. The example
 [`chance_take`](../crates/model/examples/chance_take.rs) exercises both
 old boundaries and the full set. See the
 [checkpoint measurements](proposals/takes.md#keeping-a-long-performance-with-chance).
+
+A running show sends a performance to the current recovery folder
+after four quarter notes of progress and every four thereafter. A
+change of folder starts the count again from the start of this run.
+If four beats have passed already, send at the next update. Do not
+restart the transport or create a take for plain playback. For
+example, attach recovery five beats into a performed scene. After
+the next whole block and a completed write, the scene must be there
+even before Stop. [Recovery tests](../crates/studio/tests/recovery/late.rs)
+check the idle and running cases.
+
+The warning belongs to the run whose checkpoint was verified. Include
+the work of unpacking fields on notes and sound cuts, including both
+sides of a crossfade. Count the fields that actually reach the captured
+project, with one [expansion allowance](SECURITY.md) of 262,144. Also
+count bytes in the complete private record, including the current song,
+any alternative for Undo and the other take labels. Warn at or above
+three quarters of either limit. Use the record that was actually kept.
+A failed write must still report failure. Neither Stop nor a new run
+inherits a warning from the previous one.
+
+A failed earlier take can still be waiting for Undo. As soon as a
+second performance has a checkpoint, keep it separately from the last
+usable copy of the first. Continue reporting the earlier failure.
+It must not hide the new warning. With the short turns in the recovery
+tests, play three bars, exceed the field or byte limit at four and
+stop. Launch again. A restart during bar four of this second run must
+offer both three-bar checkpoints. Check the files before Stop.
+
+For the 64-track example, give each of the fifteen certain notes an
+extra field `{"x":true}`. Unpacking it costs three units for the encoded
+text, the key and the value together. A bar costs 64 × 15 × 3 = 2,880.
+Bar 68 costs 195,840, just below 196,608. Warn by 69. Bar 91 still
+fits at 262,080. Refuse 92. The [recovery tests](../crates/studio/tests/recovery/long.rs)
+reach the same limit with shorter turns, then stop, reopen and capture.
+Count these costs on the keeper thread while the player performs.
+
+**A sound on the same clip (LIV-150).** A draw changes notes only.
+Share cuts together with their file positions. Count every cut on
+every inspection and charge the first copy of each distinct result
+for all its notes and cuts. Keep the placement and its phase separate.
+Correct the start of each sound for a loop return afterwards, on its
+own copy. The same applies to the other side of a crossfade. Extra
+fields still cost their full amount on every written turn.
+
+One cut per bar in the same 64-track set costs 55,680 × 18 =
+1,002,240 inspections and at most 55,680 + 128 × 17 = 57,856 shared
+units. At 16 tracks warn by bar 2,731 and refuse 3,641. At 64 tracks
+warn by 683 and refuse 911. Four cuts instead need 21 inspections
+per bar and track. Then 64 tracks fit 780 bars and refuse 781.
+[Long takes](../crates/model/tests/long_takes.rs) checks both sides
+of those boundaries and the notes and cuts of the 20-minute set.
+
+**A dense phrase (LIV-151).** The number of notes never changes
+the rule for sharing a complete turn. Number the attacks in clip
+order from zero. Reserve one bit for each, even for two keys at the
+same time. Keep the first 64 bits in the key. Each further word holds up
+to 64 more notes and costs eight bytes. Charge the turn and all
+its candidates before allocating anything for the result. Each
+extra word requires at least 64 inspected notes in that turn.
+A single turn fits at most 65,535 notes, or 1,023 extra words.
+The stored keys and the current lookup together cost at most
+8 KiB of extra words per placement, including misses. This bound
+excludes the fixed part of the key, the table and the notes.
+
+For example launch clip 41 at zero with 64 notes on key 60 and a
+65th on key 61 together with the last one. Give the first and 65th
+notes numbers 17 and 81, both at 50%. On the third turn their draws
+are 748 and 217. On the sixth they are 916 and 826. Only the higher
+key differs. Reusing the third result on the sixth turn adds a note.
+
+With 65 notes and no cuts each turn costs 66 inspections. On 16
+tracks warn by bar 745, keep 992 and refuse 993. On 64 tracks warn
+by 187, keep 248 and refuse 249. The four possible results need at
+most 64 × (248 + 4 × 65) = 32,512 shared units. These are work
+bounds. The separate limits on files and extra fields still apply.
+The private writer only abbreviates qualifying lists of up to 64
+notes. See [turns](../crates/model/tests/long_takes.rs) and
+[recovery](../crates/project/tests/recovery/dense.rs).
 
 While a clip with chance is playing, a note edit or *Roll again*
 starts at the first frame still to be handed over on that track.
@@ -1316,7 +1395,7 @@ New devices are never warmed up from before the start, because then they would p
 
 ## Exporting
 
-An export uses the same graph, devices and scheduler as playback. Our own devices give the same samples, to the last bit, on every kind of computer. That is tested on Apple Silicon and in WebAssembly so far. Each file has its own technical wait removed, once, so beat 1 is the first sample. If a track is nudged early, every file starts early by the same amount and the export says how much. Tails ring out until everything has been silent for two seconds, and an export that gives up after thirty says so.
+An export uses the same graph, devices and scheduler as playback. Our own devices must give the same samples on each computer. [Selected songs](reviews/2026-12-29.md#an-entire-performance) matched their saved hashes on macOS, Linux, Windows and WebAssembly. Each file has its own technical wait removed, once, so beat 1 is the first sample. If a track is nudged early, every file starts early by the same amount and the export says how much. Tails ring out until everything has been silent for two seconds, and an export that gives up after thirty says so.
 
 An export goes to disk as it is rendered, so its length and the number of tracks are not limited by memory. It always makes a new folder and never writes over anything. One that is stopped or fails leaves nothing behind.
 
@@ -1324,7 +1403,7 @@ It begins once every plugin of the song runs or has been given up. That can take
 
 Silence in a file is never a failure that nobody was told of. If a plugin that runs fails, gives no answer or puts out something that is not a number, the export stops and says which device that was and where in the song, to about 20 ms: `Exact on Bass failed at 17.3`. If the file of a long sound can't be read any more, or has changed since it was checked, the export stops and names that sound. Silence that is meant doesn't stop it, and neither does a plugin without an output, or a VST3 that says "false" where it means nothing by it. One that is started again in the middle is waited for. Tested with our own test plugin: failures, nonsense and silence as CLAP and as VST3, a crash and a new start as CLAP only.
 
-Stems are taken where each track enters the master, after its volume, pan and mute, with sidechains intact. A group is one stem, and so is a return. They add up to what the master was given, to the last bit. They add up to the finished mix too, unless a device, the volume, pan or mute on the master changes it. See [the moving master](../crates/headless/tests/mixer.rs).
+Stems are taken where each track enters the master, after its volume, pan and mute, with sidechains intact. A group is one stem, and so is a return. They must add up to what the master was given, to the last bit. The [sum test](../crates/headless/tests/routing.rs) compares bits after treating both signs of zero alike. They add up to the finished mix too, unless a device, the volume, pan or mute on the master changes it. See [the moving master](../crates/headless/tests/mixer.rs).
 
 ## Bounce in place
 
@@ -1598,7 +1677,7 @@ A key goes into its instrument ahead of the notes that are already waiting. The 
 - A take has the key where the song was *heard* when it was pressed, because that is what it was played to. So a take is earlier than what was monitored, by exactly the latency.
 - Wherever there are played notes, a take has a new clip of whole bars. It also holds what the track was playing there, so nothing is lost or played twice. It never begins or ends in the middle of a note.
 - A key that is pressed while the song holds the same one starts it again, and the first to let go ends it, as an instrument does. If both start it on the same frame, a take has the harder one.
-- A held controller key belongs to its MIDI channel and the track it started on. Changing tracks leaves it there. Playing the same key again on that channel on a different track releases the old note at the new press. The release has velocity zero. Tested with the simulated sound card, including a press while the output is reopening.
+- The controller remembers the MIDI channel and the track where the key started. On one track the show [shares a pitch across channels](reviews/2026-12-29.md#what-the-next-work-needs). A second press on that pitch ends the first strike and the first lift ends the new one. This limits independent expression. Changing tracks leaves it there. Playing the same key again on that channel on a different track releases the old note at the new press. The release has velocity zero. Tested with the simulated sound card, including a press while the output is reopening.
 - A take has every key as hard as it was pressed and let go. The 7 bits of MIDI 1.0 become 16 by the rule of MIDI 2.0 (M2-115-U, 3.3), so 0 stays 0, 64 is still the middle and 127 is all there is. Where MIDI is read, and nowhere else, a key that is pressed with 0 is one that is let go, without saying how fast.
 - End a held key at the chosen end of the take. A release exactly there keeps its speed and order. A later one contributes neither, even if both beats land on the same frame. [Tested](../crates/model/tests/touch.rs) with a cut on frame 2,048 and half a frame earlier, at 48 kHz and all six buffer sizes.
 - The shortest tap lasts a frame. If there is no room to send a release, try again. Never send it before its attack.
@@ -1762,7 +1841,7 @@ of choice, a launch and the resulting take and export in
 There is one kind of track. Any track can go into another instead of the master, and give shares of itself to others. What a track is given comes in after its instrument and before its effects. So a group is a track that others go into, a return is a track that gets shares, and the master is the last of them, with devices like any other.
 
 - Whatever meets is aligned, by the same rule as everything else. A return with a slow device on it doesn't smear the dry sound, because that waits for it.
-- A mix that nobody touched is the plain sum of its tracks, bit for bit. Nothing rounds off peaks unless somebody puts a device there.
+- A mix that nobody touched must equal the plain sum of its tracks, bit for bit. The [test of the sum](../crates/headless/tests/routing.rs) accepts either sign of zero. Nothing rounds off peaks unless somebody puts a device there.
 - A share is taken after the volume and pan of its track, or before them. Mute silences both.
 - While any track is soloed, a way from one track to another is only open if it leads to a soloed one or comes from there. What is in a group is soloed with it. So a soloed return is heard alone, with what is sent to it.
 - No track can reach itself. An edit that would make a circle changes
@@ -2289,6 +2368,11 @@ player. A plugin's own editor and physical controllers need their
 own checks.
 
 ### Turning a knob in a plugin
+
+**Known gap.** [Grouped VST3 changes](reviews/2026-12-29.md#two-knobs-in-a-plugin)
+can still reach successive pieces when the editor asks for a common
+time. The processor rule below applies to each accepted change. A
+group handoff and a bound for it remain open.
 
 A processor can tell us what the player **already did**. That is
 different from asking us to do it. Record it once, on the lane for

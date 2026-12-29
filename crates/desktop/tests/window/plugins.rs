@@ -1,11 +1,15 @@
 //! Plugins that are looked for, chosen, opened and that fail.
 
+mod return_key;
+
 use desktop::jam;
 use project::Format;
 use rune::{Key, Mods};
 use studio::{Condition, Listed, Rehearsal, Studio, Understudies};
 
 use crate::Desk;
+
+mod returned;
 
 /// A window on the jam, with some plugins that stand in for real ones.
 fn plugged() -> (Desk, Understudies) {

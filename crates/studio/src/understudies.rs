@@ -213,11 +213,15 @@ impl Understudies {
 
     /// As if a key had been pressed in one of their windows.
     pub fn press(&self, text: &str) {
-        let press = Press {
+        self.press_with(Press {
             text: text.into(),
             command: false,
             shift: false,
-        };
+        });
+    }
+
+    /// An unused key from the editor, including any modifiers it reported.
+    pub fn press_with(&self, press: Press) {
         self.0.borrow_mut().news.push(Heard::Pressed(press));
     }
 }

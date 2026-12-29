@@ -29,6 +29,7 @@ impl Drop for Folder {
 fn unsaved(name: &str) -> Unsaved {
     Unsaved {
         path: Some("/songs/jam.song".into()),
+        revision: None,
         project: Project {
             name: name.into(),
             ..Project::default()

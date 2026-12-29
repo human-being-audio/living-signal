@@ -169,22 +169,26 @@ fn closing_after_undo_does_not_break_an_older_copy_if_recovery_fails() {
 #[test]
 fn a_recovery_path_does_not_give_permission_to_remove_other_files() {
     let folder = Folder::new("foreign-file");
-    let (mut studio, _) = singing(&folder);
+    let (source, _) = singing(&folder);
+    let mut studio = silent(Rehearsal::default());
     let vault = Vault::open(&folder.at("vault")).unwrap();
     let elsewhere = folder.at("My song.wav");
     fs::write(&elsewhere, b"original").unwrap();
-    let project = studio.project().clone();
+    let project = source.project().clone();
     let path = folder.at("vault").join("..").join("My song.wav");
-    studio.recover(project::Unsaved {
-        path: None,
-        project,
-        before: None,
-        take: None,
-        taken: None,
-        takes: vec![],
-        sounds: [("unrelated".into(), path.clone())].into(),
-        tapes: [(12, path)].into(),
-    });
+    studio
+        .recover(project::Unsaved {
+            path: None,
+            revision: None,
+            project,
+            before: None,
+            take: None,
+            taken: None,
+            takes: vec![],
+            sounds: [("unrelated".into(), path.clone())].into(),
+            tapes: [(12, path)].into(),
+        })
+        .expect("fresh studio");
     studio.keep_in(vault);
     studio.close();
     assert_eq!(fs::read(elsewhere).unwrap(), b"original");

@@ -83,9 +83,24 @@ On Linux and Windows, run the `desktop` and `headless` tests together
 while a second runner checks the whole workspace and tests every other
 package. This builds some libraries twice. New packages join the second
 runner by default. Keep the extra plugin message tests there too, with
-the standalone worker's JSON features. On macOS selecting packages
-separately changes the features of `objc2-foundation`, so run the tests
-as one workspace. When changing the split, compare the features with
+the standalone worker's JSON features.
+
+On macOS keep `host`, `plugin-worker` and `test-plugin` with `desktop`
+and `headless`. Moving the host or the worker can change the features
+of `objc2-foundation`. Separating the test plugin from the worker can
+change `clack-extensions`. Both jobs compare the features of each
+package they build with the whole workspace before testing. Each
+job still has fifteen minutes.
+
+At `c481f210f6` on Apple silicon, the two lists from `cargo test`
+with the CI settings and `-- --list` matched the workspace by test
+name and binary. The first group ran 1,952 tests and the second
+ran 1,379, with no overlap or omissions across 176 targets including
+13 documentation targets. The five standalone worker checks also
+passed. Moving each of the three packages above back to the other
+group in turn made the feature check fail.
+
+When changing the split, compare the features with
 `cargo tree --locked --target <triple> --format '{p} {f}'` and check the
 test names by binary, including documentation tests.
 

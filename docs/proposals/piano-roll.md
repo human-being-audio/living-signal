@@ -67,8 +67,9 @@ two layers. The first selected placement of the active source stays active.
 Undo can join the layers again. A placement removed from the Arrangement
 leaves its source in the roll while the song still has that clip.
 
-A selection remembers the identity of the clip, the key and the exact
-start of each note. That makes a unison on two instruments two notes.
+The [selection](../../crates/desktop/src/selection.rs) remembers the
+clip id and the number of each note. Changing its key or moving its
+start keeps it selected. A unison on two instruments is two notes.
 Deleting a different track does not change what the next edit means.
 The window keeps its choice of sources. The file format stays the same.
 

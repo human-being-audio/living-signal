@@ -57,7 +57,7 @@ pub use edit::{
     NoteClipboard, Onto, Phrase, RackEdit, Replacement, SlicePlan, SoundChange, SoundPiece,
     SoundPlan, SoundSelection, SoundSettings, Swing, TakeEdit,
 };
-pub use file::{SaveError, open, save};
+pub use file::{SaveError, SongRevision, open, open_revision, save, save_revision};
 pub use format::{Beside, Opened};
 pub use history::History;
 pub use hue::HUES;
@@ -79,6 +79,6 @@ pub use sounds::{
     speed_reader,
 };
 pub use stretch::Stretch;
-pub use take::{LanePlan, Pass, Recorded};
+pub use take::{LanePlan, Pass, PendingTake, Recorded};
 pub use tempo::{MeterChange, TempoEdit, TempoPoint};
 pub use vault::{Captured, KeptTake, Label, Lost, LostSound, OnePass, Taken, Unsaved, Vault};

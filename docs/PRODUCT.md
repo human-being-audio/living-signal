@@ -16,7 +16,7 @@ The [project goals](GOALS.md) set the bar for editing, racks, automation, compin
 
 > At 174 BPM, a bass runs through 128 ms of lookahead into a beat-synced gate, ducked by a kick on another track. Launch a scene on the next bar, switch oversampling on, record the jam into the Arrangement, then export stems. The notes, sidechain, gate, automation and recorded edits still describe the same performance.
 
-It passes without a window or a sound card: `the_design_test` in `crates/headless`. A feature that breaks this isn't finished. Dense bass music at 170–178 BPM is the stress case because its errors are easy to hear. It isn't the only music we serve.
+The [design tests](../crates/headless/tests/slice/oversampling.rs) exercise this without a window or sound card. [The full 32 beats](reviews/2026-12-29.md#an-entire-performance) matched at all six buffer sizes. A feature that breaks this isn't finished. Dense bass music at 170–178 BPM is the stress case because its errors are easy to hear. It isn't the only music we serve.
 
 ## When principles collide
 
@@ -86,7 +86,10 @@ The native format holds everything. Interchange formats such as DAWproject repor
 ### 9. Desktop first, portable core
 macOS, Windows and Linux are in the [CI workflow](../.github/workflows/ci.yml) from the first commit. They ran for the first time on 25 December 2026, when the repository got a remote. Check the result for each platform before claiming support. The engine also compiles to WebAssembly from the first commit, so a desktop dependency can't creep into it. A browser version is worth having later and never holds up the desktop.
 
-What a system can't do yet is left out there by a `cfg` with its reason, and says so when it is asked for:
+Leave unsupported operations out by `cfg` with a reason and tell the
+player what is available. The [browser can still name a format the
+system cannot load](reviews/2026-12-29.md#what-the-next-work-needs).
+These are the current limits.
 
 | | macOS | Linux | Windows |
 |---|---|---|---|

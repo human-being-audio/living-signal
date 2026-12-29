@@ -145,6 +145,6 @@ impl RackPreset {
         let text = self.to_text().map_err(|e| SaveError::File(e.to_string()))?;
         let read = |text: &str| Self::from_text(text).map(|_| ());
         read(&text).map_err(|e| SaveError::File(e.to_string()))?;
-        file::save_text(path, &text, read, "the rack is locked")
+        file::save_text(path, &text, read, "the rack is locked", None)
     }
 }

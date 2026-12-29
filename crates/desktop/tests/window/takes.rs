@@ -286,7 +286,7 @@ fn a_take_that_does_not_know_how_long_it_was_says_nothing_about_that() {
     work.taken.as_mut().expect("the take").ran = None;
     let room = Rehearsal::default();
     let mut studio = Studio::new(Project::default(), Box::new(room.clone()));
-    studio.recover(work);
+    studio.recover(work).expect("fresh studio");
     let mut desk = Desk::around(studio, room, SMALLEST);
     open(&mut desk);
     let told = desk.get("Take 1").description;

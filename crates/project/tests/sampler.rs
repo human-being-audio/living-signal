@@ -382,6 +382,7 @@ fn the_new_instrument_keeps_its_place_on_disk_and_in_both_recovery_songs() {
     vault
         .keep(&Unsaved {
             path: None,
+            revision: None,
             before: None,
             project: p.clone(),
             take: Some(p),

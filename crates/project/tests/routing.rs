@@ -569,3 +569,70 @@ fn repairing_other_damage_cannot_give_a_key_priority_over_a_group() {
         Ok(opened.project)
     );
 }
+
+/// For every forest of four tracks, remove each one. Follow the old path
+/// by identity until the first surviving destination or the mix.
+#[test]
+fn removing_a_track_skips_only_that_track_on_each_group_path() {
+    let mut checked = 0;
+    for mut code in 0..625_u32 {
+        let groups: [Option<u32>; 4] = std::array::from_fn(|_| {
+            let parent = code % 5;
+            code /= 5;
+            (parent < 4).then_some(parent)
+        });
+        // A chain of four edges must end at the mix, or there is a cycle.
+        let acyclic = groups.into_iter().all(|mut next| {
+            for _ in 1..4 {
+                next = next.and_then(|i| groups[i as usize]);
+            }
+            next.is_none()
+        });
+        if !acyclic {
+            continue;
+        }
+        let before = tracks(&groups);
+        for gone in 0..4 {
+            let deleted = before.tracks[gone].id;
+            let remaining = after(&before, &Edit::RemoveTrack(gone));
+            for track in &remaining.tracks {
+                let original = before.tracks.iter().find(|t| t.id == track.id).unwrap();
+                let mut path = original.into;
+                let parent = std::iter::from_fn(|| {
+                    let on = &before.tracks[path? as usize];
+                    path = on.into;
+                    Some(on.id)
+                })
+                .find(|&id| id != deleted);
+                let target = track.into.map(|at| remaining.tracks[at as usize].id);
+                assert_eq!(target, parent, "{groups:?} without {gone}");
+            }
+            checked += 1;
+        }
+    }
+    // Five named vertices including the mix, with any one track deleted.
+    assert_eq!(checked, 125 * 4);
+}
+
+#[test]
+fn deleting_an_earlier_track_keeps_the_group_send_and_key_by_identity() {
+    let mut song = tracks(&[None, None, Some(3), None, None]);
+    song.tracks[2].sends = vec![
+        send(0),
+        Send {
+            volume: -6.5,
+            before_volume: true,
+            ..send(4)
+        },
+    ];
+    song.tracks[2].devices.push(listening(1));
+    song.tracks[3].devices.push(listening(0));
+    song.master.devices.push(listening(2));
+    let keep = song.tracks[2].sends[1];
+    let left = after(&song, &Edit::RemoveTrack(0));
+    assert_eq!(into(&left), [None, Some(2), None, None]);
+    assert_eq!(left.tracks[1].sends, [Send { to: 3, ..keep }]);
+    assert_eq!(left.tracks[1].devices[0].listens_to(), Some(0));
+    assert_eq!(left.tracks[2].devices[0].listens_to(), None);
+    assert_eq!(left.master.devices[0].listens_to(), Some(1));
+}

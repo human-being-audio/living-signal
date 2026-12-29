@@ -105,7 +105,7 @@ fn removed_track(size: Buffer, when: Removal) {
     assert_eq!(lost.project.tracks.len(), remaining);
     let kept = present(lost.take.as_ref().expect("a pending take"));
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(lost);
+    next.recover(lost).expect("fresh studio");
     next.act(Command::Capture);
     assert_eq!(present(next.project()), [false, false]);
     assert_eq!(kept, [true, true]);
@@ -161,7 +161,8 @@ fn removing_a_device_cannot_capture_only_the_other_track() {
         studio.close();
         drop(studio);
         let mut next = Studio::new(jam(), Box::new(room));
-        next.recover(folder.lost().expect("a recovery record"));
+        next.recover(folder.lost().expect("a recovery record"))
+            .expect("fresh studio");
         assert_eq!(next.undo_name(), Some("Later edit"));
         next.act(Command::Undo);
         next.act(Command::Capture);

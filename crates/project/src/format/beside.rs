@@ -407,6 +407,33 @@ impl Beside {
         self.inside().slots.insert((scene, track), does);
     }
 
+    /// Only explicit replacement discards a kept action. Its extra fields
+    /// describe that action, never a later occupant of the cell.
+    pub(crate) fn forget_slot(&mut self, cell: (Id, Id)) {
+        let key = Of::Slot(cell.0, cell.1);
+        let Some(old) = &self.0 else { return };
+        if old.slots.contains_key(&cell) || old.fields.contains_key(&key) {
+            let inside = self.inside();
+            inside.slots.remove(&cell);
+            inside.fields.remove(&key);
+            if *inside == Inside::default() {
+                self.0 = None;
+            }
+        }
+    }
+
+    pub(crate) fn move_slot(&mut self, from: (Id, Id), to: (Id, Id)) {
+        // A damaged reference may have left fields without an action.
+        self.forget_slot(to);
+        let old = Of::Slot(from.0, from.1);
+        if self.0.as_ref().is_some_and(|i| i.fields.contains_key(&old)) {
+            let fields = &mut self.inside().fields;
+            if let Some(value) = fields.remove(&old) {
+                fields.insert(Of::Slot(to.0, to.1), value);
+            }
+        }
+    }
+
     pub(crate) fn forget_mapping(&mut self, trigger: Trigger) {
         self.keep_matching(|of| !matches!(*of, Of::Pad(key) | Of::Does(key) if key == trigger));
     }
@@ -441,7 +468,7 @@ impl Beside {
         found.map_or_else(Cow::default, Cow::Borrowed)
     }
 
-    pub(super) fn slot(&self, scene: Id, track: Id) -> Option<&Value> {
+    pub(crate) fn slot(&self, scene: Id, track: Id) -> Option<&Value> {
         self.0.as_ref()?.slots.get(&(scene, track))
     }
 

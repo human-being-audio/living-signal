@@ -115,7 +115,8 @@ impl Studio {
         strips.map(level).collect()
     }
 
-    /// Goes up whenever anything changes, apart from what [`Studio::now`] tells.
+    /// Goes up on changes other than [`Studio::now`]. Read returned keys
+    /// with [`Studio::take_presses`] after every [`Studio::look`].
     #[must_use]
     pub const fn news(&self) -> u64 {
         self.news

@@ -395,21 +395,35 @@ distinct results the shared allowance can run out sooner.
 | 128 | 382 | 509 | 96 | 128 |
 | 129 | 379 | 505 | 95 | 127 |
 
+When every note has a 50% chance, few results repeat. On 64
+tracks with 65 notes, warn at bar 12 and refuse bar 16. Each of
+the first 15 turns costs 66 shared units per track, 63,360 in all.
+The sixteenth would cost 67,584 in all. On 16 tracks warn at 47
+and refuse 63. Both cases were checked on Mac and Linux. See
+[the different draws](../../crates/model/tests/long_takes.rs).
+
 **Measured on Mac at 48 kHz.** Use the [recovery fixture](../../crates/project/tests/recovery/dense.rs)
 without extra fields. Number separate clips from 41 upwards. Launch
 all at zero. For one draw, make the last note certain. For two, give
-both 17 and 81 a 50% chance. Save the recovered take and open it again.
+both 17 and 81 a 50% chance. At 66 notes add a certain attack on
+key 62 at zero. Save the recovered take and open it again.
 
 | Tracks | Bars | Notes | Draws | Song bytes | Recovery bytes |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 64 | 248 | 64 | 1 | 122,826,308 | 3,219,479 |
 | 64 | 248 | 65 | 1 | 125,151,620 | 29,226,289 |
 | 64 | 248 | 65 | 2 | 123,999,820 | 16,373,460 |
+| 64 | 244 | 66 | 1 | 124,928,630 | 55,194,859 |
 | 16 | 992 | 65 | 2 | 123,629,530 | 16,011,318 |
 
-All four songs came back with identical text and no repairs.
+All five songs came back with identical text and no repairs.
 The private writer abbreviates repeated lists of up to 64 plain
 notes. With two draws, fewer turns keep all 65, so the record is
-smaller. Both files still have a 1 GiB limit. Other takes, plugin
+smaller. At 66 with just one uncertain note every turn has at
+least 65 attacks. Even the shorter run then uses 55.2 MB per
+checkpoint. Rewriting that much once per bar at 174 BPM would
+need about 40 MB/s before recording any audio.
+
+Both files still have a 1 GiB limit. Other takes, plugin
 state and fields can fill the record sooner. This measures space.
 It says nothing about how quickly a particular disk can keep up.

@@ -360,3 +360,34 @@ fn a_partial_turn_costs_a_copy_even_if_all_the_same_attacks_played() {
     // Let the key finish. Both turns now fit in 1026 units per track.
     assert_eq!(live.take(&song, q(8)).unwrap().track(31).len(), 2);
 }
+
+#[test]
+fn a_different_draw_on_every_turn_still_pays_for_every_note() {
+    // Launches 41 through 104. With all notes at 50% the first
+    // 16 turns on each track differ. 64 * 15 * 66 = 63,360
+    // shared units. 64 * 16 * 66 = 67,584 exceeds the limit.
+    let clip = dense(65);
+    let draws: Vec<_> = clip
+        .notes()
+        .iter()
+        .zip(17..)
+        .map(|(n, number)| {
+            (
+                (n.at, n.key),
+                Chance {
+                    number: NonZeroU32::new(number).expect("note number"),
+                    turn: 0,
+                    thousandths: 500,
+                },
+            )
+        })
+        .collect();
+    let all = clip.with_chances(draws).unwrap();
+    let (song, live) = launch(&all, 64, false);
+    for (bars, near) in [(11, false), (12, true), (15, true)] {
+        let take = live.take(&song, q(4 * bars)).unwrap();
+        assert_eq!(take.near_take_limit(), near);
+        assert_eq!(take.track(63).len(), bars as usize);
+    }
+    assert_eq!(live.take(&song, q(64)).unwrap_err(), SongError::OutOfRange);
+}

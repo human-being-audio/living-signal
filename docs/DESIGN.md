@@ -540,6 +540,14 @@ What is done to the whole project is behind its name in the transport: `New`, `O
 
 What has gone wrong is told in the transport until somebody dismisses it. Where there is room that nothing else has, the first problem stands there in words, after `3 problems:` if there are more, and is cut where the room ends. With too little room for that, a small mark under the name of the project says `Problem`, or how many there are, because the first letters of a sentence tell nobody anything. Pressing either shows all of them in full, and so does `Problems` in the menu behind the name. A screen reader always hears the sentence. Nothing in the transport moves when a problem comes or goes.
 
+**A song changed elsewhere.** Keep both versions. If a file changed
+since Open or Save, leave it and its backup alone and say in Problems
+“The song on disk has changed or is missing. Use Save As to keep both versions.”
+If recovery cannot match the original song, say
+“Recovered a copy. The original can't be verified. Use Save As to keep this song.”
+Add “(copy)” to the name. Keep the music editable and let Save ask
+where to put it. A successful Save As gives it its new name.
+
 **Files left on disk.** Discard keeps a take for Undo until the
 song closes. If the keeper cannot check another recovery record, say
 “Private files may stay on disk. A recovery record can’t be checked.”

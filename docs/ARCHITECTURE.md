@@ -63,6 +63,13 @@ Sources checked on 25 and 26 December 2026. Where a vendor didn't say that an ea
 
 ## The song file
 
+**Which file Save can replace.** Keep the hash of the exact song
+bytes read or last written. The private recovery record can carry
+this hash in `revision`. A path still locates relative sounds even
+when the song there has changed. Only a matching revision gives
+a recovered song its Save destination and its saved Undo step.
+Keep the hash out of the published song format.
+
 **Repeated notes in a long take.** Only the private recovery writer
 uses `note-copies` in `needs`. It may write a clip id in place of
 its `notes` array. Save always writes explicit arrays, so merging

@@ -140,6 +140,7 @@ mod tests {
         };
         let record = Unsaved {
             path: None,
+            revision: None,
             project: Project::default(),
             take: None,
             before: None,

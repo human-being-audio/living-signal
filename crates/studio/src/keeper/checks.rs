@@ -81,6 +81,7 @@ fn edited(project: &Project, takes: Waiting) -> Keep {
         project: Box::new(project.clone()),
         base: None,
         path: None,
+        revision: None,
         unsaved: true,
         sounds: BTreeMap::new(),
         takes,

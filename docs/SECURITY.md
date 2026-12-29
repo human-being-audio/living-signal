@@ -307,6 +307,16 @@ that exchange needs a lock.
 - Validate the complete recovery record before replacing the previous copy. Each project in it has the same JSON nesting limit as a standalone song. Reject repeated keys in the wrapper. Leave an existing damaged record on disk if it cannot be read.
 - If a take overlaps a later edit, keep the current song, the newest take and the alternative for Undo in one private record. Older takes have private files of their own beside it, each with the song that it was played on. So has one with the passes of a loop, which are in that file. Check the song that a pass gives like any other before using it. If the passes don't fit or can't be read again, keep the take without them. A record names such a file by the take's id only, never by a path. Check each like a record. Check their track, control and source identities. Only the take can append clips. The take and the alternative must agree on the ids of tracks and controls. For a [removal](proposals/recording.md#removing-a-track-or-device), the current song can omit ids only if at least one missing line changed in the take. It cannot introduce another id. Each part must fit the project limits and the whole record must fit the existing size limit. Open only the current song.
 - A [refused take](proposals/recording.md#when-capture-cannot-write-the-take) cannot stand in for an empty one. Keep its tapes and the previous usable record. After a failed Stop, give later work a separate record and keep the earlier one locked until this session ends.
+- A normal Save checks the contents of the existing song against
+  the version this window opened or last wrote. A different or
+  absent file must stop Save before replacing either it or the
+  backup. Dates and lengths cannot establish a match. Save As is
+  an explicit destination choice and still checks file type and
+  readability. This protects against an intervening completed save.
+  Another process can still race the check and the rename.
+- On recovery a missing, unreadable, unknown or changed original
+  leaves an editable copy. Keep the old location for its sounds.
+  Treat a missing or invalid revision in a recovery record as unknown.
 - Save to a temporary file, flush it, then rename it into place and keep the previous version. Never write over a project that is unreadable or from another version, and never over a sound file, whatever is in it. A recovery record or a take of another version stays on the disk and isn't opened. Until the [first release](ARCHITECTURE.md) only the newest version of the format opens.
 
 - Bounce in place uses a worker like export, with one output open

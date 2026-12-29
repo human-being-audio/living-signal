@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use project::{History, Id, Lost, Opened, Project, Taken, Unsaved, Vault, open};
+use project::{History, Id, Lost, Opened, Project, Taken, Unsaved, Vault, open_revision};
 use timing::Quarters;
 
 use super::{Studio, lost::Looking, shelf::Shelf};
@@ -23,6 +23,9 @@ const REFUSED: &str = "refused";
 
 /// How many files are named that have to be found again.
 const MOST_FILES: usize = 20;
+
+/// Keep the revision paired with the file while a previous run stops.
+pub(super) type Original = (PathBuf, project::SongRevision);
 
 impl Studio {
     /// Keep whatever is not saved in a vault, in case the program stops without
@@ -111,11 +114,25 @@ impl Studio {
         self.cancel_rack_load();
         self.stop();
         self.hang_up();
-        let saved = unsaved.path.as_deref().and_then(|path| open(path).ok());
-        let saved = saved.map(|opened| opened.project);
+        let saved = unsaved
+            .path
+            .as_deref()
+            .zip(unsaved.revision.as_ref())
+            .and_then(|(path, known)| {
+                let (opened, found) = open_revision(path).ok()?;
+                (&found == known).then_some(opened.project)
+            });
         self.library = self.library.fresh();
         self.library.came_from(unsaved.sounds);
-        self.path = unsaved.path.filter(|_| saved.is_some());
+        self.path = unsaved.path;
+        self.revision = unsaved.revision.filter(|_| saved.is_some());
+        if self.path.is_some() && self.revision.is_none() {
+            self.problems.say_of(
+                About::Saving,
+                "copy",
+                "Recovered a copy. The original can't be verified. Use Save As to keep this song.",
+            );
+        }
         let memories = unsaved.project.plug_in(&mut self.next);
         self.modes.clear();
         self.memories = memories.into_iter().collect();
@@ -319,6 +336,7 @@ impl Studio {
             project: Box::new(self.whole()),
             base: self.take_base.clone(),
             path: self.path.clone(),
+            revision: self.revision.clone(),
             unsaved: self.is_unsaved(),
             sounds: self.library.origins().clone(),
             takes: self.takes.told(),
@@ -386,8 +404,8 @@ impl Studio {
         if !self.check_open() {
             return;
         }
-        match open(&path) {
-            Ok(opened) => self.leave_for(Some(path), opened),
+        match open_revision(&path) {
+            Ok((opened, revision)) => self.leave_for(Some((path, revision)), opened),
             Err(error) => self.problems.say(About::Opening, about(&path, &error)),
         }
     }
@@ -406,7 +424,7 @@ impl Studio {
     }
 
     /// Stop, and switch as soon as the run has handed back what was played.
-    fn leave_for(&mut self, path: Option<PathBuf>, opened: Opened) {
+    fn leave_for(&mut self, path: Option<Original>, opened: Opened) {
         // Apply cannot arrive while an accepted Open waits for the
         // last callback. A refused Open leaves the editor alone.
         self.finder.leave_sample();
@@ -423,7 +441,8 @@ impl Studio {
         }
     }
 
-    pub(super) fn switch_to(&mut self, path: Option<PathBuf>, opened: Opened) {
+    pub(super) fn switch_to(&mut self, original: Option<Original>, opened: Opened) {
+        let (path, revision) = original.unzip();
         let Opened {
             mut project,
             mended,
@@ -458,6 +477,7 @@ impl Studio {
         self.history = History::new(project);
         self.take_base = None;
         self.path = path;
+        self.revision = revision;
         if !mended.is_empty() {
             let what = "Damaged and left out or set back";
             self.problems.say(About::Damage, some_of(what, &mended));

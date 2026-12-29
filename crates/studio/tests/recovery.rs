@@ -532,3 +532,62 @@ fn a_stopped_take_keeps_the_draws_through_an_edit_and_a_restart() {
     assert_eq!(next.project(), &before);
     assert_eq!(next.project().clips[0].notes[0].chance, 0);
 }
+
+#[test]
+fn a_missing_or_bad_revision_cannot_turn_an_old_record_into_permission_to_overwrite() {
+    use std::fs;
+
+    let folder = Folder::new("unverified-version");
+    let (mut s, _) = studio(&folder);
+    let path = folder.0.join("Dusk.song");
+    s.act(Command::SaveAs(path.clone()));
+    s.act(Command::Tempo(q(129, 1)));
+    s.close();
+    let before = fs::read(&path).unwrap();
+    let mut entries = fs::read_dir(&folder.0).unwrap().flatten();
+    let record = entries
+        .find(|entry| entry.path().extension().is_some_and(|e| e == "kept"))
+        .unwrap()
+        .path();
+    let envelope = fs::read_to_string(&record).unwrap();
+    let field = format!("\"revision\":\"{}\",", sound::hash(&before));
+    assert!(envelope.contains(&field), "the bytes of the saved song");
+    for instead in ["", "\"revision\":123,", "\"revision\":\"bad\","] {
+        fs::write(&record, envelope.replace(&field, instead)).unwrap();
+        let incoming = folder.lost().unwrap();
+        assert!(incoming.revision.is_none());
+        let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
+        next.recover(incoming).unwrap();
+        assert_eq!(next.name(), "Dusk (copy)");
+        assert_eq!(next.path(), None);
+        assert!(next.is_unsaved());
+        assert!(next.problems().any(|p| p.contains("Save As")));
+        next.act(Command::Save);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        next.act(Command::Undo);
+        assert_eq!(next.project().speed, q(129, 1));
+        let invalid = folder.0.join("missing").join("Elsewhere.song");
+        next.act(Command::SaveAs(invalid));
+        assert!(next.is_unsaved());
+        assert_eq!(next.path(), None);
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
+fn a_failed_save_as_still_allows_an_unchanged_original_to_be_saved() {
+    let folder = Folder::new("retry-save-as");
+    let (mut s, _) = studio(&folder);
+    let path = folder.0.join("Unchanged.song");
+    s.act(Command::SaveAs(path.clone()));
+    s.act(Command::Tempo(q(123, 1)));
+    s.act(Command::SaveAs(
+        folder.0.join("missing").join("elsewhere.song"),
+    ));
+    assert_eq!(s.path(), Some(&*path));
+    assert!(s.is_unsaved());
+    s.act(Command::Save);
+    assert_eq!(s.problem(), None);
+    assert!(!s.is_unsaved());
+    assert_eq!(project::open(&path).unwrap().project.speed, q(123, 1));
+}

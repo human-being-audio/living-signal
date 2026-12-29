@@ -179,6 +179,7 @@ fn a_recovery_path_does_not_give_permission_to_remove_other_files() {
     studio
         .recover(project::Unsaved {
             path: None,
+            revision: None,
             project,
             before: None,
             take: None,

@@ -1,5 +1,7 @@
 //! Only private files made by a rehearsal in this test.
 
+mod versions;
+
 use std::time::{Duration, Instant};
 
 use project::{Project, Track, Vault};

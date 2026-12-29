@@ -76,6 +76,7 @@ pub(crate) enum Keep {
         project: Box<Project>,
         base: Option<Arc<Project>>,
         path: Option<PathBuf>,
+        revision: Option<project::SongRevision>,
         unsaved: bool,
         /// Where its sounds came from.
         sounds: BTreeMap<String, PathBuf>,
@@ -265,6 +266,7 @@ impl Work {
                 project,
                 base,
                 path,
+                revision,
                 unsaved,
                 sounds,
                 takes,
@@ -273,6 +275,7 @@ impl Work {
                 self.song = Arc::new(SongCopy {
                     project: Some(*project),
                     path,
+                    revision,
                     sounds,
                 });
                 self.unsaved = unsaved;
@@ -528,6 +531,7 @@ impl Work {
         Ok(Some((
             Unsaved {
                 path: self.song.path.clone(),
+                revision: self.song.revision.clone(),
                 project,
                 before,
                 take,

@@ -180,3 +180,214 @@ fn repeated_notes_still_exhaust_each_separate_allowance() {
         SongError::OutOfRange
     );
 }
+
+fn sounds(clip: Clip, count: u32) -> Clip {
+    let cuts = (0..count).map(|i| model::Cut {
+        sound: 45 + u64::from(i),
+        from: 901 + i64::from(i),
+        at: q(i),
+        length: Some(q(5)),
+        offset: Quarters::new(1, 4).expect("phase"),
+        ..model::Cut::default()
+    });
+    clip.with_cuts(cuts.collect()).expect("overhanging sounds")
+}
+
+#[test]
+fn a_cut_in_every_bar_still_leaves_twenty_minutes_of_independent_turns() {
+    let clip = sounds(pattern(16, 1), 1);
+    // Adding a sound must leave every specified draw alone.
+    for (tracks, shared, expected) in [
+        (16, true, (6800, 47_321_152)),
+        (16, false, (6940, 48_046_450)),
+        (64, true, (27_200, 757_220_608)),
+        (64, false, (27_644, 768_024_072)),
+    ] {
+        let (song, live) = launch(&clip, tracks, shared);
+        let take = live.take(&song, q(3480)).unwrap();
+        assert_eq!(hits(&take, 870), expected);
+        assert_eq!(take.near_take_limit(), tracks == 64);
+        for line in 0..take.track_count() {
+            for place in take.track(line) {
+                assert_eq!(take.clip(place.clip).unwrap().cuts(), clip.cuts());
+            }
+        }
+    }
+}
+
+#[test]
+fn every_sound_costs_an_inspection_even_when_the_same_notes_play() {
+    for (tracks, cuts, warn, last) in [(16, 1, 2731, 3640), (64, 1, 683, 910), (64, 4, 586, 780)] {
+        let clip = sounds(pattern(16, 1), cuts);
+        let (song, live) = launch(&clip, tracks, true);
+        for (bars, near) in [(warn - 1, false), (warn, true), (last, true)] {
+            let take = live.take(&song, q(4 * bars)).unwrap();
+            assert_eq!(
+                take.near_take_limit(),
+                near,
+                "{tracks} tracks and {cuts} cuts at {bars}"
+            );
+            assert_eq!(take.track(0).len(), bars as usize);
+        }
+        assert_eq!(
+            live.take(&song, q(4 * (last + 1))).unwrap_err(),
+            SongError::OutOfRange
+        );
+    }
+}
+
+#[test]
+fn the_first_copy_of_each_selection_also_accounts_for_its_cut() {
+    // The same distinct selections as in the 64-draw check above.
+    // 992 turns cost 65,472. Omitting the cuts would let 994 fit.
+    let (song, live) = launch(&sounds(pattern(64, 64), 1), 2, true);
+    assert_eq!(
+        live.take(&song, q(4 * 497)).unwrap_err(),
+        SongError::OutOfRange
+    );
+    assert_eq!(live.take(&song, q(4 * 496)).unwrap().track(1).len(), 496);
+}
+
+// Attack 65, or 129, shares a time with the preceding key but has its own draw.
+fn dense(count: u32) -> Clip {
+    let step = |i: u32| Quarters::new(i.into(), 16).expect("a step");
+    let last = step(63);
+    let keys = if count > 65 { 2 } else { 1 };
+    let mut notes: Vec<_> = (0..count - 1)
+        .map(|i| Note {
+            at: step(i / keys),
+            length: step(1),
+            key: if i % keys == 0 { 60 } else { 61 },
+            ..Note::default()
+        })
+        .collect();
+    notes.push(Note {
+        at: last,
+        length: Quarters::new(1, 32).expect("a short note"),
+        key: 62,
+        release: touch::Velocity::new(12_345),
+        ..Note::default()
+    });
+    let half = |id| Chance {
+        number: NonZeroU32::new(id).expect("a note number"),
+        turn: 0,
+        thousandths: 500,
+    };
+    Clip::new(q(4), notes)
+        .expect("one dense bar")
+        .with_chances([((q(0), 60), half(17)), ((last, 62), half(81))])
+        .expect("first and last")
+}
+
+#[test]
+fn a_distinct_draw_after_each_word_boundary_survives_even_when_the_first_notes_match() {
+    // Launch 41 at zero. Independently folded draws for 17 and 81 give
+    // both, first, last or neither. On turn six the lower word matches
+    // turn three, but draw 826 replaces 217 and the last attack is gone.
+    for count in [63, 64, 65, 127, 128, 129] {
+        let (song, live) = launch(&dense(count), 1, true);
+        let take = live.take(&song, q(64)).unwrap();
+        let track = take.track(0);
+        assert_eq!(track.len(), 16);
+        for (p, expected) in track.iter().zip(b"BBLLB.LLLfBLLf.f") {
+            let clip = take.clip(p.clip).unwrap();
+            assert!(!clip.has_chance());
+            let notes = clip.notes();
+            let first = matches!(expected, b'B' | b'f');
+            let last = matches!(expected, b'B' | b'L');
+            assert_eq!(
+                notes.len(),
+                count as usize - 2 + usize::from(first) + usize::from(last)
+            );
+            assert_eq!(notes.iter().any(|n| n.at == q(0) && n.key == 60), first);
+            let high = notes.iter().find(|n| n.key == 62);
+            assert_eq!(high.is_some(), last, "{count} notes at {:?}", p.at);
+            if let Some(note) = high {
+                assert_eq!(note.at, Quarters::new(63, 16).unwrap());
+                assert_eq!(note.length, Quarters::new(1, 32).unwrap());
+                assert_eq!(note.release, touch::Velocity::new(12_345));
+            }
+        }
+    }
+}
+
+#[test]
+fn one_more_note_costs_one_more_inspection_even_after_note_64() {
+    // Two tracks share a storage allowance. Each separately has 65,536
+    // inspections. 744 * 66 = 49,104 and 993 * 66 = 65,538.
+    let (song, live) = launch(&dense(65), 2, false);
+    let take = |bars: u32| live.take(&song, q(4 * bars));
+    for (bars, near) in [(744, false), (745, true), (992, true)] {
+        let kept = take(bars).unwrap();
+        assert_eq!(kept.near_take_limit(), near);
+        assert_eq!(kept.track(1).len(), bars as usize);
+    }
+    assert_eq!(take(993).unwrap_err(), SongError::OutOfRange);
+}
+
+#[test]
+fn a_partial_wide_turn_keeps_its_own_edge() {
+    let (song, live) = launch(&dense(65), 1, true);
+    let end = Quarters::new(127, 16).unwrap();
+    let take = live.take(&song, end).unwrap();
+    let last = take.track(0)[1];
+    assert_eq!(last.length, Quarters::new(63, 16).unwrap());
+    // Both uncertain notes played in bar one and both would play in
+    // bar two. The final two simultaneous keys are outside this part.
+    let turn = take.clip(last.clip).unwrap();
+    assert_eq!(turn.notes().len(), 63);
+    assert!(
+        turn.notes()
+            .iter()
+            .all(|n| n.key == 60 && n.at < last.length)
+    );
+}
+
+#[test]
+fn a_partial_turn_costs_a_copy_even_if_all_the_same_attacks_played() {
+    // Clip 41, note 17 hits on both turns. Stop halfway through
+    // the last note. Every attack is present but the last turn
+    // needs a copy. 31 * 2050 fits. 32 * 2050 = 65,600 does not.
+    let clip = pattern(1024, 1);
+    let stop = Quarters::new(4095, 512).unwrap();
+    let (song, live) = launch(&clip, 31, true);
+    let take = live.take(&song, stop).unwrap();
+    for p in take.track(0) {
+        assert_eq!(take.clip(p.clip).unwrap().notes().len(), 1024);
+    }
+    let (song, live) = launch(&clip, 32, true);
+    assert_eq!(live.take(&song, stop).unwrap_err(), SongError::OutOfRange);
+    // Let the key finish. Both turns now fit in 1026 units per track.
+    assert_eq!(live.take(&song, q(8)).unwrap().track(31).len(), 2);
+}
+
+#[test]
+fn a_different_draw_on_every_turn_still_pays_for_every_note() {
+    // Launches 41 through 104. With all notes at 50% the first
+    // 16 turns on each track differ. 64 * 15 * 66 = 63,360
+    // shared units. 64 * 16 * 66 = 67,584 exceeds the limit.
+    let clip = dense(65);
+    let draws: Vec<_> = clip
+        .notes()
+        .iter()
+        .zip(17..)
+        .map(|(n, number)| {
+            (
+                (n.at, n.key),
+                Chance {
+                    number: NonZeroU32::new(number).expect("note number"),
+                    turn: 0,
+                    thousandths: 500,
+                },
+            )
+        })
+        .collect();
+    let all = clip.with_chances(draws).unwrap();
+    let (song, live) = launch(&all, 64, false);
+    for (bars, near) in [(11, false), (12, true), (15, true)] {
+        let take = live.take(&song, q(4 * bars)).unwrap();
+        assert_eq!(take.near_take_limit(), near);
+        assert_eq!(take.track(63).len(), bars as usize);
+    }
+    assert_eq!(live.take(&song, q(64)).unwrap_err(), SongError::OutOfRange);
+}

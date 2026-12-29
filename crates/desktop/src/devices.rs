@@ -3,16 +3,20 @@
 mod choices;
 mod controls;
 mod gestures;
+mod landing;
 pub(crate) mod pad;
+pub(crate) use landing::Cue;
 mod path;
 pub(crate) mod ports;
+mod query;
 pub(crate) mod racks;
 pub(crate) use controls::Adjustment;
 
-use project::{Chain, Device, Edit, read_beat};
+use gestures::PluginAction;
+use project::{Device, read_beat};
 use rune::{El, Tx, col, el, row, text};
 use serde_json::Value;
-use studio::{Command, Condition, latency, length};
+use studio::{Condition, latency, length};
 use timing::{Latency, Meter, Quarters};
 
 use crate::{
@@ -25,7 +29,8 @@ use crate::{
 };
 use path::Place;
 
-pub(crate) use choices::{ROWS, Search, menu};
+pub(crate) use choices::{Chooser, ROWS, menu};
+pub(crate) use query::{DeviceQuery, Rank, Search, clean_maker};
 
 const WIDTH: f32 = 164.0;
 
@@ -70,7 +75,7 @@ const SPECTRUM: f32 = 260.0;
 impl Window {
     /// Show what a track plays through.
     pub fn show_devices(&mut self, track: usize) {
-        self.open = None;
+        self.keep_clip();
         self.chain = Some(track);
         self.layer = None;
     }
@@ -105,21 +110,18 @@ pub(crate) fn height(window: &Window, whole: f32) -> f32 {
 /// The chain of one track.
 pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -> Option<El> {
     let (track, devices) = window.shown()?;
-    let tracks = &window.studio.project().tracks;
-    let is_mix = track == tracks.len();
-    let called = if is_mix { "Mix" } else { &tracks[track].name };
     let path = window.path(track);
     let (inset, strip) = crate::grid::routing::strip(window, track, theme);
     let width = (width - inset).max(0.);
     let (chain, across) = cards(window, (width, whole), track, devices, &path, theme);
     let spectrum = spectrum(window, (width, whole), track, across, theme);
     let add = racks::add_button(&path, theme);
-    let name = path.names.last().map_or(called, String::as_str);
     let label = window
         .labels
         .tracks
         .get(track)
         .map_or("Mix", String::as_str);
+    let name = path.names.last().map_or(label, String::as_str);
     let context = if path.names.is_empty() {
         format!("{label} chain")
     } else {
@@ -142,13 +144,14 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
                 .truncate()
                 .shrink(),
         )
+        .children(crate::notes::detail::back(window, theme))
         .children(racks::parent(&path, theme))
         .children(crate::library::clip(window, track, theme))
         .child(add)
         .child(racks::button_for(window, theme))
         .child(opens(
             "automate-mix",
-            &format!("Automate mix on {called}"),
+            &format!("Automate mix on {label}"),
             "Automate mix",
             Menu::Mixer,
             theme,
@@ -157,8 +160,9 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
         .child(el().grow(1.0))
         .child(
             button("close-devices", "Close devices", theme)
+                .press_on_return()
                 .child(shape::close(theme.text))
-                .on_press(|window: &mut Window| window.chain = None),
+                .on_press(Window::close_chain),
         );
     let panel = col()
         .key("devices")
@@ -172,7 +176,13 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
                 .h(2.0)
                 .fill(window.paint(Some(track), theme).signal),
         )
-        .child(top)
+        .child(
+            window
+                .gestures
+                .hover
+                .header(window, track, theme)
+                .map_or(top, |cue| row().w_full().h(30.).pl(inset).child(cue)),
+        )
         .child(
             row()
                 .w_full()
@@ -258,6 +268,7 @@ fn long(beats: Quarters) -> String {
 /// A button that opens a list.
 fn opens(key: &str, name: &str, words: &str, menu: Menu, theme: &Theme) -> El {
     button(key, name, theme)
+        .press_on_return()
         .justify_start()
         .child(text(words).font(theme.label()).color(theme.text).truncate())
         .on_press(move |window: &mut Window, tx: &mut Tx| window.open_menu(menu, tx))
@@ -287,10 +298,13 @@ fn device(
     };
     let called = format!("{title} {}", at + 1);
     let name = device_name(device, at, &called, title, is_instrument, theme);
-    let top = heading(place, name, &called, theme);
+    let header = device_header(name, at, is_instrument, theme);
+    let top = gestures::heading(place, device.id, header, &called, theme);
     let mut box_ = col()
-        .key(format!("device-{at}"))
+        .key(path::card_key(device.id))
+        .focus_return("add-device")
         .focusable(true)
+        .focus_ring(1.5, -1., theme.text)
         .on_secondary_press(move |w: &mut Window, point, tx| {
             gestures::device(w, track, at, point, tx);
         })
@@ -310,7 +324,14 @@ fn device(
     } else {
         delay
     };
-    let status = doing(window, (track, at), &called, (missing, shown_delay), theme);
+    let status = doing(
+        window,
+        (track, at),
+        device.id,
+        &called,
+        (missing, shown_delay),
+        theme,
+    );
     let turn = on_device(window, (track, at), device, &called, theme);
     // Echo and Ducker need all three rows. Their level shares the
     // middle row, so it never covers Controls or Automate.
@@ -349,7 +370,7 @@ fn device(
         box_ = box_.children(turn).child(with_level(status, loud));
     }
     let unavailable = missing || studio.condition(track, at) == Some(Condition::Missing);
-    let card = enclosure(box_, sound, size, unavailable, theme);
+    let card = enclosure(box_, sound, size, unavailable, theme).key(path::wrapper_key(device.id));
     let target = Destination::Device {
         track,
         index: at,
@@ -389,65 +410,6 @@ fn source(
                 )
         })
     }
-}
-
-fn heading(
-    Place {
-        track,
-        at,
-        instrument: is_instrument,
-        earlier: back,
-        later: next,
-    }: Place,
-    name: El,
-    called: &str,
-    theme: &Theme,
-) -> El {
-    let press = |what: &str, mark: El, enabled: bool, change: Chain| {
-        button(&format!("{what}-{at}"), &format!("{what} {called}"), theme)
-            .px(6.0)
-            .fill(if theme.look == Look::Original {
-                theme.control
-            } else {
-                theme.panel
-            })
-            .child(mark)
-            .disabled(!enabled)
-            .on_press(move |window: &mut Window| {
-                let change = change.clone();
-                window.act(Command::Edit(Edit::Chain { track, change }));
-            })
-    };
-    let color = |enabled| if enabled { theme.text } else { theme.quiet };
-    let (earlier, later) = (back.is_some(), next.is_some());
-    let mut top = device_header(name, at, is_instrument, theme);
-    if !is_instrument {
-        top = crate::dragging::source(top, crate::dragging::Source::Device { track, index: at });
-        let to = back.unwrap_or(at);
-        top = top
-            .child(press(
-                "Move back",
-                shape::earlier(color(earlier)),
-                earlier,
-                Chain::Move { from: at, to },
-            ))
-            .child(press(
-                "Move on",
-                shape::later(color(later)),
-                later,
-                Chain::Move {
-                    from: at,
-                    to: next.unwrap_or(at),
-                },
-            ))
-            .child(press(
-                "Delete",
-                shape::close(theme.text),
-                true,
-                Chain::Remove(at),
-            ));
-    }
-    top
 }
 
 fn empty(delay: Latency, w: &Window, t: &Theme) -> El {
@@ -571,6 +533,32 @@ fn behind(
     (sound, loud)
 }
 
+/// If a worker stops with the chooser open, its trigger disappears
+/// too. Keep the keys on that instance, even if another took its slot.
+pub(crate) fn keep_setting_focus(w: &mut Window, tx: &mut Tx) -> bool {
+    let Some(Menu::Setting(id)) = w.menu else {
+        return false;
+    };
+    let place = w.shown().and_then(|(track, devices)| {
+        devices
+            .iter()
+            .position(|d| d.id == id)
+            .map(|at| (track, at))
+    });
+    if place.is_some_and(|(track, at)| !w.studio.settings(track, at).is_empty()) {
+        return false;
+    }
+    w.menu = None;
+    if place.is_some() {
+        let card = path::card_key(id);
+        tx.focus(card.clone(), tx.focus_visible());
+        tx.scroll_into_view_in("chain", card);
+    } else if w.chain.is_some() {
+        tx.focus("add-device", tx.focus_visible());
+    }
+    true
+}
+
 /// What can be turned and what has a window of its own.
 fn on_device(
     window: &Window,
@@ -583,19 +571,24 @@ fn on_device(
     let turns = !studio.settings(track, at).is_empty();
     let automate = turns.then(|| {
         opens(
-            &format!("automate-{at}"),
+            &path::automate_key(device.id),
             &format!("Automate {called}"),
             "Automate",
-            Menu::Setting(at),
+            Menu::Setting(device.id),
             theme,
         )
+        .focus_return(path::card_key(device.id))
     });
     let open = studio.has_editor(track, at).then(|| {
-        button(&format!("open-{at}"), &format!("Open {called}"), theme)
+        PluginAction::Open
+            .button(
+                window,
+                (track, at),
+                device.id,
+                &format!("Open {called}"),
+                theme,
+            )
             .child(text("Open").font(theme::label()).color(theme.text))
-            .on_press(move |window: &mut Window| {
-                window.act(Command::ShowPlugin { track, device: at });
-            })
     });
     let knobs = (!device.parameters().is_empty()).then(|| {
         opens(
@@ -621,6 +614,7 @@ fn on_device(
 fn doing(
     window: &Window,
     (track, device): (usize, usize),
+    id: project::Id,
     called: &str,
     (missing, delay): (bool, Latency),
     theme: &Theme,
@@ -630,12 +624,10 @@ fn doing(
         Some(Condition::Stopped(why)) => {
             let name = format!("Start {called} again");
             let words = text("Start again").font(theme::label()).color(theme.text);
-            let again = button(&format!("start-{device}"), &name, theme)
+            let again = PluginAction::Restart
+                .button(window, (track, device), id, &name, theme)
                 .description(why)
-                .child(words)
-                .on_press(move |window: &mut Window| {
-                    window.act(Command::StartAgain { track, device });
-                });
+                .child(words);
             Some(again)
         }
         Some(Condition::Running | Condition::Missing) | None if missing => {
@@ -659,10 +651,11 @@ fn setting(window: &Window, at: usize, device: &Device, called: &str, theme: &Th
             )
         }
         "ducker" => {
-            let by = device.listens_to();
-            let place = by.map(|by| by as usize);
-            let by = place.and_then(|by| window.studio.project().tracks.get(by));
-            let words = by.map_or("Nothing", |track| track.name.as_str());
+            let place = device
+                .listens_to()
+                .map(|by| by as usize)
+                .filter(|&i| i < window.studio.project().tracks.len());
+            let short = place.and_then(|i| window.numbered_source(i));
             let said = place
                 .and_then(|by| window.labels.tracks.get(by))
                 .map_or("Nothing", String::as_str);
@@ -674,12 +667,13 @@ fn setting(window: &Window, at: usize, device: &Device, called: &str, theme: &Th
                 opens(
                     &format!("listen-{at}"),
                     &name,
-                    words,
+                    short.as_deref().unwrap_or(said),
                     Menu::Listen(at),
                     theme,
                 )
                 .gap(6.0)
-                .children(by.is_some().then_some(color))
+                .children(place.is_some().then_some(color))
+                .help(said)
                 .a11y_value(said),
             )
         }

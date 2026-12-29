@@ -1,10 +1,10 @@
 //! One local drag protocol. Recheck both ends on release and reject a
 //! drag that crossed a song edit, even if the same indices still exist.
-use project::{Edit, Id, Slot};
-use rune::{DragPayload, El, Tx};
+use project::{Chain, Edit, Id, Slot};
+use rune::{DragPayload, El, LiveRegion, Tx};
 use studio::Command;
 
-use crate::{Window, theme::Theme, window::Stage};
+use crate::{Window, devices::Cue, theme::Theme, window::Stage};
 
 type Cell = (usize, usize);
 
@@ -56,20 +56,12 @@ impl Lift {
             (Source::Browser { version, at }, destination) => {
                 crate::library::plan(w, version, at, destination)
             }
-            (Source::Device { track, index: from }, Destination::After(on, index))
-                if track == on && w.chain == Some(track) =>
-            {
-                w.reorder(track, from, index, true)
-            }
             (Source::Slot(from), Destination::Slot(to)) => move_slot(w, from, to),
-            (
-                Source::Device { track, index: from },
-                Destination::Device {
-                    track: on,
-                    index,
-                    after,
-                },
-            ) if track == on && w.chain == Some(track) => w.reorder(track, from, index, after),
+            (Source::Device { track, index }, target)
+                if target.chain() == Some(track) && w.chain == Some(track) =>
+            {
+                w.reorder(track, index, target)
+            }
             _ => None,
         }
     }
@@ -112,7 +104,7 @@ pub(crate) fn source(view: El, source: Source) -> El {
         };
         lift.current(w).then(|| DragPayload::new(lift))
     })
-    .on_payload_drag_end(|w: &mut Window, _, _| w.gestures.destination = None)
+    .on_payload_drag_end(|w: &mut Window, _, _| w.gestures.hover = Hover::default())
 }
 
 impl Destination {
@@ -133,8 +125,102 @@ impl Destination {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct Hover {
+    layer: Option<Id>,
+    over: Option<Destination>,
+    mark: Option<Destination>,
+    last: Option<Cue>,
+}
+
+impl Destination {
+    pub(crate) fn chain(self) -> Option<usize> {
+        match self {
+            Self::After(track, _)
+            | Self::Device { track, .. }
+            | Self::Chain(track)
+            | Self::Instrument(track) => Some(track),
+            _ => None,
+        }
+    }
+
+    /// For a card already in this chain, the browser button is the
+    /// same gap as the far side of the last card in the layer.
+    pub(crate) fn edge(self, last: Option<usize>) -> Option<(usize, bool)> {
+        match self {
+            Self::Chain(_) => Some((last?, true)),
+            Self::After(_, at) => Some((at, true)),
+            Self::Device { index, after, .. } => Some((index, after)),
+            _ => None,
+        }
+    }
+}
+
+impl Lift {
+    /// Rune can only ask about a whole card here. Hear both halves,
+    /// including a refusal, then use the exact point for the edit.
+    fn hears(self, w: &Window, target: Destination) -> bool {
+        let Some(track) = target.chain() else {
+            return self.plan(w, target).is_some();
+        };
+        if w.chain != Some(track) || !self.current(w) {
+            return false;
+        }
+        match self.source {
+            Source::Device { track: from, .. } => from == track,
+            Source::Browser { version, at } => crate::library::drag_name(w, version, at).is_some(),
+            Source::Slot(_) => false,
+        }
+    }
+}
+
+impl Hover {
+    fn leave(&mut self) {
+        self.over = None;
+        self.mark = None;
+        // The other half of the same gap may receive Enter immediately.
+        // Keep the last words until this lift ends.
+    }
+
+    fn point(w: &mut Window, lift: Lift, to: Destination, entered: bool, tx: &mut Tx) {
+        if !entered && w.gestures.hover.over == Some(to) {
+            tx.live_only();
+            return;
+        }
+        let edit = lift.plan(w, to);
+        let mark = edit.as_ref().map(|e| match (to, e) {
+            (
+                Destination::Device { track, index, .. },
+                Edit::Chain {
+                    change: Chain::Replace { .. },
+                    ..
+                },
+            ) => Destination::Replacement(track, index),
+            _ => to,
+        });
+        let next = Cue::at(w, lift.source, to, edit.as_ref());
+        let hover = &mut w.gestures.hover;
+        hover.layer = lift.layer;
+        hover.over = Some(to);
+        hover.mark = mark;
+        if hover.last != next {
+            if let Some(cue) = &next {
+                tx.announce(cue.words(), LiveRegion::Polite);
+            }
+            hover.last = next;
+        }
+    }
+
+    pub(crate) fn header(&self, w: &Window, track: usize, t: &Theme) -> Option<El> {
+        let cue = self.last.as_ref()?;
+        (self.layer == w.layer && self.over?.chain() == Some(track))
+            .then(|| cue.header(w, track, t))
+    }
+}
+
 pub(crate) fn target(view: El, w: &Window, target: Destination, t: &Theme) -> El {
-    let view = match w.gestures.destination {
+    let hover = &w.gestures.hover;
+    let view = match hover.mark.filter(|_| hover.layer == w.layer) {
         Some(d) if d.side(false) == target => match d {
             Destination::Slot(_)
             | Destination::Track(_)
@@ -149,28 +235,19 @@ pub(crate) fn target(view: El, w: &Window, target: Destination, t: &Theme) -> El
         _ => view,
     };
     view.accepts_payload(move |w: &Window, payload| {
-        payload.downcast_ref::<Lift>().is_some_and(|lift| {
-            lift.plan(w, target).is_some() || lift.plan(w, target.side(true)).is_some()
-        })
+        payload
+            .downcast_ref::<Lift>()
+            .is_some_and(|lift| lift.hears(w, target))
     })
-    .on_payload_hover(move |w: &mut Window, event, _| {
-        w.gestures.destination = event.point().filter(|_| event.over()).and_then(|point| {
-            let d = target.side(point.x >= point.w / 2.);
-            event
-                .payload()
-                .downcast_ref::<Lift>()?
-                .plan(w, d)
-                .map(|edit| match (d, edit) {
-                    (
-                        Destination::Device { track, index, .. },
-                        Edit::Chain {
-                            change: project::Chain::Replace { .. },
-                            ..
-                        },
-                    ) => Destination::Replacement(track, index),
-                    _ => d,
-                })
-        });
+    .on_payload_hover(move |w: &mut Window, event, tx| {
+        if let Some(point) = event.point().filter(|_| event.over())
+            && let Some(&lift) = event.payload().downcast_ref::<Lift>()
+        {
+            let to = target.side(point.x >= point.w / 2.);
+            Hover::point(w, lift, to, event.entered(), tx);
+        } else {
+            w.gestures.hover.leave();
+        }
     })
     .on_payload_drop_as(move |w: &mut Window, lift: &Lift, point, tx| {
         if let Some(edit) = lift.plan(w, target.side(point.x >= point.w / 2.)) {

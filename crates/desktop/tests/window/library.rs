@@ -1,5 +1,6 @@
 //! A device can be the first choice, before there is a track to select.
 mod focus;
+mod search;
 
 use crate::{Desk, jam};
 use project::{Format, Project};
@@ -255,6 +256,10 @@ fn continue_a_compact_search_in_the_browser_without_losing_a_phrase() {
     d.click("Browse instruments and effects");
     assert_eq!(d.get(SEARCH).value, "north");
     assert!(d.get(SEARCH).focused);
+    assert!(d.get("Audio effects").checked);
+    assert!(d.find(VST).is_none());
+    assert!(d.get(EFFECT).selected);
+    d.click("All");
     assert!(d.find(VST).is_some());
     assert!(d.find(EFFECT).is_some());
     d.click("Plugins");
@@ -507,3 +512,91 @@ fn start_a_vst_track_route_its_keys_and_share_an_effect_before_the_first_note() 
 
 mod destination;
 mod makers;
+mod scan;
+#[test]
+fn a_drag_distinguishes_an_insert_from_an_instrument_replacement() {
+    for replace in [false, true] {
+        let mut d = instruments(jam());
+        d.click("Devices of Bass");
+        d.click(OPEN);
+        let before = d.screen.state.studio.project().clone();
+        let count = before.tracks[1].devices.len();
+        let (item, target, expected) = if replace {
+            d.click("VST3");
+            (
+                VST,
+                "Bass 1",
+                format!("Replace Bass 1 with Daybreak on Bass, position 1 of {count}"),
+            )
+        } else {
+            (
+                ECHO,
+                "Insert after Bass 1",
+                format!("Insert Echo on Bass, position 2 of {}", count + 1),
+            )
+        };
+        let [x, y, row_width, row_height] = d.get(item).bounds;
+        let [left, top, width, height] = d.get(target).bounds;
+        let (tx, ty) = (left + width / 2., top + height / 2.);
+        d.screen
+            .pointer_down(x + row_width / 2., y + row_height / 2.);
+        d.screen
+            .pointer_move(x + row_width / 2. + 14., y + row_height / 2.);
+        d.screen.frame(0.);
+        d.screen.take_announcements();
+        d.screen.pointer_move(tx, ty);
+        d.screen.frame(0.);
+        assert_eq!(d.get("Drop position").value, expected);
+        assert_eq!(d.screen.take_announcements()[0].0, expected);
+        assert_eq!(d.screen.state.studio.project(), &before);
+        d.screen.pointer_up(tx, ty);
+        d.screen.frame(0.);
+        assert!(d.find("Drop position").is_none());
+        let song = d.screen.state.studio.project();
+        if replace {
+            assert_eq!(song.plugins()[0].format, Format::Vst3);
+            assert_eq!(song.tracks[1].devices[1..], before.tracks[1].devices[1..]);
+        } else {
+            assert_eq!(song.tracks[1].devices[1].kind, "echo");
+        }
+    }
+}
+
+#[test]
+fn an_effect_after_the_first_vst_phrase_goes_on_its_instrument_track() {
+    for arranged in [false, true] {
+        let (mut d, rack) = hosted(Project::default());
+        if arranged {
+            d.click("Show Arrangement");
+        }
+        d.click(OPEN);
+        d.letters("north day vst3 inst");
+        d.key(Key::Enter, Mods::NONE);
+        d.click("New clip on Daybreak");
+        d.key(Key::Enter, Mods::NONE);
+        let before = d.screen.state.studio.project().clone();
+        assert_eq!(before.clips[0].notes.len(), 1);
+        d.key(Key::Command('f'), Mods::CMD);
+        d.key(Key::Command('a'), Mods::CMD);
+        d.letters("north mist");
+        assert_eq!(d.get(SEARCH).value, "north mist");
+        assert!(d.get(EFFECT).selected);
+        d.get("Add to Daybreak");
+        d.get("New track with Mist");
+        d.key(Key::Enter, Mods::NONE);
+        let added = d.screen.state.studio.project();
+        assert_eq!(added.tracks.len(), 1);
+        assert_eq!(added.tracks[0].devices.len(), 2);
+        assert_eq!(
+            added.tracks[0].devices[0].id,
+            before.tracks[0].devices[0].id
+        );
+        d.click("Undo");
+        d.click("Back to Daybreak, Clip 1");
+        assert_eq!(d.screen.state.studio.project(), &before);
+        assert!(d.get("Notes of Clip 1").focused);
+        assert_eq!(rack.shown(), Vec::<String>::new());
+        assert_eq!(d.room.open_inputs(), 0);
+        assert!(!d.screen.state.studio.is_playing());
+    }
+}

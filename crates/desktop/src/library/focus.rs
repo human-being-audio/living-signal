@@ -102,7 +102,25 @@ impl Window {
         };
         let b = &self.library;
         let Some(focus) = tx.focused() else { return };
-        if !b.open || !focus.starts_with(&old.id("")) {
+        if !b.open {
+            return;
+        }
+        // Neither a vanished heading nor a placeholder should hand Return to
+        // the next command in the tab order or to a newly arrived result.
+        let lost_heading = focus.starts_with("maker-")
+            && !b
+                .rows
+                .iter()
+                .any(|row| row.group.is_some() && b.sections[row.section].maker.key() == focus);
+        let now_actionable = old.at.is_none()
+            && b.at.is_some()
+            && (focus == old.drop_track() || focus.starts_with(&old.id("append-")));
+        if lost_heading || now_actionable {
+            self.library.pause_return = true;
+            tx.focus(SEARCH, true);
+            return;
+        }
+        if !focus.starts_with(&old.id("")) {
             return;
         }
         let id = b.at.filter(|&i| b.visible(i)).map(|at| b.pick().row(at));

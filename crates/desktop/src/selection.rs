@@ -83,7 +83,9 @@ impl Window {
     /// The note list changes only with studio news. A meter redraw
     /// must never scan all the notes for each selected note.
     pub(crate) fn tidy_notes(&mut self) {
-        let Some(open) = &mut self.open else { return };
+        let Some(open) = self.open.as_mut().or(self.behind.as_deref_mut()) else {
+            return;
+        };
         let end = open
             .layers(self.studio.project())
             .map(|clip| clip.length)
@@ -294,7 +296,9 @@ impl Window {
             }
             Selection::Clips(..) => {}
             Selection::Notes(sources, keys) => {
-                let Some(open) = &mut self.open else { return };
+                let Some(open) = self.open.as_mut().or(self.behind.as_deref_mut()) else {
+                    return;
+                };
                 let visible: HashSet<_> = open.layers(project).map(|clip| clip.id).collect();
                 if !sources.iter().any(|id| visible.contains(id)) {
                     return;

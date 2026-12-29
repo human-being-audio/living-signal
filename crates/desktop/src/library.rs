@@ -11,7 +11,7 @@ use std::{collections::HashSet, sync::Arc};
 use studio::{Listed, Studio};
 
 pub(crate) use panel::{browse, dock, opener, width};
-pub(crate) use place::{apply, plan};
+pub(crate) use place::{apply, drag_name, plan};
 pub(crate) use targets::{clip, end, first, instrument, marker, new_track, track};
 const TOGGLE: &str = "device-browser";
 const DOCK: &str = "library";
@@ -49,8 +49,9 @@ impl Family {
             Self::Any | Self::Plugins => true,
             Self::Own => false,
             Self::Vst3 | Self::Clap => name
-                .rsplit_once('.')
-                .is_some_and(|(_, suffix)| suffix.eq_ignore_ascii_case(self.title())),
+                .rsplit('.')
+                .next()
+                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(self.title())),
         }
     }
 
@@ -79,6 +80,12 @@ pub(crate) struct Library {
     more: usize,
     version: u64,
     at: Option<usize>,
+    /// True only when the user's open, search or filter started with no
+    /// matches yet. Cleared once a match is chosen or a selection vanishes.
+    awaiting: bool,
+    // A catalog change can return focus to search from a different command.
+    // Require a fresh choice or search before Return there can change the song.
+    pause_return: bool,
     // An explicitly chosen gap in a chain belongs to this exact edit.
     gap: Option<crate::dragging::Destination>,
     context: place::Context,
@@ -161,7 +168,7 @@ pub(crate) fn toggle(w: &mut Window, tx: &mut Tx) {
 pub(crate) fn close(w: &mut Window, tx: &mut Tx) {
     w.library.open = false;
     w.library.gap = None;
-    w.gestures.destination = None;
+    w.gestures.hover = crate::dragging::Hover::default();
     tx.focus(TOGGLE, true);
 }
 
@@ -175,6 +182,7 @@ fn changed(w: &mut Window, tx: &mut Tx) {
 fn select(w: &mut Window, at: usize, tx: &mut Tx) {
     if w.library.visible(at) {
         w.library.at = Some(at);
+        w.library.pause_return = false;
         let id = key(&w.library, at);
         tx.focus(id.clone(), true);
         tx.scroll_into_view(&id);

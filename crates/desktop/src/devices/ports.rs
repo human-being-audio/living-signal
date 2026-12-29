@@ -8,7 +8,7 @@ use crate::{
     transport::{button, list, word},
     window::Menu,
 };
-pub(crate) use inventory::Page;
+use inventory::Page;
 use inventory::{Endpoint, endpoints, tap, track};
 use project::{Connection, Edit, PortEdit};
 use rune::{Align, El, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, text};
@@ -17,6 +17,17 @@ use studio::{Command, Condition};
 const OPEN: &str = "connections";
 const ROWS: &str = "port-list";
 const CLOSE: &str = "close-ports";
+
+/// Keep the opener even as the player moves between ports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Panel {
+    page: Page,
+    sidechain: Option<project::Id>,
+}
+
+fn sidechain_key(id: project::Id) -> String {
+    format!("sidechain-{}", id.get())
+}
 
 impl Window {
     /// Show a strip's connections for a still. For one port give
@@ -31,7 +42,10 @@ impl Window {
                 Page::Output(id, n)
             })
         });
-        self.menu = Some(Menu::Connections(page.unwrap_or(Page::All)));
+        self.menu = Some(Menu::Connections(Panel {
+            page: page.unwrap_or(Page::All),
+            sidechain: None,
+        }));
     }
 }
 
@@ -40,6 +54,7 @@ pub(super) fn button_for(w: &Window, on: usize, t: &Theme) -> Option<El> {
     (open || w.studio.has_audio_ports(on)).then(|| {
         button(OPEN, &format!("Connections on {}", track(w, on)), t)
             .expanded(open)
+            .focus_return("close-devices")
             .press_on_return()
             .child(word("Connections", t))
             .on_press(|w: &mut Window, tx: &mut Tx| show(w, Page::All, tx))
@@ -72,10 +87,12 @@ impl Sidechains {
         } else {
             (one.page, one.summary(w))
         };
-        let key = format!("sidechain-{}", id.get());
+        let key = sidechain_key(id);
         let label = format!("Sidechain on {called}");
         let words = title.split_once(" · ").map_or(title.as_str(), |(_, s)| s);
         let pick = button(&key, &label, t)
+            .press_on_return()
+            .focus_return(super::path::card_key(id))
             .px(5.)
             .gap(4.)
             .shrink()
@@ -91,7 +108,16 @@ impl Sidechains {
             )
             .child(el().grow(1.))
             .child(shape::unfolded(t.quiet))
-            .on_press(move |w: &mut Window, tx: &mut Tx| show(w, page, tx));
+            .on_press(move |w: &mut Window, tx: &mut Tx| {
+                open(
+                    w,
+                    Panel {
+                        page,
+                        sidechain: Some(id),
+                    },
+                    tx,
+                );
+            });
         Some(
             row()
                 .w_full()
@@ -105,12 +131,40 @@ impl Sidechains {
 }
 
 fn show(w: &mut Window, page: Page, tx: &mut Tx) {
-    w.open_menu(Menu::Connections(page), tx);
+    let sidechain = if let Some(Menu::Connections(panel)) = w.menu {
+        panel.sidechain
+    } else {
+        None
+    };
+    open(w, Panel { page, sidechain }, tx);
+}
+
+fn open(w: &mut Window, panel: Panel, tx: &mut Tx) {
+    w.open_menu(Menu::Connections(panel), tx);
     tx.focus(ROWS, tx.focus_visible());
 }
 
 pub(crate) fn close(w: &mut Window, tx: &mut Tx) {
-    w.menu = None;
+    if let Some(Menu::Connections(Panel {
+        sidechain: Some(id),
+        ..
+    })) = w.menu.take()
+        && let Some((track, devices)) = w.shown()
+    {
+        let target = if endpoints(w, track)
+            .iter()
+            .any(|p| p.input() && p.device == id)
+        {
+            sidechain_key(id)
+        } else if devices.iter().any(|d| d.id == id) {
+            super::path::card_key(id)
+        } else {
+            "add-device".to_owned()
+        };
+        tx.focus(target.clone(), tx.focus_visible());
+        tx.scroll_into_view_in("chain", target);
+        return;
+    }
     let target = if w.chain.is_some_and(|on| w.studio.has_audio_ports(on)) {
         OPEN
     } else {
@@ -127,7 +181,7 @@ pub(crate) fn keys(w: &mut Window, key: &KeyEvent, tx: &Tx) -> bool {
 }
 
 fn back(w: &mut Window, tx: &mut Tx) {
-    if let Some(Menu::Connections(page)) = w.menu
+    if let Some(Menu::Connections(Panel { page, .. })) = w.menu
         && page != Page::All
     {
         show(w, Page::All, tx);
@@ -144,7 +198,7 @@ fn back(w: &mut Window, tx: &mut Tx) {
 fn edit(w: &mut Window, tx: &mut Tx, action: &PortEdit) {
     w.act(Command::Edit(Edit::Connect(action.clone())));
     let Some(on) = w.chain else { return };
-    let Some(Menu::Connections(page)) = w.menu else {
+    let Some(Menu::Connections(Panel { page, .. })) = w.menu else {
         return;
     };
     if !w.studio.has_audio_ports(on) {
@@ -413,7 +467,7 @@ fn header(title: &str, page: Page, t: &Theme) -> El {
         .child(done)
 }
 
-pub(super) fn panel(w: &Window, page: Page, height: f32, t: &Theme) -> El {
+pub(super) fn panel(w: &Window, Panel { page, .. }: Panel, height: f32, t: &Theme) -> El {
     let Some((on, _)) = w.shown() else {
         return el();
     };

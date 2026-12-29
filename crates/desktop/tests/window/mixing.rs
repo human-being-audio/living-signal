@@ -275,3 +275,83 @@ fn a_track_gets_another_color() {
     desk.click("Undo");
     assert_eq!(desk.get("Color of Bass").value, "Pink");
 }
+
+const SOURCE: &str = "Ducker 2 listens to";
+
+fn ducking(called: &str) -> Desk {
+    let mut song = jam();
+    song.tracks[0].name = called.into();
+    song.tracks[1].name = called.into();
+    song.apply(&Edit::Chain {
+        track: 1,
+        change: project::Chain::Move { from: 5, to: 1 },
+    });
+    let mut d = Desk::with(song, (1064., 560.));
+    d.click(&format!("Devices of {called} (track 2)"));
+    d
+}
+
+#[track_caller]
+fn source(d: &Desk, name: &str, shown: &str, cut: bool) {
+    let button = d.get(SOURCE);
+    assert_eq!(button.value, name);
+    let route = format!(
+        "{}/",
+        d.screen
+            .find_by_role("button", SOURCE)
+            .expect("Ducker source")
+            .path
+    );
+    let labels: Vec<_> = d
+        .screen
+        .elements()
+        .into_iter()
+        .filter(|el| el.path.starts_with(&route))
+        .filter_map(|el| el.text.map(|s| (s, el.text_cut)))
+        .collect();
+    assert_eq!(labels, [(shown.to_owned(), cut)]);
+}
+
+#[test]
+fn the_ducker_names_the_same_source_on_the_card_and_in_the_list_after_a_rename() {
+    let mut d = ducking("Bass");
+    source(&d, "Bass (track 1)", "1 · Bass", false);
+    d.click(SOURCE);
+    assert!(d.get("Bass (track 1)").checked);
+    assert_eq!(d.choices(), ["Nothing", "Bass (track 1)"]);
+    d.key(Key::Escape, Mods::NONE);
+    d.screen.state.act(Command::Edit(Edit::Name {
+        what: project::Named::Track(0),
+        name: "Pulse".into(),
+    }));
+    d.screen.frame(0.);
+    source(&d, "Pulse", "Pulse", false);
+    d.click("Undo");
+    source(&d, "Bass (track 1)", "1 · Bass", false);
+    d.click(SOURCE);
+    d.click("Nothing");
+    source(&d, "Nothing", "Nothing", false);
+    d.click("Undo");
+    source(&d, "Bass (track 1)", "1 · Bass", false);
+    assert!(!d.screen.state.studio.is_playing());
+}
+
+#[test]
+fn the_ducker_drops_a_removed_source_and_recovers_it_on_undo() {
+    let mut d = ducking("Bass");
+    d.screen.state.act(Command::Edit(Edit::RemoveTrack(0)));
+    d.screen.frame(0.);
+    source(&d, "Nothing", "Nothing", false);
+    d.click("Undo");
+    source(&d, "Bass (track 1)", "1 · Bass", false);
+}
+
+#[test]
+fn a_long_ducker_source_has_its_track_number_before_the_truncation() {
+    let long = "Bass through the corridor and down the stairs";
+    let mut d = ducking(long);
+    let said = format!("{long} (track 1)");
+    source(&d, &said, &format!("1 · {long}"), true);
+    d.click(SOURCE);
+    assert!(d.get(&said).checked);
+}

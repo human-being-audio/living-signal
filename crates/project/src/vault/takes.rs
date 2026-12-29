@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use timing::Quarters;
 
-use super::{Vault, record, remove};
+use super::{Envelope, Vault, record, remove};
 use crate::{
     Id, OpenError, Pass, Project,
     edit::expansion::Expansion,
@@ -358,7 +358,10 @@ struct Decoded {
 
 fn decode(text: &str, id: Id) -> Result<Decoded, OpenError> {
     crate::json::check_names(text).map_err(|why| OpenError::Broken(why.into()))?;
-    let mut fields = record(text).ok_or(OpenError::NotASong)?;
+    let Envelope {
+        mut fields,
+        mut songs,
+    } = record(text).ok_or(OpenError::NotASong)?;
     if fields.get("format").and_then(Value::as_str) != Some(FORMAT) {
         return Err(OpenError::NotASong);
     }
@@ -369,9 +372,9 @@ fn decode(text: &str, id: Id) -> Result<Decoded, OpenError> {
     if fields.get("id").and_then(Value::as_str) != Some(id.to_string().as_str()) {
         return Err(OpenError::NotASong);
     }
-    let mut song = |name| {
-        let song = fields.remove(name).ok_or(OpenError::NotASong)?;
-        Project::from_text(&song.to_string())
+    let mut song = |name: &str| {
+        let song = songs.remove(name).ok_or(OpenError::NotASong)?;
+        Project::from_text(&song)
     };
     let (before, take) = (song("before")?, song("take")?);
     if !before.same_sources(&take) {
@@ -380,9 +383,9 @@ fn decode(text: &str, id: Id) -> Result<Decoded, OpenError> {
     // Without them it is still a take.
     let passes = fields.remove("passes");
     let passes = passes.map_or(Some(vec![]), |all| serde_json::from_value(all).ok());
-    let played_on = match fields.remove("played_on") {
+    let played_on = match songs.remove("played_on") {
         None => Some(before.clone()),
-        Some(song) => Project::from_text(&song.to_string()).ok(),
+        Some(song) => Project::from_text(&song).ok(),
     };
     Ok(Decoded {
         passes: passes.zip(played_on),

@@ -306,21 +306,38 @@ fn item<'a, T: Deserialize<'a>>(text: &mut &'a str) -> Option<T> {
     Some(value)
 }
 
+#[derive(Default)]
+struct Envelope {
+    fields: Map<String, Value>,
+    songs: BTreeMap<String, String>,
+}
+
 /// Read just the outer braces here. Each value, including the project and
 /// take, has the same nesting budget it has in a file of its own.
-fn record(text: &str) -> Option<Map<String, Value>> {
+fn record(text: &str) -> Option<Envelope> {
     const SPACE: [char; 4] = [' ', '\n', '\r', '\t'];
     let mut rest = text.trim_start_matches(SPACE).strip_prefix('{')?;
-    let mut fields = Map::new();
+    let mut envelope = Envelope::default();
     loop {
         let key = item::<String>(&mut rest)?;
-        rest = rest.trim_start_matches(SPACE).strip_prefix(':')?;
-        if fields.insert(key, item(&mut rest)?).is_some() {
+        if envelope.songs.contains_key(&key) || envelope.fields.contains_key(&key) {
             return None;
+        }
+        rest = rest.trim_start_matches(SPACE).strip_prefix(':')?;
+        let value = item::<Value>(&mut rest)?;
+        // Give each song reader the same normalized JSON as before. Release
+        // the tree of notes and placements before building the next one.
+        match key.as_str() {
+            "project" | "take" | "before" | "played_on" => {
+                envelope.songs.insert(key, value.to_string());
+            }
+            _ => {
+                envelope.fields.insert(key, value);
+            }
         }
         rest = rest.trim_start_matches(SPACE);
         if let Some(end) = rest.strip_prefix('}') {
-            return end.trim_start_matches(SPACE).is_empty().then_some(fields);
+            return end.trim_start_matches(SPACE).is_empty().then_some(envelope);
         }
         rest = rest.strip_prefix(',')?;
     }
@@ -350,7 +367,10 @@ impl Lost {
         // Validate keys before an object in either song, or even a sound
         // hash in the envelope, can be mistaken for a number.
         crate::json::check_names(text).map_err(|why| OpenError::Broken(why.into()))?;
-        let mut fields = record(text).ok_or(OpenError::NotASong)?;
+        let Envelope {
+            mut fields,
+            mut songs,
+        } = record(text).ok_or(OpenError::NotASong)?;
         let version = fields.get("version").and_then(Value::as_u64);
         if fields.get("format").and_then(Value::as_str) != Some(FORMAT) {
             return Err(OpenError::NotASong);
@@ -359,18 +379,17 @@ impl Lost {
             Some(version) => OpenError::check_version(version)?,
             None => return Err(OpenError::NotASong),
         }
-        let project = fields.remove("project").ok_or(OpenError::NotASong)?;
-        let project = read(&project.to_string())?;
-        let take = fields
+        let project = read(&songs.remove("project").ok_or(OpenError::NotASong)?)?;
+        let take = songs
             .remove("take")
-            .filter(|take| !take.is_null())
-            .map(|take| Project::from_text(&take.to_string()))
+            .filter(|take| take != "null")
+            .map(|take| Project::from_text(&take))
             .transpose()?;
 
-        let before = match fields.remove("before") {
+        let before = match songs.remove("before") {
             None => None,
             Some(value) => {
-                let before = Project::from_text(&value.to_string())?;
+                let before = Project::from_text(&value)?;
                 let after = take.as_ref().ok_or(OpenError::NotASong)?;
                 if !before.same_sources(after)
                     || !(before.clips.len() == project.clips.len() && project.same_sources(&before)
@@ -476,37 +495,69 @@ mod tests {
             r#"{"a":1 "b":2}"#,
             r#"{"a"::0}"#,
             r#"{"a":1,"\u0061":2}"#,
+            r#"{"take":null,"t\u0061ke":null}"#,
+            r#"{"before":{},"before":null}"#,
             r#"{"a":2 false}"#,
             "{\u{00a0}\"a\":true}",
             r#"{"a":[0,]}"#,
         ] {
             assert!(record(bad).is_none(), "{bad}");
         }
-        let fields = record(" \t{ \"a\\\"b\" : [\r\n0,2], \"c\":\"🦀}\" } \n").unwrap();
+        let fields = record(" \t{ \"a\\\"b\" : [\r\n0,2], \"c\":\"🦀}\" } \n")
+            .unwrap()
+            .fields;
         assert_eq!(fields["a\"b"][1], 2);
         assert_eq!(fields["c"], "🦀}");
-        let over = format!("{{\"x\":{}0{}}}", "[".repeat(128), "]".repeat(128));
-        assert!(record(&over).is_none());
+        for field in ["x", "project", "take", "before", "played_on"] {
+            let over = format!("{{\"{field}\":{}0{}}}", "[".repeat(128), "]".repeat(128));
+            assert!(record(&over).is_none());
+        }
+    }
+
+    #[test]
+    fn only_a_literal_null_can_stand_for_an_absent_take() {
+        let song =
+            format!(r#"{{"format":"song","version":{VERSION},"future":18446744073709551617}}"#);
+        let read = |take: &str| {
+            let text = format!(
+                r#"{{"format":"{FORMAT}","version":{VERSION},"project":{song},"take":{take}}}"#
+            );
+            Lost::decode(&text, Path::new(""), Project::from_text)
+        };
+        assert!(read(" \r\nnull\t").unwrap().take.is_none());
+        read(r#""null""#).expect_err("a string is neither a song nor an absent take");
+        let take = read(&song).unwrap().take.unwrap();
+        assert_eq!(take.unknown["future"].to_string(), "18446744073709551617");
     }
 
     #[test]
     fn a_damaged_wrapper_cannot_be_read_as_a_record_that_ordinary_json_refuses() {
-        let original = br#"{"a":[3,null,true,{"x":"\t"}],"b":-1.25e10,"c":"stroke \\"}"#;
+        let originals: [&[u8]; 2] = [
+            br#"{"a":[3,null,true,{"x":"\t"}],"b":-1.25e10,"c":"stroke \\"}"#,
+            br#"{"project":{"a":1},"take":null,"before":[],"played_on":false}"#,
+        ];
         // Check each truncation and each possible single-byte ASCII change.
         // A duplicate name is a reason to refuse a valid JSON object here.
         let check = |bytes: &[u8]| {
             let text = std::str::from_utf8(bytes).unwrap();
-            if let Some(value) = record(text) {
+            if let Some(Envelope { mut fields, songs }) = record(text) {
                 let normal: Map<String, Value> = serde_json::from_str(text).expect("accepted JSON");
-                assert_eq!(value, normal);
+                for (key, song) in songs {
+                    let previous = fields.insert(key, serde_json::from_str(&song).unwrap());
+                    assert!(previous.is_none());
+                }
+                assert_eq!(fields, normal);
             }
         };
-        for i in 0..original.len() {
-            check(&original[..i]);
-            for substitute in 0..=127 {
-                let mut changed = *original;
-                changed[i] = substitute;
-                check(&changed);
+        for original in originals {
+            let mut changed = original.to_vec();
+            for i in 0..original.len() {
+                check(&original[..i]);
+                for substitute in 0..=127 {
+                    changed[i] = substitute;
+                    check(&changed);
+                }
+                changed[i] = original[i];
             }
         }
     }

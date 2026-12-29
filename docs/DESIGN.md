@@ -227,6 +227,16 @@ Under where a track goes stands what it listens to, `No input` or `Scarlett 1`, 
 
 The names of a track's devices stand under its mixer strip, and those of the whole mix under its own. Pressing them opens the chain at the bottom of the window, in the order the sound goes through it, each device with what it delays. An instrument is always first, and a track can do without one. Controls and pads stay with their device when it moves, and go when it goes. A change that can't be played, such as two tracks listening to each other in a circle, doesn't happen, and the transport says why.
 
+In [Device View](proposals/device-view.md), put a two-axis pad on devices
+with two suitable controls. Label each axis and show its value. Drag from
+where the point is, hold Shift for fine movement, or use the arrow keys.
+X increases to the right and Y upwards. Assigning the same control to
+the other axis exchanges the two. A plugin setting without a lane says
+**Add lane**. Read the current value from the plugin before adding it.
+Show the **Sidechain** source at the device that hears it. A Ducker
+listens before volume. Plugin inputs offer the same taps and names as
+Connections. Keep the header for moving the device.
+
 Choose `Connections` beside `Automate mix` to see a track's
 plugin inputs and outputs. Show it when there is a port to use
 or a connection in the song. An input chooses one track before

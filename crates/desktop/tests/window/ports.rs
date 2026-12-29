@@ -33,13 +33,17 @@ fn bus(number: u32, name: &str, channels: u8) -> AudioPort {
 }
 
 fn offer(song: Project) -> (Desk, Understudies) {
-    let rack = Understudies::of(&[("Kit", false)], &[]);
     let ports = AudioPorts::new(
         vec![bus(9, "Key", 1), bus(8, "Key", 2)],
         vec![bus(9, "Hats", 2), bus(5, "Snare", 1)],
     )
     .expect("valid");
-    rack.offer_ports(Format::Clap, "Kit", &ports);
+    with_ports(song, &ports)
+}
+
+fn with_ports(song: Project, ports: &AudioPorts) -> (Desk, Understudies) {
+    let rack = Understudies::of(&[("Kit", false)], &[]);
+    rack.offer_ports(Format::Clap, "Kit", ports);
     let room = Rehearsal::default();
     let studio = Studio::new(song, Box::new(room.clone())).with(Box::new(rack.clone()));
     let desk = Desk::around(studio, room, (1_160.0, 600.0));
@@ -363,4 +367,33 @@ fn disconnecting_the_second_of_two_lost_sources_has_a_distinct_name() {
         [project::Id::numbered(904)]
     );
     assert!(d.get("Disconnect Missing plugin, Hats (9)").focused);
+}
+
+#[test]
+fn the_device_opens_its_own_external_input_and_shows_the_tap() {
+    let ports = AudioPorts::new(vec![bus(9, "Key", 1)], vec![]).unwrap();
+    let (mut d, _) = with_ports(song(), &ports);
+    d.click("Devices of Body");
+    let key = "Sidechain on Kit 1";
+    assert_eq!(d.get(key).value, "Mono · Nothing");
+    d.click(key);
+    assert!(d.get("Nothing").checked);
+    d.click("Kick before volume");
+    back(&mut d);
+    back(&mut d);
+    assert_eq!(d.get(key).value, "Mono · Kick before volume");
+    d.click("Undo");
+    assert_eq!(d.get(key).value, "Mono · Nothing");
+}
+
+#[test]
+fn the_device_does_not_choose_between_two_plugin_inputs() {
+    let (mut d, _) = offer(song());
+    d.click("Devices of Body");
+    d.click("Sidechain on Kit 1");
+    assert!(d.get(KEY).focused);
+    assert_eq!(
+        d.get("Kit 1, Key (8) input").value,
+        "Always on · Stereo · Nothing"
+    );
 }

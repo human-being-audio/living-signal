@@ -15,7 +15,14 @@ impl Reader<'_> {
             settings,
             unknown,
         } = device;
+        let mut unknown = owned(unknown);
+        let xy = Device::read_axes(&mut unknown);
+        if unknown.contains_key("xy") {
+            self.mends
+                .add(format!("X/Y controls on {track} that can't be read"));
+        }
         let mut device = Device {
+            xy,
             id,
             kind: kind.into_owned(),
             sound,
@@ -24,7 +31,7 @@ impl Reader<'_> {
             layer,
             rack: rack.map(|rack| Box::new(rack.into_owned())),
             inputs: crate::Connections::default(),
-            unknown: owned(unknown),
+            unknown,
         };
         let inputs = inputs.map(|list| match list {
             crate::format::parts::DeviceInputs::Other(value) => value,

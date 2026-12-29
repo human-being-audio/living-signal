@@ -5,6 +5,8 @@ mod common;
 mod editor;
 #[path = "lanes/hands.rs"]
 mod hands;
+#[path = "lanes/pad.rs"]
+mod pad;
 
 use common::{jam, q};
 use project::{Address, Device, Does, Edit, Format, LaneEdit, Project, Step};

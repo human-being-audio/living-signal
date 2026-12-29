@@ -167,6 +167,9 @@ impl Window {
             }
             _ => None,
         };
+        if let Command::Pad(studio::Pad::Assign { part, axis, .. }) = &command {
+            tx.focus(super::pad::key(*part, *axis), tx.focus_visible());
+        }
         self.act(command);
         if let Some((id, count)) = addition {
             super::racks::added(self, id, count, tx);
@@ -175,7 +178,7 @@ impl Window {
 
     /// What can be turned, as far as it fits the search. What somebody has
     /// touched last in its window comes first.
-    fn turnable(&self, device: usize) -> Choices {
+    fn turnable(&self, device: usize, axis: Option<project::Axis>) -> Choices {
         let Some((track, devices)) = self.shown() else {
             return Choices::default();
         };
@@ -188,7 +191,11 @@ impl Window {
         let is_touched = |setting: &Setting| Some(setting.id) == touched;
         let first = settings.iter().filter(|setting| is_touched(setting));
         let rest = settings.iter().filter(|setting| !is_touched(setting));
-        let fits = |setting: &&Setting| search.fits(&[&setting.name, &setting.group]);
+        let fits = |setting: &&Setting| {
+            (axis.is_none() || (setting.steps != 1 && setting.most > setting.least))
+                && search.fits(&[&setting.name, &setting.group])
+        };
+        let pair = on.axes();
         let mut all = first.chain(rest).filter(fits);
         let controls = &self.studio.project().controls;
         let choice = |setting: &Setting| {
@@ -197,7 +204,23 @@ impl Window {
                 || Address::new(on.id, setting.id),
                 |knob| Address::new(on.id, knob.key),
             );
-            let on = controls.iter().any(|control| control.turns == at);
+            let has_lane = controls.iter().any(|control| control.turns == at);
+            if let Some(axis) = axis {
+                let mut beside: Vec<_> = around(setting).into_iter().collect();
+                if !has_lane && on.is_plugin() {
+                    beside.push("Add lane".into());
+                }
+                let selected = pair[axis.index()].as_ref() == Some(&at.what);
+                let cmd = studio::Pad::Assign {
+                    part: on.id,
+                    axis,
+                    what: Some(at.what),
+                };
+                return Choice {
+                    beside,
+                    ..Choice::new(setting.name.clone(), selected, Command::Pad(cmd))
+                };
+            }
             let command = Command::Automate {
                 track,
                 device,
@@ -205,11 +228,25 @@ impl Window {
             };
             Choice {
                 beside: around(setting).into_iter().collect(),
-                ..Choice::new(setting.name.clone(), on, command)
+                ..Choice::new(setting.name.clone(), has_lane, command)
             }
         };
-        let shown = all.by_ref().take(ROWS).map(choice).collect();
+        let mut shown: Vec<_> = all.by_ref().take(ROWS).map(choice).collect();
         let more = all.count();
+        if let Some(axis) = axis
+            && search.fits(&["Unassigned"])
+        {
+            let cmd = studio::Pad::Assign {
+                part: on.id,
+                axis,
+                what: None,
+            };
+            shown.push(Choice::new(
+                "Unassigned".into(),
+                pair[axis.index()].is_none(),
+                Command::Pad(cmd),
+            ));
+        }
         Choices { shown, more }
     }
 
@@ -323,7 +360,7 @@ impl Window {
             return self.faders();
         }
         if let Menu::Setting(at) = menu {
-            return self.turnable(at);
+            return self.turnable(at, None);
         }
         if let Menu::Color(track) = menu {
             return self.colors(track);
@@ -348,6 +385,10 @@ impl Window {
             | Menu::Racks(_)
             | Menu::Setting(_)
             | Menu::Color(_) => Choices::default(),
+            Menu::Axis(part, axis) => devices
+                .iter()
+                .position(|d| d.id == part)
+                .map_or_default(|at| self.turnable(at, Some(axis))),
             Menu::Instrument | Menu::Voice(_) | Menu::Add => self.kinds(menu),
             Menu::Echo(at) => {
                 let now = devices
@@ -465,6 +506,14 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         Menu::Controls(id) => return super::controls::panel(window, id, theme),
         Menu::Mixer => ("automate-mix".into(), "What to automate in the mix"),
         Menu::Setting(at) => (format!("automate-{at}"), "What to automate"),
+        Menu::Axis(id, axis) => (
+            super::pad::key(id, axis),
+            if axis == project::Axis::X {
+                "Horizontal control"
+            } else {
+                "Vertical control"
+            },
+        ),
         Menu::Color(track) => (format!("hue-{}", window.track_id(track)), "Colors"),
     };
     // Devices are at the bottom of the window, and the transport is at the top.

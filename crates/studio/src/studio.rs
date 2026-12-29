@@ -12,6 +12,7 @@ mod lost;
 mod making;
 mod metronome;
 mod originals;
+mod pad;
 mod passes;
 mod pitch;
 mod playing;
@@ -54,6 +55,7 @@ use inputs::Inputs;
 use lost::Looking;
 use making::Making;
 use metronome::Metronome;
+pub use pad::{Pad, PadControl};
 pub use passes::Pass;
 use passes::{Chosen, Cutting};
 pub use pitch::{Pitch, PitchSearch};
@@ -75,6 +77,7 @@ use crate::{
 /// Everything that can be asked of a studio.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
+    Pad(Pad),
     /// Ask for a different number of frames at rest.
     Buffer(Buffer),
     /// Play somewhere else, at rest.
@@ -541,7 +544,8 @@ impl Studio {
             Command::HearPhrase(phrase) => self.hear_phrase(phrase),
             Command::Sample(what) => self.sampling(what),
             Command::AddFound { file, onto } => self.add_found(file, onto),
-            Command::Try(edit) => self.try_mix(&edit),
+            Command::Try(edit) => self.preview_bases(std::slice::from_ref(&edit)),
+            Command::Pad(action) => self.pad(action),
             Command::Press(does) => self.press(does),
             Command::Tempo(speed) => self.set_speed(speed),
             Command::Automate {
@@ -601,10 +605,12 @@ impl Studio {
         }
     }
 
-    fn try_mix(&self, edit: &Edit) {
+    fn preview_bases(&self, edits: &[Edit]) {
         if let Some(line) = &self.on {
             let mut tried = self.project().clone();
-            tried.apply(edit);
+            for edit in edits {
+                tried.apply(edit);
+            }
             let ask = Ask::Bases(headless::Bases::of(&tried));
             let _over = line.asks.send(ask);
         }

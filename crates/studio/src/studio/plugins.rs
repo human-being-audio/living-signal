@@ -332,20 +332,31 @@ impl Studio {
             return;
         }
         let at = Address::new(on.id, setting);
-        let number = on.plugged();
-        let now = number.and_then(|number| self.rack.value(number, setting, READ));
+        if let Some(edit) = self.plugin_lane(on.plugged(), at, known) {
+            self.apply(&edit);
+        }
+    }
+
+    /// Creating a lane from either Automate or X/Y starts at precisely
+    /// the value the plugin reports, even when its default is different.
+    pub(super) fn plugin_lane(
+        &mut self,
+        number: Option<u64>,
+        at: Address,
+        known: &Setting,
+    ) -> Option<Edit> {
+        let now = number.and_then(|n| self.rack.value(n, known.id, READ));
         let Some(value) = now.filter(|now| now.is_finite()) else {
-            // Any other value would change how it sounds.
             let why = format!("The plugin didn't say where {} is", known.name);
             self.problems.say(About::Editing, why);
-            return;
+            return None;
         };
-        self.apply(&Edit::Automate {
+        Some(Edit::Automate {
             at,
             name: known.name.clone(),
             value,
             line: known.steps == 0,
-        });
+        })
     }
 
     /// Change the step of a lane that is in force where the song would start, because

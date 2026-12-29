@@ -48,8 +48,8 @@ pub use show::{Coming, Gesture, Now, OnTrack};
 pub use sounds::Sounds;
 pub use studio::{
     AudioHealth, Audition, AuditionPhrase, Automation, BouncedSelection, Buffer, Candidate,
-    Catalog, Choice, Command, Mark, Pass, Pitch, PitchSearch, RackFile, RackResult, SampleDraft,
-    Sampling, SliceBy, SliceDraft, SliceMark, SoundChoice, Studio, Takes, Touch, Transient,
-    Transients, Uncaptured, Venue,
+    Catalog, Choice, Command, Mark, Pad, PadControl, Pass, Pitch, PitchSearch, RackFile,
+    RackResult, SampleDraft, Sampling, SliceBy, SliceDraft, SliceMark, SoundChoice, Studio, Takes,
+    Touch, Transient, Transients, Uncaptured, Venue,
 };
 pub use understudies::Understudies;

@@ -230,6 +230,22 @@ pub(super) struct WrittenMaster<'a> {
     pub(super) unknown: Cow<'a, Unknown>,
 }
 
+impl crate::Device {
+    pub(crate) fn written_fields(&self) -> Cow<'_, Unknown> {
+        let mut fields = Cow::Borrowed(&self.unknown);
+        if let Some(reading) = &self.reading {
+            let value = serde_json::to_value(reading).unwrap_or_default();
+            fields.to_mut().insert("reading".into(), value);
+        }
+        if let Some(pair) = &self.xy {
+            fields
+                .to_mut()
+                .insert("xy".into(), serde_json::to_value(pair).unwrap_or_default());
+        }
+        fields
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct WrittenDevice<'a> {
     #[serde(default)]

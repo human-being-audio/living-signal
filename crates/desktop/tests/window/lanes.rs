@@ -320,3 +320,96 @@ fn a_dormant_lane_shows_its_number_and_can_be_edited_without_becoming_a_switch()
             .any(|point| point.contains("0.26 inactive"))
     );
 }
+
+#[test]
+fn assigning_plugin_axes_names_the_new_lanes_and_uses_the_current_values() {
+    let (mut d, rack) = desk();
+    d.click("Devices of Drums");
+    rack.turn(Format::Clap, "Sweep", 10, 440.);
+    d.wait(480);
+    let before = d.screen.state.studio.project().clone();
+    d.click("Assign X on Sweep 2");
+    d.letters("cut");
+    assert_eq!(d.choices(), ["Cutoff, Filter, Add lane"]);
+    d.key(Key::Enter, PLAIN);
+    assert_eq!(d.get("Sweep 2 X value").value, "440 Hz");
+    assert_eq!(d.get(CUTOFF).value, "440 Hz");
+    d.click("Undo");
+    assert_eq!(d.screen.state.studio.project(), &before);
+    d.click("Redo");
+    d.click("Assign Y on Sweep 2");
+    d.letters("voices");
+    d.key(Key::Enter, PLAIN);
+    let both = d.screen.state.studio.project().clone();
+    assert_eq!(both.controls.len(), 2);
+    let pad = "Sweep 2 XY pad";
+    let [x, y, width, height] = d.get(pad).bounds;
+    d.pull((x + 0.4 * width, y + 0.5 * height), (width, -height));
+    assert_eq!(d.get(CUTOFF).value, d.get("Sweep 2 X value").value);
+    assert_eq!(d.get("Drums, Voices").value, d.get("Sweep 2 Y value").value);
+    assert_ne!(d.screen.state.studio.project(), &both);
+    d.click("Undo");
+    assert_eq!(d.screen.state.studio.project(), &both);
+}
+
+#[test]
+fn a_missing_plugin_cannot_offer_axis_assignments_until_it_returns() {
+    let (mut desk, rack) = desk();
+    desk.click("Devices of Drums");
+    let assign = "Assign X on Sweep 2";
+    assert!(!desk.get(assign).disabled);
+    for condition in [studio::Condition::Starting, studio::Condition::Missing] {
+        rack.set(Format::Clap, "Sweep", &condition);
+        desk.wait(0);
+        assert!(desk.find(assign).is_none(), "{condition:?}");
+    }
+    rack.set(Format::Clap, "Sweep", &studio::Condition::Running);
+    desk.wait(0);
+    assert!(!desk.get(assign).disabled);
+}
+
+#[test]
+fn leaving_a_device_mid_sweep_lets_go_of_both_automation_lanes() {
+    let (mut desk, _rack) = desk();
+    desk.click("Devices of Drums");
+    for (axis, query) in [("X", "cut"), ("Y", "res")] {
+        desk.click(&format!("Assign {axis} on Sweep 2"));
+        desk.letters(query);
+        desk.key(Key::Enter, PLAIN);
+    }
+    let before = desk.screen.state.studio.project().clone();
+    for control in &before.controls {
+        desk.screen.state.act(studio::Command::Mode {
+            lane: control.id,
+            mode: studio::Automation::Touch,
+        });
+    }
+    desk.click("Play");
+    super::until(&mut desk, |d| d.screen.state.studio.is_playing());
+    desk.wait(4800);
+    let [x, y, width, height] = desk.get("Sweep 2 XY pad").bounds;
+    let start = (x + width * 0.3, y + height * 0.6);
+    desk.screen.pointer_down(start.0, start.1);
+    desk.screen
+        .pointer_move(start.0 + width * 0.3, start.1 - height * 0.4);
+    desk.screen.frame(0.0);
+    // Check both hands while the same run is still playing. At
+    // the end of the song even a stuck hand would look released.
+    let hands = |desk: &Desk| [0, 1].map(|i| desk.screen.state.studio.is_held(i));
+    desk.wait(12_288);
+    assert_eq!(hands(&desk), [true; 2]);
+    desk.screen.state.show_devices(1);
+    desk.wait(0);
+    desk.wait(12_288);
+    assert!(desk.screen.state.studio.is_playing());
+    assert_eq!(
+        hands(&desk),
+        [false; 2],
+        "the two hands must have returned together"
+    );
+    desk.screen.cancel_pointer();
+    desk.click("Devices of Drums");
+    assert_eq!(desk.screen.state.studio.project(), &before);
+    assert_eq!(desk.get("Sweep 2 X value").value, "1.0 kHz");
+    assert_eq!(desk.get("Sweep 2 Y value").value, "20%");
+}

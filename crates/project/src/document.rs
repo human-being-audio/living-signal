@@ -323,6 +323,8 @@ pub struct Device {
     /// day, so one that is improved has another version from then on.
     pub sound: u32,
     pub settings: Settings,
+    /// Controller assignments travel with this device, never in its signal path.
+    pub xy: Option<Box<crate::Axes>>,
     /// A sampler selection, independent of the clips on this track.
     pub reading: Option<Box<crate::Reading>>,
     /// Direct parent chain, if any.
@@ -356,6 +358,7 @@ impl Device {
             kind: kind.into(),
             sound: Self::latest(kind),
             settings,
+            xy: None,
             reading: None,
             layer: None,
             rack: None,

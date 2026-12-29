@@ -2,12 +2,11 @@
 //! schedule a cut and never reads a track's clip reel.
 
 use std::{
-    borrow::Cow,
     collections::{HashMap, HashSet},
     ops::Range,
 };
 
-use crate::{Device, Exact, Project, Reading, Sound, document::Unknown, mend::Mends};
+use crate::{Device, Exact, Project, Reading, Sound, mend::Mends};
 
 /// Charge each instrument, even when a copy might share the preparation.
 pub const FRAMES: usize = 1 << 23;
@@ -57,15 +56,6 @@ impl Device {
         let mut device = Self::new("sampler", crate::Settings::new());
         device.reading = Some(Box::new(reading));
         device
-    }
-
-    pub(crate) fn written_fields(&self) -> Cow<'_, Unknown> {
-        let mut fields = Cow::Borrowed(&self.unknown);
-        if let Some(reading) = &self.reading {
-            let value = serde_json::to_value(reading).unwrap_or_default();
-            fields.to_mut().insert("reading".into(), value);
-        }
-        fields
     }
 
     fn known_sampler(&self) -> bool {

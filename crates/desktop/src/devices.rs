@@ -3,6 +3,7 @@
 mod choices;
 mod controls;
 mod gestures;
+pub(crate) mod pad;
 mod path;
 pub(crate) mod ports;
 pub(crate) mod racks;
@@ -31,7 +32,29 @@ const WIDTH: f32 = 164.0;
 /// How high the line over the devices is, and what a device needs for its controls.
 const TOP: f32 = 34.0;
 // Three rows of 24, two gaps of 4 and room for 6 above and below.
-const CONTROLS: f32 = 92.0;
+const COMPACT: f32 = 92.0;
+const CONTROLS: f32 = COMPACT + 98.;
+
+#[derive(Clone, Copy)]
+struct Size {
+    width: f32,
+    body: f32,
+    scope: f32,
+}
+
+impl Size {
+    fn of(d: &Device, whole: f32, tight: bool) -> Self {
+        Self {
+            width: pad::width(d, whole >= 480., tight),
+            body: body(whole),
+            scope: scope(whole),
+        }
+    }
+}
+
+const fn body(whole: f32) -> f32 {
+    if whole >= 480. { CONTROLS } else { COMPACT }
+}
 
 /// How high the scope behind each device is, in a window that has room for it.
 const SCOPE: f32 = 44.0;
@@ -75,7 +98,7 @@ const fn scope(height: f32) -> f32 {
 
 /// How much of a window of this height it takes.
 pub(crate) fn height(window: &Window, whole: f32) -> f32 {
-    let own = TOP + CONTROLS + scope(whole) + 10.0;
+    let own = TOP + body(whole) + scope(whole) + 10.0;
     window.shown().map_or(0.0, |_| own)
 }
 
@@ -85,28 +108,9 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
     let tracks = &window.studio.project().tracks;
     let is_mix = track == tracks.len();
     let called = if is_mix { "Mix" } else { &tracks[track].name };
-    let mut chain = row().h_full().px(8.0).gap(3.0);
     let path = window.path(track);
-    if path.can_play && path.instrument.is_none() {
-        chain = chain.child(opens(
-            "instrument",
-            "Instrument",
-            "Instrument",
-            Menu::Instrument,
-            theme,
-        ));
-    }
-    for &place in &path.places {
-        let one = &devices[place.at];
-        chain = chain.child(device(window, place, one, scope(whole), theme));
-    }
-    if path.places.is_empty()
-        && let Some(id) = path.layer
-    {
-        chain = chain.child(racks::empty(id, path.notes_only, theme));
-    }
-    let chain = chain_scroll(chain, track);
-    let spectrum = spectrum(window, (width, whole), track, path.places.len(), theme);
+    let (chain, across) = cards(window, (width, whole), track, devices, &path, theme);
+    let spectrum = spectrum(window, (width, whole), track, across, theme);
     let add = racks::add_button(&path, theme);
     let name = path.names.last().map_or(called, String::as_str);
     let label = window
@@ -177,15 +181,55 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
     Some(panel)
 }
 
+fn cards(
+    window: &Window,
+    (width, whole): (f32, f32),
+    track: usize,
+    devices: &[Device],
+    path: &path::Path,
+    theme: &Theme,
+) -> (El, f32) {
+    let mut chain = row().h_full().px(8.0).gap(3.0);
+    let inputs = ports::Sidechains::new(window, track, body(whole) == CONTROLS);
+    if path.can_play && path.instrument.is_none() {
+        chain = chain.child(opens(
+            "instrument",
+            "Instrument",
+            "Instrument",
+            Menu::Instrument,
+            theme,
+        ));
+    }
+    let full: f32 = path
+        .places
+        .iter()
+        .map(|p| Size::of(&devices[p.at], whole, false).width + 3.)
+        .sum();
+    let tight = full + 16. > width;
+    let mut across = 0.;
+    for &place in &path.places {
+        let one = &devices[place.at];
+        let size = Size::of(one, whole, tight);
+        across += size.width + 3.;
+        chain = chain.child(device(window, place, one, size, &inputs, theme));
+    }
+    if path.places.is_empty()
+        && let Some(id) = path.layer
+    {
+        chain = chain.child(racks::empty(id, path.notes_only, theme));
+    }
+    let chain = chain_scroll(chain, track);
+    (chain, across)
+}
+
 fn spectrum(
     window: &Window,
     (width, whole): (f32, f32),
     track: usize,
-    count: usize,
+    across: f32,
     theme: &Theme,
 ) -> Option<El> {
-    #[expect(clippy::cast_precision_loss, reason = "there are a few")]
-    let takes = (WIDTH + 3.0) * count as f32 + SPECTRUM + 40.0;
+    let takes = across + SPECTRUM + 40.0;
     let has_room = scope(whole) > 0.0 && (takes <= width || width >= WIDE);
     window.spectra.is_shown.set(has_room);
     has_room.then(|| {
@@ -211,17 +255,18 @@ fn opens(key: &str, name: &str, words: &str, menu: Menu, theme: &Theme) -> El {
 
 fn device(
     window: &Window,
-    Place {
+    place: Place,
+    device: &Device,
+    size: Size,
+    inputs: &ports::Sidechains,
+    theme: &Theme,
+) -> El {
+    let Place {
         track,
         at,
         instrument: is_instrument,
-        earlier: back,
-        later: next,
-    }: Place,
-    device: &Device,
-    scope: f32,
-    theme: &Theme,
-) -> El {
+        ..
+    } = place;
     let studio = &window.studio;
     let made = studio.names().get(track).and_then(|names| names.get(at));
     let missing = studio.missing().contains(&(track, at));
@@ -232,6 +277,122 @@ fn device(
     };
     let called = format!("{title} {}", at + 1);
     let name = device_name(device, at, &called, title, is_instrument, theme);
+    let top = heading(place, name, &called, theme);
+    let mut box_ = col()
+        .key(format!("device-{at}"))
+        .focusable(true)
+        .on_secondary_press(move |w: &mut Window, point, tx| {
+            gestures::device(w, track, at, point, tx);
+        })
+        .role("group")
+        .label(called.as_str())
+        .w_full()
+        .h(size.body)
+        .padding(6.0)
+        .gap(4.0)
+        .child(top);
+    let pad = (size.body == CONTROLS && !missing)
+        .then(|| pad::view(window, (track, at), device, &called, theme))
+        .flatten();
+    let (mut sound, loud) = behind(window, track, device, size, theme);
+    let shown_delay = if size.body == CONTROLS && pad.is_none() {
+        Latency::ZERO
+    } else {
+        delay
+    };
+    let status = doing(window, (track, at), &called, (missing, shown_delay), theme);
+    let turn = on_device(window, (track, at), device, &called, theme);
+    // Echo and Ducker need all three rows. Their level shares the
+    // middle row, so it never covers Controls or Automate.
+    let custom = setting(window, at, device, &called, theme);
+    if size.body == CONTROLS {
+        let source = source(window, inputs, device, &called, custom, theme);
+        let info = with_level(status, loud).h(24.);
+        let strip = if let Some(source) = source {
+            if size.scope > 0. {
+                sound = el()
+                    .size(size.width, size.scope)
+                    .child(sound)
+                    .child(info.absolute(0., 0.).px(6.));
+                source
+            } else {
+                row()
+                    .w_full()
+                    .h(24.)
+                    .items_center()
+                    .child(source.shrink())
+                    .child(info.shrink())
+            }
+        } else {
+            info
+        };
+        box_ = box_
+            .child(pad.unwrap_or_else(|| empty(delay, window, theme)))
+            .child(strip)
+            .children(turn);
+    } else if let Some(setting) = custom {
+        box_ = box_
+            .child(with_level(Some(setting.w(88.0)), loud))
+            .children(turn)
+            .children(status);
+    } else {
+        box_ = box_.children(turn).child(with_level(status, loud));
+    }
+    let unavailable = missing || studio.condition(track, at) == Some(Condition::Missing);
+    let card = enclosure(box_, sound, size, unavailable, theme);
+    let target = Destination::Device {
+        track,
+        index: at,
+        after: false,
+    };
+    crate::dragging::target(card, window, target, theme)
+}
+
+fn source(
+    window: &Window,
+    inputs: &ports::Sidechains,
+    device: &Device,
+    called: &str,
+    custom: Option<El>,
+    theme: &Theme,
+) -> Option<El> {
+    if device.is_plugin() {
+        inputs.pick(window, device.id, called, theme)
+    } else {
+        custom.map(|pick| {
+            let what = if device.kind == "ducker" {
+                "Sidechain"
+            } else {
+                "Length"
+            };
+            row()
+                .h(24.)
+                .items_center()
+                .gap(4.)
+                .w_full()
+                .child(text(what).font(theme::small()).color(theme.quiet))
+                .child(
+                    pick.grow(1.)
+                        .shrink()
+                        .px(4.)
+                        .child(shape::unfolded(theme.quiet)),
+                )
+        })
+    }
+}
+
+fn heading(
+    Place {
+        track,
+        at,
+        instrument: is_instrument,
+        earlier: back,
+        later: next,
+    }: Place,
+    name: El,
+    called: &str,
+    theme: &Theme,
+) -> El {
     let press = |what: &str, mark: El, enabled: bool, change: Chain| {
         button(&format!("{what}-{at}"), &format!("{what} {called}"), theme)
             .px(6.0)
@@ -276,46 +437,37 @@ fn device(
                 Chain::Remove(at),
             ));
     }
-    let mut box_ = col()
-        .key(format!("device-{at}"))
-        .focusable(true)
-        .on_secondary_press(move |w: &mut Window, point, tx| {
-            gestures::device(w, track, at, point, tx);
-        })
-        .role("group")
-        .label(called.as_str())
-        .w_full()
-        .h(CONTROLS)
-        .padding(6.0)
-        .gap(4.0)
-        .child(top);
-    let (sound, loud) = behind(window, track, device, scope, theme);
-    let status = doing(window, (track, at), &called, (missing, delay), theme);
-    let turn = on_device(window, (track, at), device, &called, theme);
-    // Echo and Ducker need all three rows. Their level shares the
-    // middle row, so it never covers Controls or Automate.
-    if let Some(setting) = setting(window, at, device, &called, theme) {
-        box_ = box_
-            .child(with_level(Some(setting.w(88.0)), loud))
-            .children(turn)
-            .children(status);
-    } else {
-        box_ = box_.children(turn).child(with_level(status, loud));
-    }
-    let unavailable = missing || studio.condition(track, at) == Some(Condition::Missing);
-    let card = enclosure(box_, sound, scope, unavailable, theme);
-    let target = Destination::Device {
-        track,
-        index: at,
-        after: false,
-    };
-    crate::dragging::target(card, window, target, theme)
+    top
 }
 
-fn enclosure(controls: El, sound: El, scope: f32, missing: bool, t: &Theme) -> El {
-    let height = CONTROLS + scope;
+fn empty(delay: Latency, w: &Window, t: &Theme) -> El {
+    let face = col()
+        .w_full()
+        .h(94.)
+        .radius(t.edge(4.))
+        .fill(t.well)
+        .justify_center()
+        .items_center()
+        .gap(4.);
+    if delay == Latency::ZERO {
+        return face;
+    }
+    face.child(
+        text(format!("{} frames", delay.get()))
+            .font(theme::small())
+            .color(t.quiet),
+    )
+    .child(
+        text(latency(delay, w.studio.sample_rate()))
+            .font(t.heading())
+            .color(t.text),
+    )
+}
+
+fn enclosure(controls: El, sound: El, size: Size, missing: bool, t: &Theme) -> El {
+    let height = size.body + size.scope;
     col()
-        .w(WIDTH)
+        .w(size.width)
         .h(height)
         .fill(t.panel)
         .clip_rounded(t.edge(3.0))
@@ -323,7 +475,7 @@ fn enclosure(controls: El, sound: El, scope: f32, missing: bool, t: &Theme) -> E
         .child(sound)
         .children(
             (missing && t.look != Look::Original)
-                .then(|| shape::broken((WIDTH, height), 1., t.quiet)),
+                .then(|| shape::broken((size.width, height), 1., t.quiet)),
         )
 }
 
@@ -391,12 +543,12 @@ fn behind(
     window: &Window,
     track: usize,
     device: &Device,
-    scope: f32,
+    size: Size,
     theme: &Theme,
 ) -> (El, Option<El>) {
     let (sound, words) = window.scopes.behind(
         device.id.get(),
-        (WIDTH, scope),
+        (size.width, size.scope),
         (window.beats(), window.paint(Some(track), theme)),
         theme,
     );

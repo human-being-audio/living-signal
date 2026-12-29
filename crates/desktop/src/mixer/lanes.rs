@@ -49,9 +49,11 @@ impl Faders {
 
 impl Window {
     pub(crate) fn typing_units(&self) -> bool {
-        self.turning
-            .as_ref()
-            .is_some_and(|turning| !turning.typed.is_empty() && turning.knob != Knob::Tempo)
+        self.gestures.pad.typing()
+            || self
+                .turning
+                .as_ref()
+                .is_some_and(|turning| !turning.typed.is_empty() && turning.knob != Knob::Tempo)
     }
 
     /// The first send to each return already has a fader. Leave

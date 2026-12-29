@@ -68,6 +68,7 @@ fn read(device: WrittenDevice<'_>) -> Result<Device, OpenError> {
         None
     };
     Ok(Device {
+        xy: Device::read_axes(&mut unknown),
         id: device.id,
         kind: device.kind.into_owned(),
         sound: device.sound,

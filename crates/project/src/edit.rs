@@ -194,6 +194,12 @@ pub enum Edit {
         control: Id,
         edit: LaneEdit,
     },
+    /// Assign a control to a device pad without turning it.
+    AssignAxis {
+        part: Id,
+        axis: crate::Axis,
+        what: Option<What>,
+    },
     /// Set anything that can be turned, no further than it goes. Without a value a
     /// device forgets the setting.
     Set {
@@ -316,6 +322,7 @@ impl Edit {
             Self::Loop(_) => "Loop",
             Self::Tempo(edit) => edit.name(),
             Self::Meter { .. } => "Time signature",
+            Self::AssignAxis { .. } => "Assign X/Y",
             Self::Automate { .. } => "Automate",
             Self::RemoveControl(_) => "Delete lane",
             Self::Lane { edit, .. } => edit.name(),
@@ -479,6 +486,7 @@ impl Project {
             }
             Edit::MoveSlot { from, to } => self.move_slot(*from, *to)?,
             Edit::Slot { track, row, slot } => self.set_slot(*track, *row, *slot),
+            Edit::AssignAxis { part, axis, what } => self.assign(*part, *axis, what.as_ref()),
             Edit::Set { at, value } => self.set(at, value.as_ref()),
             Edit::Solo { track, on } => {
                 if let Some(track) = self.tracks.get_mut(*track) {

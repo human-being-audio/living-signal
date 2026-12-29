@@ -13,6 +13,7 @@ mod comping;
 mod context;
 mod demo;
 mod devices;
+mod dial;
 mod dragging;
 mod drops;
 mod edit_grid;

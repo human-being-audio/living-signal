@@ -4,6 +4,7 @@
 
 mod address;
 mod anchors;
+mod axes;
 mod beats;
 mod checked;
 mod comp;
@@ -40,6 +41,7 @@ mod vault;
 
 pub use address::{Address, Within};
 pub use anchors::{Anchor, BeatMap};
+pub use axes::{Axes, Axis};
 pub use beats::read_beat;
 pub use checked::{Checked, SoundFile};
 pub use comp::{Comp, Pick, TakeLane, TakeLanes};

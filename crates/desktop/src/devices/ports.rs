@@ -46,6 +46,64 @@ pub(super) fn button_for(w: &Window, on: usize, t: &Theme) -> Option<El> {
     })
 }
 
+/// Index the inputs once per visible chain. A route may come from
+/// any other track, including one outside the current view.
+#[derive(Default)]
+pub(super) struct Sidechains(std::collections::HashMap<project::Id, Vec<Endpoint>>);
+
+impl Sidechains {
+    pub(super) fn new(w: &Window, on: usize, visible: bool) -> Self {
+        let mut inputs = Self::default();
+        if visible && w.studio.has_audio_ports(on) {
+            for port in endpoints(w, on).into_iter().filter(Endpoint::input) {
+                inputs.0.entry(port.device).or_default().push(port);
+            }
+        }
+        inputs
+    }
+
+    /// Open the exact port on this instance. For several inputs
+    /// let the player choose from all the sources and taps.
+    pub(super) fn pick(&self, w: &Window, id: project::Id, called: &str, t: &Theme) -> Option<El> {
+        let inputs = self.0.get(&id)?;
+        let one = inputs.first()?;
+        let (page, title) = if inputs.len() > 1 {
+            (Page::All, "Inputs".to_owned())
+        } else {
+            (one.page, one.summary(w))
+        };
+        let key = format!("sidechain-{}", id.get());
+        let label = format!("Sidechain on {called}");
+        let words = title.split_once(" · ").map_or(title.as_str(), |(_, s)| s);
+        let pick = button(&key, &label, t)
+            .px(5.)
+            .gap(4.)
+            .shrink()
+            .grow(1.)
+            .a11y_value(title.as_str())
+            .description(one.called())
+            .child(
+                text(words)
+                    .font(t.label())
+                    .color(t.text)
+                    .truncate()
+                    .shrink(),
+            )
+            .child(el().grow(1.))
+            .child(shape::unfolded(t.quiet))
+            .on_press(move |w: &mut Window, tx: &mut Tx| show(w, page, tx));
+        Some(
+            row()
+                .w_full()
+                .h(24.)
+                .gap(5.)
+                .items_center()
+                .child(text("Sidechain").font(theme::small()).color(t.quiet))
+                .child(pick),
+        )
+    }
+}
+
 fn show(w: &mut Window, page: Page, tx: &mut Tx) {
     w.open_menu(Menu::Connections(page), tx);
     tx.focus(ROWS, tx.focus_visible());

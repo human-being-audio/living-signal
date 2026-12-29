@@ -79,6 +79,6 @@ pub use sounds::{
     speed_reader,
 };
 pub use stretch::Stretch;
-pub use take::{LanePlan, Pass, Recorded};
+pub use take::{LanePlan, Pass, PendingTake, Recorded};
 pub use tempo::{MeterChange, TempoEdit, TempoPoint};
 pub use vault::{Captured, KeptTake, Label, Lost, LostSound, OnePass, Taken, Unsaved, Vault};

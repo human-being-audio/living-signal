@@ -178,10 +178,19 @@ impl Vault {
     /// # Errors
     /// It was not kept. What was kept before still is.
     pub fn keep(&self, unsaved: &Unsaved) -> io::Result<()> {
+        self.keep_and_check_size(unsaved).map(|_| ())
+    }
+
+    /// Keep the whole record and say whether it filled at least three
+    /// quarters of its byte allowance. Use the bytes actually written.
+    ///
+    /// # Errors
+    /// As for [`Self::keep`]. A failed replacement gives no size report.
+    pub fn keep_and_check_size(&self, unsaved: &Unsaved) -> io::Result<bool> {
         self.keep_within(unsaved, self.most)
     }
 
-    fn keep_within(&self, unsaved: &Unsaved, most: u64) -> io::Result<()> {
+    fn keep_within(&self, unsaved: &Unsaved, most: u64) -> io::Result<bool> {
         // A path may not be text. Keep the work even when we cannot keep the path.
         let fields = Record {
             format: FORMAT,
@@ -211,7 +220,8 @@ impl Vault {
         // Never replace the old record with work that needs repairs.
         Lost::decode(&contents, &self.folder, Project::from_text)
             .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
-        replace_private(&self.place.kept, contents.as_bytes())
+        replace_private(&self.place.kept, contents.as_bytes())?;
+        Ok(contents.len() as u64 >= most - most / 4)
     }
 
     /// There is nothing unsaved any more.
@@ -578,6 +588,11 @@ mod tests {
         };
         vault.keep(&before).unwrap();
         let most = fs::metadata(&vault.place.kept).unwrap().len();
+        // The exact bytes on disk determine the warning. An allowance
+        // one byte higher than the last warning point must clear it.
+        let threshold = most * 4 / 3;
+        assert!(vault.keep_within(&before, threshold).unwrap());
+        assert!(!vault.keep_within(&before, threshold + 1).unwrap());
         let after = Unsaved {
             take: Some(Project::default()),
             ..before.clone()

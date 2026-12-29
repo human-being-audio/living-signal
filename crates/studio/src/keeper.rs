@@ -11,7 +11,7 @@ use std::{
 };
 
 use model::{Performance, Song};
-use project::{Id, KeptTake, Project, Recorded, Taken, Unsaved, Vault};
+use project::{Id, KeptTake, PendingTake, Project, Recorded, Taken, Unsaved, Vault};
 use timing::Quarters;
 
 mod copies;
@@ -134,14 +134,16 @@ impl Keeper {
                     }
                 }
                 let done = work.write(&mut vault);
-                let mut end = done.as_ref().map(|_| ()).map_err(ToString::to_string);
-                if done.is_ok() {
-                    work.forget_retired();
-                    work.forget_takes(&vault);
-                    end = work.left_out();
-                }
-                let _nobody_listening = report.send(end.map(|()| work.near_limit()));
-                let kept = done.unwrap_or(false);
+                let end = match &done {
+                    Ok(record) => {
+                        work.forget_retired();
+                        work.forget_takes(&vault);
+                        work.left_out().map(|()| record.warning)
+                    }
+                    Err(error) => Err(error.to_string()),
+                };
+                let _nobody_listening = report.send(end);
+                let kept = done.is_ok_and(|record| record.kept);
                 for waiting in work.waiting.drain(..) {
                     let _nobody_listening = waiting.send(kept);
                 }
@@ -190,6 +192,13 @@ impl Drop for Keeper {
     }
 }
 
+/// Only a successful write can warn, and only for the run it kept.
+#[derive(Debug, Default)]
+struct Receipt {
+    kept: bool,
+    warning: Option<u64>,
+}
+
 #[derive(Default)]
 struct Work {
     song: Arc<SongCopy>,
@@ -230,11 +239,6 @@ enum Next {
 }
 
 impl Work {
-    fn near_limit(&self) -> Option<u64> {
-        let (run, take, _) = self.playing.as_ref()?;
-        take.as_ref().ok()?.near_take_limit().then_some(*run)
-    }
-
     fn add(&mut self, keep: Keep) -> Next {
         match keep {
             Keep::Project {
@@ -303,11 +307,12 @@ impl Work {
         self.protected_takes.extend(&self.filed);
     }
 
-    fn write(&mut self, vault: &mut Vault) -> io::Result<bool> {
+    fn write(&mut self, vault: &mut Vault) -> io::Result<Receipt> {
         match self.complete(vault) {
-            Ok(kept) => {
-                self.copies.complete(kept.then(|| self.song.clone()))?;
-                Ok(kept)
+            Ok(record) => {
+                self.copies
+                    .complete(record.kept.then(|| self.song.clone()))?;
+                Ok(record)
             }
             Err(error) => {
                 // A take can fail while being made or while being written.
@@ -327,27 +332,34 @@ impl Work {
         }
     }
 
-    fn complete(&mut self, vault: &mut Vault) -> io::Result<bool> {
+    fn complete(&mut self, vault: &mut Vault) -> io::Result<Receipt> {
         let next = self.unsaved(vault)?;
         if self.separate {
             let fresh = vault.beside()?;
             self.earlier.push(std::mem::replace(vault, fresh));
             self.separate = false;
         }
-        let kept = next.is_some();
-        if let Some(next) = next {
-            self.keep(vault, next)?;
-        } else {
+        let Some((next, near_limit)) = next else {
             vault.forget()?;
-        }
-        Ok(kept)
+            return Ok(Receipt::default());
+        };
+        let near_bytes = self.keep(vault, next)?;
+        let warning = self
+            .playing
+            .as_ref()
+            .and_then(|(run, ..)| (near_limit || near_bytes).then_some(*run));
+        Ok(Receipt {
+            kept: true,
+            warning,
+        })
     }
 
     /// The record says something about every pass of every take. If that is what makes it too
     /// large, the takes and the song are still kept.
-    fn keep(&mut self, vault: &Vault, mut next: Unsaved) -> io::Result<()> {
-        let Err(error) = vault.keep(&next) else {
-            return Ok(());
+    fn keep(&mut self, vault: &Vault, mut next: Unsaved) -> io::Result<bool> {
+        let error = match vault.keep_and_check_size(&next) {
+            Ok(near) => return Ok(near),
+            Err(error) => error,
         };
         let mut shorter = vec![];
         for KeptTake { label, .. } in &mut next.takes {
@@ -362,11 +374,11 @@ impl Work {
         if !is_about_it || shorter.is_empty() {
             return Err(error);
         }
-        vault.keep(&next)?;
+        let near = vault.keep_and_check_size(&next)?;
         let why = error.to_string();
         self.only_take
             .extend(shorter.into_iter().map(|id| (id, why.clone())));
-        Ok(())
+        Ok(near)
     }
 
     /// Called only after replacing or removing the previous copy. A failed
@@ -418,17 +430,19 @@ impl Work {
 
     /// Everything that would be gone. The files that it names are written first, so that no
     /// record names one that isn't there.
-    fn unsaved(&mut self, vault: &Vault) -> io::Result<Option<Unsaved>> {
+    fn unsaved(&mut self, vault: &Vault) -> io::Result<Option<(Unsaved, bool)>> {
         let Some(project) = self.song.project.clone() else {
             return Ok(None);
         };
+        let mut near_limit = false;
         let (mut take, mut before, mut taken) = (None, None, None);
         if let Some((_, playing, which)) = &self.playing {
             let playing = playing
                 .as_ref()
                 .map_err(|why| io::Error::other(why.as_str()))?;
-            let (played, undo) = self.beside(&project, playing).map_err(io::Error::other)?;
-            (take, before, taken) = (Some(played), undo, *which);
+            let result = self.beside(&project, playing).map_err(io::Error::other)?;
+            near_limit = result.near_limit;
+            (take, before, taken) = (Some(result.project), result.before, *which);
         } else if let Some(why) = &self.takes.failed {
             return Err(io::Error::other(why.as_str()));
         } else if let Some(newest) = self.takes.newest() {
@@ -443,9 +457,9 @@ impl Work {
             if label.captured.is_none()
                 && label.passes.is_empty()
                 && let Held::Here(played) = &newest.held
-                && let Ok((played, undo)) = self.beside(&project, &played.song)
+                && let Ok(result) = self.beside(&project, &played.song)
             {
-                (take, before) = (Some(played), undo);
+                (take, before) = (Some(result.project), result.before);
             }
         }
         // A saved song has all of a take that was captured, except for the tapes. Without a
@@ -457,36 +471,40 @@ impl Work {
         }
         let has_own = taken.filter(|_| take.is_some()).map(|taken| taken.id);
         let others = self.write_takes(vault, has_own)?;
-        Ok(Some(Unsaved {
-            path: self.song.path.clone(),
-            project,
-            before,
-            take,
-            taken,
-            takes: others,
-            sounds: self.song.sounds.clone(),
-            tapes: self.tapes.clone(),
-        }))
+        Ok(Some((
+            Unsaved {
+                path: self.song.path.clone(),
+                project,
+                before,
+                take,
+                taken,
+                takes: others,
+                sounds: self.song.sounds.clone(),
+                tapes: self.tapes.clone(),
+            },
+            near_limit,
+        )))
     }
 
     /// The song with a take in it. If a later edit is in the way, also what `Undo` would
     /// have to lead to.
-    fn beside(&self, project: &Project, take: &Song) -> Result<(Project, Option<Project>), String> {
+    fn beside(&self, project: &Project, take: &Song) -> Result<PendingTake, String> {
         let rate = take.tempo().sample_rate();
         let tapes = self.tapes.keys();
         let tapes = tapes.map(|&tape| (tape, Recorded::tape(tape, rate)));
         let recordings = tapes.collect();
         let removed = project.check_take_destinations(take).is_err();
-        let (take, before) = if removed {
+        let written = if removed {
             let base = self
                 .base
                 .as_deref()
                 .ok_or("Undo the removal to keep this take")?;
-            let (written, undo) = base.pending_take(take, &recordings)?;
-            (written, Some(undo.unwrap_or_else(|| base.clone())))
+            let mut result = base.take_checkpoint(take, &recordings)?;
+            result.before.get_or_insert_with(|| base.clone());
+            result
         } else {
-            match project.pending_take(take, &recordings) {
-                Ok(pair) => pair,
+            match project.take_checkpoint(take, &recordings) {
+                Ok(result) => result,
                 Err(why) => {
                     let Some(base) = self.base.as_deref().filter(|b| !project.keeps_sources(b))
                     else {
@@ -494,17 +512,18 @@ impl Work {
                     };
                     let mut full = project.clone();
                     full.include_sources(base);
-                    let (written, undo) = full.pending_take(take, &recordings)?;
-                    (written, Some(undo.unwrap_or(full)))
+                    let mut result = full.take_checkpoint(take, &recordings)?;
+                    result.before.get_or_insert(full);
+                    result
                 }
             }
         };
-        if let Some(original) = &before {
+        if let Some(original) = &written.before {
             original.song(48_000).map_err(refused)?;
         }
         // Leave the previous copy intact if this one could not be played.
-        take.song(48_000).map_err(refused)?;
-        Ok((take, before))
+        written.project.song(48_000).map_err(refused)?;
+        Ok(written)
     }
 
     /// Every take that isn't in the record itself, each in a file that is there now.

@@ -309,3 +309,28 @@ The mix and each stem agreed bit for bit over 57,643,865 frames
 including the tail, with both shared and independent clips at both
 track counts. A shorter [live comparison](../../crates/headless/tests/tempos/chance.rs)
 checks the mix and both stems past the old limit on every run.
+
+**Tested with extra fields, LIV-145.** Give each certain note one
+`{"x":true}` field. The [field limit](../SECURITY.md) is shared even
+when every track plays the same source. The [project test](../../crates/project/tests/chance.rs)
+checks the warning and refusal. The [crossfade test](../../crates/project/tests/sources.rs)
+puts fields on both sides of a cut. It warns by turn 250 and refuses
+330. A refused take leaves the last complete checkpoint alone. After
+a later tempo edit the two songs reopen separately.
+
+**Measured on a Mac, 48 kHz and 174 BPM.** The same sixteen notes
+per bar, with no edits. For each track count, launch a single source
+on all tracks and then one per track. Both reached the same boundaries.
+Sizes below are for the last full bar, one source per track, in bytes.
+
+| Tracks | First warning | Last full bar | First refusal | Song text | Recovery record |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 274 | 364 | 365 | 13,837,995 | 6,086,452 |
+| 64 | 69 | 91 | 92 | 13,954,018 | 6,190,925 |
+
+In one optimised test run, making the take through verified write at
+those last full bars took 324 and 333 ms respectively. This excludes
+queueing, measuring the separate song text and running audio. The
+fields ran out long before the file was full. Without them all four
+870-bar runs wrote successfully. A separate recovery test varies the
+file limit on identical music to check the warning from bytes alone.

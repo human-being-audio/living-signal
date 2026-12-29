@@ -314,6 +314,24 @@ record and report the failure. The example
 old boundaries and the full set. See the
 [checkpoint measurements](proposals/takes.md#keeping-a-long-performance-with-chance).
 
+The warning belongs to the run whose checkpoint was verified. Include
+the work of unpacking fields on notes and sound cuts, including both
+sides of a crossfade. Count the fields that actually reach the captured
+project, with one [expansion allowance](SECURITY.md) of 262,144. Also
+count bytes in the complete private record, including the current song,
+any alternative for Undo and the other take labels. Warn at or above
+three quarters of either limit. Use the record that was actually kept.
+A failed write must still report failure. Neither Stop nor a new run
+inherits a warning from the previous one.
+
+For the 64-track example, give each of the fifteen certain notes an
+extra field `{"x":true}`. Unpacking it costs three units for the encoded
+text, the key and the value together. A bar costs 64 × 15 × 3 = 2,880.
+Bar 68 costs 195,840, just below 196,608. Warn by 69. Bar 91 still
+fits at 262,080. Refuse 92. The [recovery tests](../crates/studio/tests/recovery/long.rs)
+reach the same limit with shorter turns, then stop, reopen and capture.
+Count these costs on the keeper thread while the player performs.
+
 While a clip with chance is playing, a note edit or *Roll again*
 starts at the first frame still to be handed over on that track.
 Keep the former draw of each placement, separately from launches

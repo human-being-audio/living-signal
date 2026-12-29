@@ -15,6 +15,11 @@ pub(crate) struct Expansion {
 }
 
 impl Expansion {
+    /// The same charge that can refuse a later copy, including parsed fields.
+    pub(crate) const fn near_limit(&self) -> bool {
+        self.work >= MOST - MOST / 4
+    }
+
     /// What was spent so far.
     pub(crate) const fn spent(&self) -> usize {
         self.work
@@ -87,4 +92,16 @@ impl Expansion {
         }
         Ok(())
     }
+}
+
+#[test]
+fn the_warning_includes_the_first_unit_of_the_last_quarter() {
+    let mut budget = Expansion::default();
+    budget.spend(196_607).unwrap();
+    assert!(!budget.near_limit());
+    budget.spend(1).unwrap();
+    assert!(budget.near_limit());
+    budget.spend(65_536).unwrap();
+    assert!(budget.near_limit());
+    assert!(budget.spend(1).is_err());
 }

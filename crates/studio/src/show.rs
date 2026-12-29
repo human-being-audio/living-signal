@@ -151,6 +151,8 @@ pub(crate) enum Ask {
     Rest(Box<Begin>),
     /// Stop the song, and let hands play on.
     Stop,
+    /// Where to keep a live performance from now on.
+    KeepIn(Sender<Keep>),
     /// Somebody looks at a plugin, which has to have something to show.
     StayAwake(bool),
     /// Click along with the song, or no more.
@@ -517,6 +519,7 @@ impl Run {
                 }
                 self.along.end(id);
             }
+            Ask::KeepIn(line) => self.keeper = Some((line, Quarters::ZERO)),
             Ask::Metronome(is_on) => self.player.metronome(is_on),
             // There is no song to play them in, or they are for somebody else.
             Ask::Do(_)

@@ -215,3 +215,73 @@ fn a_vst_instrument_can_be_opened_again_on_the_same_track() {
     assert_eq!(d.room.open_inputs(), 0);
     assert!(!d.screen.state.studio.is_playing());
 }
+
+#[test]
+fn a_plugin_losing_automation_returns_to_its_card_not_delete() {
+    let (mut d, rack) = silk("Drums");
+    let song = d.screen.state.studio.project().clone();
+    focus(&mut d, "Automate Silk 2");
+    stopped(&mut d, &rack);
+    assert!(d.find("Automate Silk 2").is_none());
+    assert!(d.get("Silk 2").focused);
+    enter(&mut d, false);
+    assert_eq!(d.screen.state.studio.project(), &song);
+}
+
+#[test]
+fn removing_the_device_with_automation_focus_skips_the_replacement_at_that_position() {
+    let (mut d, _) = silk("Drums");
+    d.click("New device");
+    d.click("Silver Room, Tests");
+    focus(&mut d, "Automate Silk 2");
+    d.screen
+        .state
+        .act(studio::Command::Edit(project::Edit::Chain {
+            track: 0,
+            change: project::Chain::Remove(1),
+        }));
+    d.screen.frame(0.);
+    d.get("Automate Silver Room 2");
+    assert!(d.get("New device").focused);
+    enter(&mut d, false);
+    assert!(d.find("What to automate").is_none());
+    d.get("Silver Room, Tests");
+}
+
+#[test]
+fn pressing_return_can_close_devices_without_altering_the_song() {
+    let (mut d, _) = silk("Drums");
+    let song = d.screen.state.studio.project().clone();
+    press(&mut d, "Close devices", true);
+    assert!(d.find("Close devices").is_none());
+    assert_eq!(d.screen.state.studio.project(), &song);
+}
+
+#[test]
+fn a_plugin_stopping_inside_the_automation_chooser_returns_to_its_card() {
+    let (mut d, rack) = silk("Drums");
+    press(&mut d, "Automate Silk 2", true);
+    d.get("What to automate");
+    stopped(&mut d, &rack);
+    assert!(d.find("What to automate").is_none());
+    assert!(d.get("Silk 2").focused);
+}
+
+#[test]
+fn an_open_automation_chooser_never_offers_settings_on_a_new_neighbour() {
+    let (mut d, _) = silk("Drums");
+    d.click("New device");
+    d.click("Silver Room, Tests");
+    press(&mut d, "Automate Silk 2", true);
+    d.get("What to automate");
+    d.screen
+        .state
+        .act(studio::Command::Edit(project::Edit::Chain {
+            track: 0,
+            change: project::Chain::Remove(1),
+        }));
+    d.screen.frame(0.);
+    d.get("Automate Silver Room 2");
+    assert!(d.find("What to automate").is_none());
+    assert!(d.get("New device").focused);
+}

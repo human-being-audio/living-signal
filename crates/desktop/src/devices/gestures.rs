@@ -182,8 +182,9 @@ pub(super) fn device(w: &mut Window, track: usize, at: usize, point: PointerPres
         });
     }
     if !w.studio.settings(track, at).is_empty() {
+        let id = device.id;
         p.add("Automate…", move |w, tx| {
-            w.open_menu(Menu::Setting(at), tx);
+            w.open_menu(Menu::Setting(id), tx);
         });
     }
     let notes = path.layer.filter(|_| path.notes_only);

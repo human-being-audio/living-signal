@@ -33,6 +33,10 @@ pub(super) fn move_key(id: Id, forward: bool) -> String {
     }
 }
 
+pub(super) fn automate_key(id: Id) -> String {
+    format!("automate-{}", id.get())
+}
+
 pub(super) fn delete_key(id: Id) -> String {
     format!("delete-device-{}", id.get())
 }

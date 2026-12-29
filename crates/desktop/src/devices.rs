@@ -160,6 +160,7 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
         .child(el().grow(1.0))
         .child(
             button("close-devices", "Close devices", theme)
+                .press_on_return()
                 .child(shape::close(theme.text))
                 .on_press(|window: &mut Window| window.chain = None),
         );
@@ -532,6 +533,32 @@ fn behind(
     (sound, loud)
 }
 
+/// If a worker stops with the chooser open, its trigger disappears
+/// too. Keep the keys on that instance, even if another took its slot.
+pub(crate) fn keep_setting_focus(w: &mut Window, tx: &mut Tx) -> bool {
+    let Some(Menu::Setting(id)) = w.menu else {
+        return false;
+    };
+    let place = w.shown().and_then(|(track, devices)| {
+        devices
+            .iter()
+            .position(|d| d.id == id)
+            .map(|at| (track, at))
+    });
+    if place.is_some_and(|(track, at)| !w.studio.settings(track, at).is_empty()) {
+        return false;
+    }
+    w.menu = None;
+    if place.is_some() {
+        let card = path::card_key(id);
+        tx.focus(card.clone(), tx.focus_visible());
+        tx.scroll_into_view_in("chain", card);
+    } else if w.chain.is_some() {
+        tx.focus("add-device", tx.focus_visible());
+    }
+    true
+}
+
 /// What can be turned and what has a window of its own.
 fn on_device(
     window: &Window,
@@ -544,12 +571,13 @@ fn on_device(
     let turns = !studio.settings(track, at).is_empty();
     let automate = turns.then(|| {
         opens(
-            &format!("automate-{at}"),
+            &path::automate_key(device.id),
             &format!("Automate {called}"),
             "Automate",
-            Menu::Setting(at),
+            Menu::Setting(device.id),
             theme,
         )
+        .focus_return(path::card_key(device.id))
     });
     let open = studio.has_editor(track, at).then(|| {
         PluginAction::Open

@@ -490,6 +490,7 @@ pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     let mut changed = window.look() | window.meter(tx.clock());
     window.keep_bounce_focus(tx);
     changed |= devices::racks::finished(window, tx);
+    changed |= devices::keep_setting_focus(window, tx);
     changed |= crate::sampler::poll(window, tx);
     changed |= window.show_added_clip(tx);
     changed |= window.takes.look_again(&window.studio, tx.clock());

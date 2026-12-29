@@ -154,6 +154,8 @@ fn the_requested_rows_scroll_into_a_short_launcher_above_open_devices() {
         d.screen.frame(0.04);
     }
     visible(&d, "Bass to Return 1");
+    visible(&d, "New return");
+    assert!(d.get("New return").focused);
     assert!(!d.screen.state.studio.is_playing());
 }
 
@@ -281,5 +283,42 @@ fn routing_and_sends_on_the_same_strip_fit_next_to_the_first_device() {
             col >= x && col + span <= x + width && row >= y && row + tall <= y + height,
             "{label}"
         );
+    }
+}
+
+#[test]
+fn adding_the_first_return_keeps_the_keyboard_on_new_return_in_both_views() {
+    use rune::a11y::Action;
+    const ADD: &str = "New return";
+    for arrangement in [false, true] {
+        let mut d = Desk::with(jam(), (1064., 640.));
+        d.click("Keys play Bass");
+        if arrangement {
+            d.click("Show Arrangement");
+            d.click(STRIP);
+        } else {
+            d.click("Sends");
+        }
+        let before = d.screen.state.studio.project().clone();
+        assert!(
+            d.screen
+                .accessibility_action_by_role("button", ADD, Action::Focus, None)
+                .unwrap()
+        );
+        d.screen.frame(0.);
+        assert!(d.get(ADD).focused);
+        for n in 1..=2 {
+            d.key(Key::Enter, Mods::NONE);
+            assert_eq!(d.screen.state.studio.project().returns().len(), n);
+            assert!(d.get(ADD).focused, "return {n}, Arrangement {arrangement}");
+            assert_eq!(d.get(&format!("Bass to Return {n}")).value, "Nothing");
+            assert_eq!(d.screen.state.studio.plays_on(), Some(1));
+            assert!(!d.screen.state.studio.is_playing());
+            assert_eq!(d.room.open_inputs(), 0);
+        }
+        d.click("Undo");
+        assert_eq!(d.screen.state.studio.project().returns().len(), 1);
+        d.click("Undo");
+        assert_eq!(d.screen.state.studio.project(), &before);
     }
 }

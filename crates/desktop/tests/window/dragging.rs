@@ -1,7 +1,11 @@
 //! Real presses through Rune. Nothing touches the song until release.
 use super::{Desk, Key, Mods, jam};
-use project::{Edit, Slot};
+use project::{
+    Address, Control, Device, Edit, Id, Layer, Project, Settings, Slot, Step, Track, What,
+    racks::{INSTRUMENT, NOTES},
+};
 use studio::Command;
+use timing::Quarters;
 
 const SOURCE: &str = "Select Drums, Rolling";
 const EMPTY: &str = "Empty slot on Drums in Break";
@@ -172,4 +176,319 @@ fn a_docked_roll_follows_the_dragged_cell_through_undo_even_when_linked() {
     d.click("Close notes");
     assert!(d.get("Select Drums, Rolling in Break").focused);
     assert!(!d.screen.state.studio.is_playing());
+}
+
+fn header(d: &Desk, name: &str) -> (f32, f32) {
+    let [x, y, _, _] = d.get(name).bounds;
+    (x + 24., y + 16.)
+}
+
+fn hover(d: &mut Desk, from: (f32, f32), to: (f32, f32)) {
+    carry(d, from, to);
+    d.screen.frame(0.1);
+}
+
+fn gap_highlighted(d: &Desk, name: &str) -> bool {
+    let want = d.get(name).bounds.map(|n| n * 2.0);
+    d.screen.instances().iter().any(|p| {
+        p.params[0] > 0.0
+            && p.border[3] > 0.0
+            && p.rect
+                .iter()
+                .zip(want)
+                .all(|(got, expected)| (got - expected).abs() <= 2.0)
+    })
+}
+
+fn lookahead(name: &str, frames: u32) -> Device {
+    let settings = [
+        ("name".into(), name.into()),
+        ("frames".into(), frames.into()),
+    ];
+    Device::new("lookahead", settings.into_iter().collect())
+}
+
+#[test]
+fn moving_an_effect_to_the_gap_after_an_instrument_matches_dropping_before_the_first_effect() {
+    let mut song = jam();
+    song.controls[0]
+        .steps
+        .push(Step::new(Quarters::new(4, 1).expect("4 beats"), 1.0));
+    let mut d = Desk::with(song, (1400., 760.));
+    d.click("Keys play Bass");
+    d.click("Devices of Bass");
+    d.click("Device browser");
+    let before = d.screen.state.studio.project().clone();
+    let bass_id = before.tracks[1].devices[0].id;
+    let drive_id = before.tracks[1].devices[1].id;
+    let eq_id = before.tracks[1].devices[2].id;
+    let gap = "Insert after Bass 1";
+    assert!(!gap_highlighted(&d, gap));
+
+    // Drag Equalizer 3 onto the gap directly after Bass 1.
+    let from = header(&d, "Equalizer 3");
+    let to = centre(&d, gap);
+    hover(&mut d, from, to);
+    assert_eq!(d.screen.state.studio.project(), &before);
+    assert!(gap_highlighted(&d, gap));
+    release(&mut d, to);
+    assert!(!gap_highlighted(&d, gap));
+    let after_gap = d.screen.state.studio.project().clone();
+    assert_eq!(
+        d.get("Devices of Bass").value,
+        "Bass, Equalizer, Drive, Spectral, Gate, Ducker"
+    );
+    let ids: Vec<_> = after_gap.tracks[1].devices[..3]
+        .iter()
+        .map(|dev| dev.id)
+        .collect();
+    assert_eq!(ids, [bass_id, eq_id, drive_id]);
+    assert!(after_gap.tracks[1].devices[0].is_instrument());
+    assert_eq!(after_gap.controls, before.controls);
+    assert_eq!(d.screen.state.studio.plays_on(), Some(1));
+    assert!(!d.screen.state.studio.is_playing());
+    d.click("Undo");
+    assert_eq!(d.screen.state.studio.project(), &before);
+
+    // Dropping Equalizer 3 on the left edge of Drive 2 gives the same result.
+    let from = header(&d, "Equalizer 3");
+    let [left, top, _, h] = d.get("Drive 2").bounds;
+    let before_drive = (left + 16., top + h / 2.);
+    hover(&mut d, from, before_drive);
+    assert_eq!(d.screen.state.studio.project(), &before);
+    release(&mut d, before_drive);
+    assert_eq!(d.screen.state.studio.project(), &after_gap);
+    assert_eq!(d.screen.state.studio.plays_on(), Some(1));
+    assert!(!d.screen.state.studio.is_playing());
+    d.click("Undo");
+    assert_eq!(d.screen.state.studio.project(), &before);
+
+    // Cancelling over the gap clears feedback and leaves the song untouched.
+    let step = d.screen.state.studio.undo_step();
+    let from = header(&d, "Equalizer 3");
+    let to = centre(&d, gap);
+    hover(&mut d, from, to);
+    assert!(gap_highlighted(&d, gap));
+    d.key(Key::Escape, Mods::NONE);
+    release(&mut d, to);
+    assert!(!gap_highlighted(&d, gap));
+    assert_eq!(d.screen.state.studio.project(), &before);
+    assert_eq!(d.screen.state.studio.undo_step(), step);
+
+    // Adjacent no-op: Drive 2 is already immediately after Bass 1.
+    let from = header(&d, "Drive 2");
+    hover(&mut d, from, to);
+    assert!(!gap_highlighted(&d, gap));
+    release(&mut d, to);
+    assert_eq!(d.screen.state.studio.project(), &before);
+    assert_eq!(d.screen.state.studio.undo_step(), step);
+}
+
+#[test]
+fn illegal_effect_reorders_stay_blocked_around_the_instrument_and_across_tracks() {
+    let mut d = Desk::with(jam(), (1400., 760.));
+    d.click("Keys play Bass");
+    d.click("Devices of Bass");
+    d.click("Device browser");
+    let before = d.screen.state.studio.project().clone();
+    let step = d.screen.state.studio.undo_step();
+
+    // Drop before the instrument stays invalid.
+    let from = header(&d, "Equalizer 3");
+    let [left, top, _, h] = d.get("Bass 1").bounds;
+    let before_bass = (left + 15., top + h / 2.);
+    hover(&mut d, from, before_bass);
+    release(&mut d, before_bass);
+    assert_eq!(d.screen.state.studio.project(), &before);
+    assert_eq!(d.screen.state.studio.undo_step(), step);
+
+    // Cross-track drop onto another track header or New track stays invalid.
+    for target in ["Keys play Drums", "Drop device on a new track"] {
+        let to = centre(&d, target);
+        hover(&mut d, from, to);
+        release(&mut d, to);
+        assert_eq!(d.screen.state.studio.project(), &before);
+        assert_eq!(d.screen.state.studio.undo_step(), step);
+    }
+
+    // A note rack cannot cross the instrument into the gap after it, and an
+    // audio effect cannot move onto the note rack before the instrument.
+    let note_rack = Device::rack(NOTES, vec![Layer::new("Keys")]);
+    let track = Track {
+        name: "Lead".into(),
+        devices: vec![
+            note_rack,
+            Device::new("bass", Settings::new()),
+            Device::new("drive", Settings::new()),
+            lookahead("Equalizer", 2_048),
+        ],
+        ..Track::default()
+    };
+    let mut d = Desk::with(
+        Project {
+            tracks: vec![track].into(),
+            ..Project::default()
+        },
+        (1400., 760.),
+    );
+    d.click("Devices of Lead");
+    d.click("Device browser");
+    let before = d.screen.state.studio.project().clone();
+    let gap = "Insert after Bass 2";
+    let from_notes = header(&d, "Note rack 1");
+    let to_gap = centre(&d, gap);
+    hover(&mut d, from_notes, to_gap);
+    assert!(!gap_highlighted(&d, gap));
+    release(&mut d, to_gap);
+    assert_eq!(d.screen.state.studio.project(), &before);
+
+    let from_eq = header(&d, "Equalizer 4");
+    let [left, top, _, h] = d.get("Note rack 1").bounds;
+    let to_notes = (left + 16., top + h / 2.);
+    hover(&mut d, from_eq, to_notes);
+    release(&mut d, to_notes);
+    assert_eq!(d.screen.state.studio.project(), &before);
+}
+
+fn nested_rack_project() -> (Project, Layer, [Id; 3]) {
+    let low = Layer::new("Low");
+    let high = Layer::new("High");
+    let rack = Device::rack(INSTRUMENT, vec![low.clone(), high.clone()]);
+    let low_bass = Device::new("bass", Settings::new()).inside(&low);
+    let low_drive = Device::new("drive", Settings::new()).inside(&low);
+    let low_eq = lookahead("Equalizer", 2_048).inside(&low);
+    let high_bass = Device::new("bass", Settings::new()).inside(&high);
+    let high_gate = Device::new("gate", Settings::new()).inside(&high);
+    let outer_drive = Device::new("drive", Settings::new());
+    let outer_echo = studio::KNOWN
+        .iter()
+        .find(|k| k.kind == "echo")
+        .expect("echo device")
+        .device();
+    let control = Control {
+        name: "Oversampling".into(),
+        turns: Address::new(low_drive.id, What::OVERSAMPLING),
+        steps: vec![Step::new(Quarters::new(2, 1).expect("2 beats"), 1.0)],
+        ..Control::default()
+    };
+    let ids = [low_bass.id, low_drive.id, low_eq.id];
+    let track = Track {
+        name: "Pair".into(),
+        devices: vec![
+            rack,
+            low_bass,
+            low_drive,
+            low_eq,
+            high_bass,
+            high_gate,
+            outer_drive,
+            outer_echo,
+        ],
+        ..Track::default()
+    };
+    let project = Project {
+        tracks: vec![track].into(),
+        controls: vec![control],
+        ..Project::default()
+    };
+    (project, low, ids)
+}
+
+#[test]
+fn moving_an_effect_to_the_first_gap_in_a_nested_chain_respects_rack_boundaries() {
+    let (project, low, [low_bass_id, low_drive_id, low_eq_id]) = nested_rack_project();
+    let mut d = Desk::with(project, (1400., 760.));
+    d.click("Keys play Pair");
+    d.click("Devices of Pair");
+    d.click("Device browser");
+    let outer_before = d.screen.state.studio.project().clone();
+
+    // Outer chain: drop before the instrument rack stays invalid, adjacent
+    // outer Drive onto the gap after the rack is a no-op, and outer Echo moves
+    // directly after the rack without entering it.
+    let outer_gap = "Insert after Instrument rack 1";
+    let from_echo = header(&d, "Echo 8");
+    let [left, top, _, h] = d.get("Instrument rack 1").bounds;
+    let before_rack = (left + 15., top + h / 2.);
+    hover(&mut d, from_echo, before_rack);
+    release(&mut d, before_rack);
+    assert_eq!(d.screen.state.studio.project(), &outer_before);
+
+    let from_outer_drive = header(&d, "Drive 7");
+    let to_outer_gap = centre(&d, outer_gap);
+    hover(&mut d, from_outer_drive, to_outer_gap);
+    assert!(!gap_highlighted(&d, outer_gap));
+    release(&mut d, to_outer_gap);
+    assert_eq!(d.screen.state.studio.project(), &outer_before);
+
+    hover(&mut d, from_echo, to_outer_gap);
+    assert!(gap_highlighted(&d, outer_gap));
+    release(&mut d, to_outer_gap);
+    assert!(!gap_highlighted(&d, outer_gap));
+    let devices = &d.screen.state.studio.project().tracks[0].devices;
+    assert_eq!(devices[6].kind, "echo");
+    assert_eq!(devices[6].layer, None);
+    assert_eq!(devices[7].kind, "drive");
+    assert_eq!(devices[..6], outer_before.tracks[0].devices[..6]);
+    d.click("Undo");
+    assert_eq!(d.screen.state.studio.project(), &outer_before);
+
+    // Enter nested layer Low: Bass 2, Drive 3, Equalizer 4.
+    d.click("Chains of Instrument rack 1");
+    d.click("Devices in chain 1 · Low");
+    let nested_before = d.screen.state.studio.project().clone();
+    let nested_gap = "Insert after Bass 2";
+    assert!(!gap_highlighted(&d, nested_gap));
+
+    // Adjacent no-op inside Low.
+    let from_low_drive = header(&d, "Drive 3");
+    let to_nested_gap = centre(&d, nested_gap);
+    hover(&mut d, from_low_drive, to_nested_gap);
+    assert!(!gap_highlighted(&d, nested_gap));
+    release(&mut d, to_nested_gap);
+    assert_eq!(d.screen.state.studio.project(), &nested_before);
+
+    // Drop before nested Bass 2 stays invalid.
+    let from_low_eq = header(&d, "Equalizer 4");
+    let [left, top, _, h] = d.get("Bass 2").bounds;
+    let before_low_bass = (left + 15., top + h / 2.);
+    hover(&mut d, from_low_eq, before_low_bass);
+    release(&mut d, before_low_bass);
+    assert_eq!(d.screen.state.studio.project(), &nested_before);
+
+    // Move Equalizer 4 into the first gap after Bass 2 inside Low.
+    hover(&mut d, from_low_eq, to_nested_gap);
+    assert_eq!(d.screen.state.studio.project(), &nested_before);
+    assert!(gap_highlighted(&d, nested_gap));
+    release(&mut d, to_nested_gap);
+    assert!(!gap_highlighted(&d, nested_gap));
+    let after_nested = d.screen.state.studio.project().clone();
+    let devs = &after_nested.tracks[0].devices;
+    assert_eq!(
+        [devs[1].id, devs[2].id, devs[3].id],
+        [low_bass_id, low_eq_id, low_drive_id]
+    );
+    assert!(devs[1..=3].iter().all(|dev| dev.layer == Some(low.id)));
+    assert_eq!(devs[4..], nested_before.tracks[0].devices[4..]);
+    assert_eq!(after_nested.controls, nested_before.controls);
+    assert_eq!(d.screen.state.studio.plays_on(), Some(0));
+    assert!(!d.screen.state.studio.is_playing());
+    d.click("Undo");
+    assert_eq!(d.screen.state.studio.project(), &nested_before);
+
+    // Crossing a rack boundary (dropping onto the outer track header, or
+    // leaving the layer mid-drag) leaves the song untouched.
+    let to_header = centre(&d, "Keys play Pair");
+    hover(&mut d, from_low_eq, to_header);
+    release(&mut d, to_header);
+    assert_eq!(d.screen.state.studio.project(), &nested_before);
+
+    hover(&mut d, from_low_eq, to_nested_gap);
+    d.screen.state.show_devices(0);
+    d.screen.pointer_move(to_outer_gap.0, to_outer_gap.1);
+    d.screen.frame(0.1);
+    assert!(d.find(outer_gap).is_some());
+    assert!(!gap_highlighted(&d, outer_gap));
+    release(&mut d, to_outer_gap);
+    assert_eq!(d.screen.state.studio.project(), &nested_before);
 }

@@ -174,6 +174,49 @@ fn a_group_adds_up_what_is_in_it_before_its_own_devices() {
 }
 
 #[test]
+fn removing_a_track_never_bypasses_an_unrelated_muted_group() {
+    let mut project = song(vec![
+        Track::default(),
+        into(0, bass(vec![])),
+        Track::default(),
+    ]);
+    let setup = Setup {
+        ahead: RATE / 20,
+        warm_up: Some(RATE * 10),
+        ..Setup::default()
+    };
+    let loud = |p: &Project| {
+        assert!(mixed(p, setup, 256).iter().flatten().any(|v| v.abs() > 0.1));
+    };
+    let quiet = |p: &Project, frames| {
+        let output = mixed(p, setup, frames);
+        assert_eq!(output.len(), FRAMES);
+        assert!(
+            output.iter().flatten().all(|&v| v == 0.0),
+            "{frames} frames"
+        );
+    };
+    loud(&project);
+    project.tracks[0].mix.muted = true;
+    let mut history = project::History::new(project);
+    quiet(history.now(), 256);
+    history.edit("Delete track", |p| p.apply(&project::Edit::RemoveTrack(2)));
+    assert_eq!(history.now().tracks.len(), 2);
+    for frames in [32, 64, 128, 256, 512, 1024] {
+        quiet(history.now(), frames);
+    }
+    assert!(history.undo());
+    assert_eq!(history.now().tracks.len(), 3);
+    quiet(history.now(), 256);
+    assert!(history.redo());
+    let mut reopened = Project::from_text(&history.now().to_text()).unwrap();
+    assert_eq!(reopened.tracks.len(), 2);
+    quiet(&reopened, 256);
+    reopened.tracks[0].mix.muted = false;
+    loud(&reopened);
+}
+
+#[test]
 fn groups_can_be_in_groups_in_any_order() {
     let flat = heard(&song(vec![kick(), bass(vec![])]));
     let nested = song(vec![
@@ -308,47 +351,4 @@ fn an_effect_alone_on_a_track_is_silent_and_does_no_harm() {
         kick(),
     ]);
     assert!(same(&heard(&project), &heard(&song(vec![kick()]))));
-}
-
-#[test]
-fn removing_a_track_never_bypasses_an_unrelated_muted_group() {
-    let mut project = song(vec![
-        Track::default(),
-        into(0, bass(vec![])),
-        Track::default(),
-    ]);
-    let setup = Setup {
-        ahead: RATE / 20,
-        warm_up: Some(RATE * 10),
-        ..Setup::default()
-    };
-    let loud = |p: &Project| {
-        assert!(mixed(p, setup, 256).iter().flatten().any(|v| v.abs() > 0.1));
-    };
-    let quiet = |p: &Project, frames| {
-        let output = mixed(p, setup, frames);
-        assert_eq!(output.len(), FRAMES);
-        assert!(
-            output.iter().flatten().all(|&v| v == 0.0),
-            "{frames} frames"
-        );
-    };
-    loud(&project);
-    project.tracks[0].mix.muted = true;
-    let mut history = project::History::new(project);
-    quiet(history.now(), 256);
-    history.edit("Delete track", |p| p.apply(&project::Edit::RemoveTrack(2)));
-    assert_eq!(history.now().tracks.len(), 2);
-    for frames in [32, 64, 128, 256, 512, 1024] {
-        quiet(history.now(), frames);
-    }
-    assert!(history.undo());
-    assert_eq!(history.now().tracks.len(), 3);
-    quiet(history.now(), 256);
-    assert!(history.redo());
-    let mut reopened = Project::from_text(&history.now().to_text()).unwrap();
-    assert_eq!(reopened.tracks.len(), 2);
-    quiet(&reopened, 256);
-    reopened.tracks[0].mix.muted = false;
-    loud(&reopened);
 }

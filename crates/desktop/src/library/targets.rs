@@ -36,7 +36,7 @@ fn new_target(w: &Window, t: &Theme) -> Option<El> {
         return None;
     }
     let (version, selected) = (w.library.version, w.library.at);
-    let id = format!("library-drop-track-{version}-{selected:?}");
+    let id = w.library.pick().drop_track();
     let face = button(&id, "Drop device on a new track", t)
         .press_on_return()
         .on_press(move |w: &mut Window, tx: &mut Tx| {
@@ -114,7 +114,7 @@ pub(crate) fn marker(w: &Window, track: usize, at: usize, t: &Theme) -> Option<E
     }
     let name = format!("Insert after {}", w.device_name(track, at, before));
     let version = w.library.version;
-    let gap = button(&format!("library-after-{version}-{track}-{at}"), &name, t)
+    let gap = button(&w.library.pick().after(before), &name, t)
         .press_on_return()
         .w(18.)
         .h_full()
@@ -177,7 +177,7 @@ pub(crate) fn end(w: &Window, track: usize, t: &Theme) -> Option<El> {
     let name = chosen.map_or("Effects", super::Item::name);
     let (version, at) = (b.version, b.at);
     let load = chosen.is_some();
-    let id = format!("append-device-{version}-{track}-{at:?}");
+    let id = b.pick().append(w, track);
     let end = button(&id, &label, t)
         .press_on_return()
         .help(label.as_str())

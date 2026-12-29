@@ -1,5 +1,6 @@
 //! A left-hand browser shared by the Launcher and Arrangement.
 mod catalog;
+mod focus;
 mod panel;
 mod place;
 mod targets;
@@ -14,34 +15,6 @@ pub(crate) use place::{apply, plan};
 pub(crate) use targets::{clip, end, first, instrument, marker, new_track, track};
 const TOGGLE: &str = "device-browser";
 const SEARCH: &str = "library-search";
-/// A footer action can move between buttons. Follow its meaning, not its position.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Choice {
-    Row,
-    Insert,
-    New,
-    Replace,
-}
-
-impl Choice {
-    fn action(place: place::Place) -> Self {
-        match place {
-            place::Place::New => Self::New,
-            place::Place::Insert { .. } => Self::Insert,
-            place::Place::Replace { .. } => Self::Replace,
-        }
-    }
-
-    fn id(self, version: u64, at: usize) -> String {
-        let control = match self {
-            Self::Row => "row",
-            Self::Insert => "insert",
-            Self::New => "new",
-            Self::Replace => "replace",
-        };
-        format!("library-{control}-{version}-{at}")
-    }
-}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Role {
@@ -108,7 +81,7 @@ pub(crate) struct Library {
     // An explicitly chosen gap in a chain belongs to this exact edit.
     gap: Option<crate::dragging::Destination>,
     context: place::Context,
-    restore: Option<(u64, usize)>,
+    restore: Option<focus::Pick>,
 }
 
 impl Library {
@@ -144,7 +117,7 @@ impl Window {
             return false;
         }
         if b.restore.is_none() {
-            b.restore = b.at.map(|at| (b.version, at));
+            b.restore = Some(b.pick());
         }
         if context != b.context {
             // Keep the search and selection. Retire both the insertion point
@@ -158,39 +131,6 @@ impl Window {
             b.filter(true);
         }
         true
-    }
-
-    /// New keys cancel a held press. Only restore focus if the player
-    /// has not moved it off the original result or its footer actions.
-    pub(crate) fn keep_library_focus(&mut self, tx: &mut Tx) {
-        let Some((version, previous)) = self.library.restore.take() else {
-            return;
-        };
-        let b = &self.library;
-        if !b.open {
-            return;
-        }
-        let Some(focus) = tx.focused() else { return };
-        let Some(control) = [Choice::Row, Choice::Insert, Choice::New, Choice::Replace]
-            .into_iter()
-            .find(|which| which.id(version, previous) == focus)
-        else {
-            return;
-        };
-        let Some(at) = b.at.filter(|&i| b.visible(i)) else {
-            tx.focus(SEARCH, true);
-            return;
-        };
-        let (primary, other) = place::actions(self, &b.rows[at].item);
-        let choice = [primary, other]
-            .into_iter()
-            .flatten()
-            .map(Choice::action)
-            .find(|which| *which == control)
-            .unwrap_or(Choice::Row);
-        let id = choice.id(b.version, at);
-        tx.focus(id.clone(), tx.focus_visible());
-        tx.scroll_into_view(&id);
     }
 
     /// Open the browser without selecting a different track or starting a scan.
@@ -269,7 +209,7 @@ fn row_key(w: &mut Window, at: usize, key: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn key(b: &Library, at: usize) -> String {
-    Choice::Row.id(b.version, at)
+    b.pick().row(at)
 }
 
 /// Library search owns its text. The sound finder retains Command-F

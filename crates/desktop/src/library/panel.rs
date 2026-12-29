@@ -1,7 +1,6 @@
 //! The library keeps the chain and the song available while browsing.
 use super::{
-    Choice, Family, Library, Role, SEARCH, TOGGLE, changed, close, key, place, row_key, select,
-    toggle,
+    Family, Library, Role, SEARCH, TOGGLE, changed, close, key, place, row_key, select, toggle,
 };
 use crate::{
     Window,
@@ -385,7 +384,7 @@ fn footer(w: &Window, t: &Theme) -> El {
     let other = other.map(|dest| {
         let name = dest.label(w);
         let label = action_name(Some(dest), &name);
-        button(&Choice::action(dest).id(version, at), &label, t)
+        button(&b.pick().action(w, dest), &label, t)
             .help(label.as_str())
             .px(6.)
             .shrink()
@@ -398,10 +397,7 @@ fn footer(w: &Window, t: &Theme) -> El {
             })
     });
     let label = action_name(first, &primary);
-    let id = first.map_or_else(
-        || "library-choose".into(),
-        |p| Choice::action(p).id(version, at),
-    );
+    let id = first.map_or_else(|| "library-choose".into(), |p| b.pick().action(w, p));
     let use_it = button(&id, &label, t)
         .help(label.as_str())
         .px(7.)

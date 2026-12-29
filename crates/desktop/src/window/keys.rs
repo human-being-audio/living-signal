@@ -123,7 +123,10 @@ pub(crate) fn press_first(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> b
     {
         return true;
     }
-    commands(window, key, tx)
+    let used = commands(window, key, tx);
+    // Rune can commit this edit before the next key in the same frame.
+    window.keep_library_focus(tx);
+    used
 }
 
 fn commands(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {

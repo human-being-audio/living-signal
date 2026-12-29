@@ -97,6 +97,7 @@ impl Pick {
 
 impl Window {
     pub(crate) fn keep_library_focus(&mut self, tx: &mut Tx) {
+        super::report::keep_focus(self, tx);
         let Some(old) = self.library.restore.take() else {
             return;
         };

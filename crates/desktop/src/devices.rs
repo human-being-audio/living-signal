@@ -588,10 +588,10 @@ fn doing(
                 });
             Some(again)
         }
-        Some(Condition::Running | Condition::Missing) | None if missing => {
-            Some(word("Missing", theme))
-        }
-        Some(Condition::Running | Condition::Missing) | None => (delay > Latency::ZERO)
+        Some(Condition::Missing) => crate::library::details(window, track, device, called, theme)
+            .or_else(|| Some(word("Missing", theme))),
+        Some(Condition::Running) | None if missing => Some(word("Missing", theme)),
+        Some(Condition::Running) | None => (delay > Latency::ZERO)
             .then(|| word(&latency(delay, window.studio.sample_rate()), theme)),
     }
 }

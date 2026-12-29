@@ -3,6 +3,8 @@ mod catalog;
 mod focus;
 mod panel;
 mod place;
+mod report;
+pub(crate) use report::details;
 mod targets;
 use crate::{Window, window::Stage};
 use catalog::{Item, Maker, Row, Section};
@@ -90,9 +92,14 @@ pub(crate) struct Library {
     gap: Option<crate::dragging::Destination>,
     context: place::Context,
     restore: Option<focus::Pick>,
+    report: Option<report::Report>,
 }
 
 impl Library {
+    fn browsing(&self) -> bool {
+        self.open && self.report.is_none()
+    }
+
     fn chosen(&self) -> Option<&Item> {
         Some(&self.rows.get(self.at?)?.item)
     }
@@ -128,6 +135,9 @@ impl Window {
             b.restore = Some(b.pick());
         }
         if context != b.context {
+            if let Some(report) = b.report.take() {
+                b.open = report.was_open;
+            }
             // Keep the search and selection. Retire both the insertion point
             // and any unfinished press or drag that named the old destination.
             b.context = context;
@@ -146,6 +156,7 @@ impl Window {
         self.library.context = place::Context::of(self);
         let b = &mut self.library;
         b.open = true;
+        b.report = None;
         b.restore = None;
         b.gap = None;
         b.load(self.studio.plugins());
@@ -166,6 +177,9 @@ pub(crate) fn toggle(w: &mut Window, tx: &mut Tx) {
 }
 
 pub(crate) fn close(w: &mut Window, tx: &mut Tx) {
+    if report::back(w, tx) {
+        return;
+    }
     w.library.open = false;
     w.library.gap = None;
     w.gestures.hover = crate::dragging::Hover::default();
@@ -237,6 +251,7 @@ pub(crate) fn shortcut(w: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if key.is_command('f') && !key.mods.shift {
+        w.library.report = None;
         tx.focus(SEARCH, true);
         return true;
     }

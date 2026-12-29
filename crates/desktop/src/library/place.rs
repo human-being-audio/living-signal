@@ -237,7 +237,7 @@ pub(super) fn actions(w: &Window, item: &Item) -> (Option<Place>, Option<Place>)
 // The window may have changed between drawing an action and receiving it.
 fn ready(w: &Window) -> bool {
     w.stage == Stage::Play
-        && w.library.open
+        && w.library.browsing()
         && w.library.context == Context::of(w)
         && w.library.current(&w.studio)
 }

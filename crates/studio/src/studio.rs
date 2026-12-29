@@ -337,6 +337,9 @@ pub struct Studio {
     history: History,
     path: Option<PathBuf>,
     venue: Box<dyn Venue>,
+    /// While a change is pending or refused, the song and the workers
+    /// continue to use the rate they had before the request.
+    held_rate: Option<u32>,
     on: Option<Line>,
     /// It has been opened once. If it goes away while nobody plays, it is only
     /// opened again for the next one who does.
@@ -430,6 +433,7 @@ impl Studio {
         let mut studio = Self {
             history: History::new(project),
             path: None,
+            held_rate: None,
             venue,
             on: None,
             has_opened: false,
@@ -618,7 +622,7 @@ impl Studio {
 
     /// Work out how the song goes, once it or the sample rate has changed.
     fn count_time(&mut self) {
-        let pulse = self.project().pulse(self.venue.sample_rate());
+        let pulse = self.project().pulse(self.sample_rate());
         self.pulse = pulse.ok();
     }
 
@@ -637,7 +641,7 @@ impl Studio {
 
     /// Have the plugins of the song running, and look up what the devices cost.
     fn describe(&mut self) {
-        let rate = self.venue.sample_rate();
+        let rate = self.sample_rate();
         self.rack.run(self.wanted(rate));
         self.want_sounds();
         self.count_time();

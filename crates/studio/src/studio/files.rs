@@ -86,7 +86,7 @@ impl Studio {
         // Its plugins have other numbers than the saved ones, so that tells them
         // apart.
         self.is_turned = false;
-        let rate = self.venue.sample_rate();
+        let rate = self.sample_rate();
         let (initial, later) = match unsaved.before {
             Some(mut previous) => {
                 self.memories.extend(previous.plug_in(&mut self.next));

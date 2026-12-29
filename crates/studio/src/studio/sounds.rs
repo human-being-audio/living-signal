@@ -108,7 +108,7 @@ impl Studio {
         self.library.show_passes(
             self.history.now(),
             self.path.as_deref(),
-            self.venue.sample_rate(),
+            self.sample_rate(),
             files,
         );
     }
@@ -125,7 +125,7 @@ impl Studio {
             .sound(id)
             .ok_or("The song has no such sound")?;
         self.library
-            .preview(file, self.path.as_deref(), self.venue.sample_rate())
+            .preview(file, self.path.as_deref(), self.sample_rate())
             .map_err(|why| format!("{} ({why})", file.name))
     }
 
@@ -142,7 +142,7 @@ impl Studio {
             return self.prepare_original(first).map(|ready| ready.is_some());
         }
         let find = self.history.now().sound_index();
-        let rate = self.venue.sample_rate();
+        let rate = self.sample_rate();
         let mut ready = true;
         for &id in ids {
             let file = find(id).ok_or("The song has no such sound")?;
@@ -182,7 +182,7 @@ impl Studio {
     /// The pieces of sound in a clip as they are played, and how it is going with each.
     #[must_use]
     pub fn sounds_in(&self, clip: &Clip) -> Vec<(model::Cut, Option<&Reading>)> {
-        let (project, rate) = (self.project(), self.venue.sample_rate());
+        let (project, rate) = (self.project(), self.sample_rate());
         let cuts = clip.sounds.iter();
         let prepare = project.prepare_cuts(rate);
         cuts.filter_map(|cut| Some((prepare(cut)?.0, self.reading(cut))))
@@ -214,7 +214,7 @@ impl Studio {
 
     /// Have the sounds that the song plays now, at the rate that it is played at.
     pub(super) fn want_sounds(&mut self) {
-        let rate = self.venue.sample_rate();
+        let rate = self.sample_rate();
         let project = self.history.now();
         self.library.want(project, self.path.as_deref(), rate);
     }

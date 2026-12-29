@@ -1327,7 +1327,23 @@ The sound card and an engine run for as long as a project is open. The song is s
 
 **What sleeps costs next to nothing.** An engine at rest falls asleep once nothing in it has been louder than −120 dB for a second, plus the longest that any device remembers, plus the latency of the graph. Nothing may have been sent to it either, no [sample](#sampler) can still be playing, every plugin has to say that it can rest, and no plugin's window may be open. It puts out exact zeros then, and its frames stand still. The next key wakes it, and is heard after the same time as any other. A plugin is told how long nobody asked it for anything.
 
-A sound card that goes away at rest is opened again by the next key or start, at the rate that it has then. Nobody is told, because nobody has missed anything. Only if that has to be another output than the one that was chosen, it says so.
+A sound card that goes away at rest is opened again by the next key or start, at the rate that it has then. Say if that has to be another output or a change in rate cannot be made safely.
+
+**Changing rate with a plugin.** Before replacing any worker at a
+different rate, keep its latest settings. Ask on the editing thread,
+after processing pending notifications. Allow the same 500 ms in
+total as Save. A switch from 48 to 44.1 kHz after a gain change from
+0.25 to 0.75 must give the new instance 0.75. A switch at the same
+rate keeps the workers and needs no query.
+
+If any running plugin cannot answer, restore the previous request
+when possible. Never start a stream at a different rate from the
+song or replace the workers with older settings. If the original
+rate has gone, leave playback stopped until a player tries again.
+While stopped the last accepted rate still applies to edits and
+exports. A window update on its own never retries the switch.
+[Rehearsals](../crates/studio/tests/on_disk/rates.rs) check both
+directions, a missing output, a silent plugin and Save and Open.
 
 A change of sound card buffer at rest ends the old stream with the usual fade. The new stream has a fresh clock. The size requested by the user has no part in compensation. Use the frames the device actually supplies. A change of audio output is the same change, and can bring another sample rate. **Tested** at 32, 64, 128, 256, 512 and 1,024 frames. After the fade the live song matches the reference engine bit for bit in [a rehearsal](../crates/studio/tests/resting.rs). A change of output is **tested** with [simulated ones](../crates/studio/tests/outputs.rs) at 48 and 44.1 kHz. So is what was recorded [before the change](../crates/studio/tests/recording/outputs.rs), also after a restart: a take is played at the rate that it was heard at for as long as it needs its tapes, and its file has that rate. With real ones it is unknown.
 

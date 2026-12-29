@@ -81,7 +81,9 @@ impl Studio {
     fn prepare_phrase(&mut self, choice: AuditionPhrase) -> Result<(), String> {
         let project = choice.dry(self.project())?;
         let library = self.library.offline(&project, self.path.as_deref());
-        self.open_up(true);
+        if !self.open_up(true) {
+            return Err("Audio output could not change rate".into());
+        }
         if let Some(line) = &mut self.on {
             line.is_wanted = true;
         }

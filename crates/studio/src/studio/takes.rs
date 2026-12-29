@@ -276,7 +276,7 @@ impl Studio {
         if chosen.pass.is_none() && !take.label.tapes.is_empty() && self.after_cut(chosen.take) {
             return;
         }
-        match take.played(chosen.pass, self.venue.sample_rate(), &mut self.next) {
+        match take.played(chosen.pass, self.sample_rate(), &mut self.next) {
             Ok(played) => {
                 for (number, memory) in &played.memories {
                     // What a plugin remembers now is newer.

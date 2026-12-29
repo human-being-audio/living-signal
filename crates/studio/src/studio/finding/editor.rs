@@ -260,7 +260,9 @@ impl Studio {
             .clone()
             .map(|(pick, checked)| (pick, checked, current.file.hash.clone()));
         let request = Request::for_sample(&current.original, &current.file, selection)?;
-        self.open_up(true);
+        if !self.open_up(true) {
+            return Err("Audio output could not change rate".into());
+        }
         if let Some(line) = &mut self.on {
             line.is_wanted = true;
         }

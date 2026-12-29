@@ -53,6 +53,11 @@ Open `Latency` or `Monitor` in the transport to choose a buffer. Mark the reques
 
 `Audio output` is under the buffer, folded, with what was asked for beside it. `System output` comes first and names the output that this is now. Every other one is a line of its own, with `Channels` below in pairs once the chosen one has more than two. Choosing works as it does for the buffer. The list opens at the choice. One that isn't there stays marked and says `Not connected`.
 
+If a plugin cannot return its settings for a change of rate, name it
+in Problems. Say whether the previous rate is still in use or playback
+is stopped. Changing the output again or pressing Play after the old
+output has gone is a retry. A second press never discards an edit.
+
 ### 6. No taglines, no helper text
 Don't explain features in the interface. If a control needs a sentence, fix the control.
 

@@ -76,6 +76,8 @@ struct Inside {
     /// What each says when it is asked.
     remembers: HashMap<u64, Memory>,
     silent: Vec<u64>,
+    asked: Vec<Duration>,
+    rates: Vec<u32>,
     shown: Vec<(u64, String)>,
     offline: Option<Pretend>,
 }
@@ -137,6 +139,7 @@ impl Rack for Pretend {
         let mut inside = self.inside();
         let is_wanted = |number: &u64| wanted.iter().any(|one| one.number == *number);
         inside.running.retain(|number, _| is_wanted(number));
+        inside.rates.extend(wanted.iter().map(|wanted| wanted.rate));
         inside.wanted = wanted;
     }
 
@@ -183,8 +186,9 @@ impl Rack for Pretend {
         std::mem::take(&mut self.inside().news)
     }
 
-    fn recall(&mut self, _: Duration) -> (Vec<(u64, Memory)>, Vec<u64>) {
-        let inside = self.inside();
+    fn recall(&mut self, longest: Duration) -> (Vec<(u64, Memory)>, Vec<u64>) {
+        let mut inside = self.inside();
+        inside.asked.push(longest);
         let said = inside.remembers.iter();
         let said = said.map(|(&number, memory)| (number, memory.clone()));
         (said.collect(), inside.silent.clone())

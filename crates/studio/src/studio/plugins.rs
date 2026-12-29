@@ -616,7 +616,7 @@ impl Studio {
         if self.on.is_some() && !is_ready && !self.is_playing() {
             return self.try_ready();
         }
-        let (now, rate) = (self.project(), self.venue.sample_rate());
+        let (now, rate) = (self.project(), self.sample_rate());
         let Some(line) = &self.on else {
             self.ready_launches();
             return Ok(());

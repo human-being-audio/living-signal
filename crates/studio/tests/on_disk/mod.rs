@@ -2,6 +2,7 @@
 
 mod presets;
 mod printing;
+mod rates;
 use std::{fs, path::PathBuf, time::Instant};
 
 use project::open;

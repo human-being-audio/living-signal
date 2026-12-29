@@ -523,7 +523,7 @@ impl Studio {
     pub fn monitor_delay(&self, track: usize) -> Option<(f64, Option<String>)> {
         let id = self.project().tracks.get(track)?.id.get();
         let monitor = self.inputs.monitors.get(&id)?;
-        let ms = 1000.0 / f64::from(self.venue.sample_rate());
+        let ms = 1000.0 / f64::from(self.sample_rate());
         let input = monitor.delay()?;
         let (frames, longest) = monitor.path();
         let total = input + f64::from(frames) * ms;
@@ -535,8 +535,8 @@ impl Studio {
         if self.listens_to(track).is_none() || self.is_monitoring(track) == on {
             return;
         }
-        if on {
-            self.open_up(true);
+        if on && !self.open_up(true) {
+            return;
         }
         let Some(track) = self.project().tracks.get(track) else {
             return;
@@ -555,6 +555,7 @@ impl Studio {
             return;
         }
         let before = self.inputs.monitors.len();
+        let rate = self.sample_rate();
         let inputs = &mut self.inputs;
         let tracks = &self.history.now().tracks;
         inputs.monitors.retain(|id, monitor| {
@@ -593,7 +594,7 @@ impl Studio {
                 live.clone(),
                 choice.first,
                 choice.is_stereo,
-                self.venue.sample_rate(),
+                rate,
                 Arc::clone(&inputs.callback),
             );
             inputs.monitors.insert(id, monitor);

@@ -33,7 +33,7 @@ impl Studio {
             self.problems.say(About::Exporting, why);
             return;
         }
-        let (mut project, rate) = (self.project().clone(), self.venue.sample_rate());
+        let (mut project, rate) = (self.project().clone(), self.sample_rate());
         project.name = self.name();
         let (wanted, _) = self.for_render(rate);
         let rack = (self.rack.offline(), wanted);

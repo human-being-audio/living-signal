@@ -243,7 +243,7 @@ impl Studio {
     }
 
     fn accept(&mut self, next: &Project, step: impl FnOnce(&mut Self)) {
-        let rate = self.venue.sample_rate();
+        let rate = self.sample_rate();
         let mut edit = match self.follow(next, rate) {
             Ok(edit) => edit,
             Err(why) => {

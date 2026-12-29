@@ -201,8 +201,8 @@ impl Studio {
     pub(super) fn audition(&mut self, file: SoundChoice, from: u16) {
         if from < 1000
             && let Some(pick) = self.finder.pick(file)
+            && self.open_up(true)
         {
-            self.open_up(true);
             if let Some(line) = &mut self.on {
                 line.is_wanted = true;
             }

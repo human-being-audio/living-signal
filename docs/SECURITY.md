@@ -313,7 +313,7 @@ Open an audio input only once the user picks an input device, and ask for microp
 
 A change of buffer or audio output reopens only the inputs that are already selected. Keep the sound card open until the recorder finishes its last writes. Fade out before switching. Only a supported frame count and one output, by its id, name and channel, can be kept on this computer. Each has a small file of its own, and one that doesn't read back exactly counts as none. A song has no say in either.
 
-When the chosen output goes away, stop. Sound never moves to another one in the middle of a song. The next start uses the system output and names the one that is missing. All other channels of an output stay silent.
+When the chosen output goes away, stop. Sound never moves to another one in the middle of a song. The next start uses the system output and names the one that is missing. If the rate changes and a running plugin cannot supply its settings, keep the original workers. Leave the stream closed if the original rate is unavailable. Another explicit start can try again. All other channels of an output stay silent.
 
 ### 8. The local control channel is private
 - It is off until the user turns it on. Use a Unix socket or named pipe that only this user can open.

@@ -297,7 +297,7 @@ impl Studio {
 
     #[must_use]
     pub fn sample_rate(&self) -> u32 {
-        self.venue.sample_rate()
+        self.held_rate.unwrap_or_else(|| self.venue.sample_rate())
     }
 
     /// Where something will land, and what put it there if it came too late for

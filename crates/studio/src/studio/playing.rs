@@ -29,8 +29,7 @@ impl Studio {
     /// See what has happened since the last time. Call it for every frame that
     /// is drawn.
     pub fn look(&mut self) {
-        if !self.has_opened {
-            self.open_up(false);
+        if !self.has_opened && self.open_up(false) {
             self.be_ready();
         }
         self.see();
@@ -269,7 +268,7 @@ impl Studio {
 
     pub(super) fn ready_launches(&self) {
         if self.library.has_long_files()
-            && let Ok(song) = self.project().song(self.venue.sample_rate())
+            && let Ok(song) = self.project().song(self.sample_rate())
         {
             self.library.launches(
                 self.project(),
@@ -283,7 +282,7 @@ impl Studio {
 
     /// How a version of the song goes while it is stopped where it would start.
     pub(super) fn at_rest(&self, project: &Project) -> Option<Pulse> {
-        let pulse = project.pulse(self.venue.sample_rate()).ok()?;
+        let pulse = project.pulse(self.sample_rate()).ok()?;
         pulse.resting_at(self.start).ok()
     }
 
@@ -329,7 +328,9 @@ impl Studio {
         if self.is_playing() {
             return;
         }
-        self.open_up(false);
+        if !self.open_up(false) {
+            return;
+        }
         self.last_run += 1;
         let run = self.last_run;
         // Somebody may have put back what was missing. If not, it is said again.
@@ -369,19 +370,23 @@ impl Studio {
 
     /// Open the sound card, unless it is open. Somebody has to know if that fails
     /// and it is wanted.
-    pub(super) fn open_up(&mut self, is_wanted: bool) {
+    pub(super) fn open_up(&mut self, is_wanted: bool) -> bool {
+        self.open_with(is_wanted, None)
+    }
+
+    pub(super) fn open_with(
+        &mut self,
+        is_wanted: bool,
+        mut retry: Option<super::buffer::Request>,
+    ) -> bool {
         // It may have gone away since the last time that anybody looked.
         self.hear();
         if self.on.is_some() {
-            return;
+            return true;
         }
         self.has_opened = true;
-        let rate = self.venue.sample_rate();
-        self.venue.look_again();
-        self.say_where();
-        if self.venue.sample_rate() != rate {
-            // Plugins have to know, and it is a different latency in milliseconds.
-            self.describe();
+        if !self.prepare_output(&mut retry) {
+            return false;
         }
         let ((asks, asked), (reply, replies)) = (channel(), channel());
         let told = Arc::<Mutex<Told>>::default();
@@ -389,7 +394,7 @@ impl Studio {
         let (line, waker) = ((asked, reply), self.controller.waker());
         let (show, mut sounds) = Show::new(line, Arc::clone(&told), keeper, waker);
         sounds.audition = Some(self.finder.connect());
-        sounds.monitor(self.venue.sample_rate(), Arc::clone(&self.inputs.callback));
+        sounds.monitor(self.sample_rate(), Arc::clone(&self.inputs.callback));
         self.controller.plays(Some(asks.clone()));
         self.on = Some(Line {
             asks,
@@ -399,11 +404,12 @@ impl Studio {
             is_ready: false,
             is_showing: false,
             first: None,
-            retry: None,
+            retry,
             stopping: None,
             opening: None,
         });
         self.venue.begin(show, sounds);
+        true
     }
 
     /// Have the devices of the song ready for whoever plays by hand. If they can't
@@ -423,7 +429,9 @@ impl Studio {
 
     /// A key that nobody has heard, because the sound card was gone.
     fn key(&mut self, key: Ask) {
-        self.open_up(true);
+        if !self.open_up(true) {
+            return;
+        }
         if !self.on.as_ref().is_some_and(|line| line.is_ready) {
             self.be_ready();
         }
@@ -433,7 +441,7 @@ impl Studio {
 
     /// What it takes to play the song, or to have it ready if that is no run.
     pub(super) fn begin(&mut self, run: u64) -> Result<Begin, String> {
-        let rate = self.venue.sample_rate();
+        let rate = self.sample_rate();
         let song = self
             .project()
             .song(rate)

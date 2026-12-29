@@ -126,7 +126,8 @@ impl Studio {
         let before = self.output();
         // One that was missing can be there again.
         let is_there = self.goes_to() == before;
-        if (*output == before && is_there) || !self.can_change_buffer() {
+        if (*output == before && is_there && self.held_rate.is_none()) || !self.can_change_buffer()
+        {
             return;
         }
         let Some(output) = output.among(&self.outputs()) else {
@@ -153,13 +154,10 @@ impl Studio {
         self.ask(Ask::End);
         self.hang_up();
         self.inputs.close_streams();
-        match request {
-            Request::Buffer(buffer) => self.venue.set_buffer(buffer),
-            Request::Output(output) => self.venue.set_output(output),
-        }
-        self.open_up(true);
-        if let Some(line) = &mut self.on {
-            line.retry = retry;
+        self.held_rate = Some(self.sample_rate());
+        self.set_request(request);
+        if !self.open_with(true, retry) {
+            return;
         }
         self.tend_inputs();
         if self.on.as_ref().is_some_and(|line| !line.is_ready) {
@@ -167,14 +165,70 @@ impl Studio {
         }
     }
 
+    fn set_request(&mut self, request: Request) {
+        match request {
+            Request::Buffer(buffer) => self.venue.set_buffer(buffer),
+            Request::Output(output) => self.venue.set_output(output),
+        }
+    }
+
+    /// Looking up a device does not commit its rate to the song. Until
+    /// the workers have answered, edits still belong to the previous rate.
+    pub(super) fn prepare_output(&mut self, retry: &mut Option<Request>) -> bool {
+        let before = self.sample_rate();
+        self.venue.look_again();
+        let rate = self.venue.sample_rate();
+        self.problems.forget_of(About::Plugin, "rate");
+        if rate != before {
+            self.held_rate = Some(before);
+            self.listen();
+            let mut silent = self.recall();
+            if !silent.is_empty() {
+                if let Some(previous) = retry.take() {
+                    self.set_request(previous);
+                    self.venue.look_again();
+                }
+                silent.sort();
+                return self.keep_rate(&silent);
+            }
+        }
+        self.held_rate = None;
+        if rate != before {
+            self.describe();
+        }
+        self.say_where(true);
+        true
+    }
+
+    fn keep_rate(&mut self, silent: &[String]) -> bool {
+        let ready = self.venue.sample_rate() == self.sample_rate();
+        if ready {
+            self.held_rate = None;
+        }
+        self.say_where(ready);
+        let message = if ready {
+            "Kept the previous rate. These plugins did not return their settings"
+        } else {
+            "Playback stopped. Try again after these plugins return their settings"
+        };
+        let words = super::files::some_of(message, silent);
+        self.problems.say_of(About::Plugin, "rate", words);
+        self.news += 1;
+        ready
+    }
+
     /// Name an output that was asked for and isn't there.
-    pub(super) fn say_where(&mut self) {
+    fn say_where(&mut self, connected: bool) {
         let wanted = self.output();
         if self.goes_to() == wanted {
             self.problems.forget(About::Output);
         } else {
             let name = wanted.name();
-            let words = format!("Can't find {name}. Using System output");
+            let words = if connected {
+                format!("Can't find {name}. Using System output")
+            } else {
+                format!("Can't find {name}")
+            };
             self.problems.say(About::Output, words);
         }
     }

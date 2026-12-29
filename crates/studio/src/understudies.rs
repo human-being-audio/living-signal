@@ -23,6 +23,7 @@ pub struct Understudies(Rc<RefCell<Inside>>);
 #[derive(Default)]
 struct Inside {
     listed: Arc<[Listed]>,
+    next_scan: Option<Arc<[Listed]>>,
     given_up: Vec<GivenUp>,
     on: HashMap<u64, (Wanted, Arc<Outside>)>,
     editors: HashMap<u64, Arc<Same>>,
@@ -78,6 +79,12 @@ impl Understudies {
             given_up,
             ..Inside::default()
         })))
+    }
+
+    /// Replace the rehearsal catalog on the next explicit scan.
+    pub fn next_scan(&self, mut listed: Vec<Listed>) {
+        Listed::sort(&mut listed);
+        self.0.borrow_mut().next_scan = Some(listed.into());
     }
 
     /// Give a test plugin a particular layout before starting it.
@@ -236,7 +243,11 @@ impl Rack for Understudies {
     }
 
     fn look_again(&mut self) {
-        self.0.borrow_mut().given_up.clear();
+        let mut inside = self.0.borrow_mut();
+        inside.given_up.clear();
+        if let Some(listed) = inside.next_scan.take() {
+            inside.listed = listed;
+        }
     }
 
     fn is_looking(&self) -> bool {

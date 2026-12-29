@@ -118,26 +118,41 @@ fn monitor(w: &Window, track: usize, t: &Theme) -> El {
 fn output(w: &Window, track: usize, t: &Theme) -> El {
     let project = w.studio.project();
     let into = project.tracks[track].into.map(|at| at as usize);
-    let goes = into.and_then(|at| Some((w.labels.tracks.get(at)?, project.tracks.get(at)?)));
-    let (called, mix) = goes.map_or(("Mix", project.master.mix), |(called, to)| {
-        (called.as_str(), to.mix)
-    });
-    // Say it before the name, where a long one can't push it out of sight.
+    let (called, mix, numbered) = into
+        .and_then(|i| {
+            let label = w.labels.tracks.get(i)?;
+            let to = project.tracks.get(i)?;
+            let numbered = (label != &to.name).then_some((i + 1, &to.name));
+            Some((label.as_str(), to.mix, numbered))
+        })
+        .unwrap_or(("Mix", project.master.mix, None));
+    // Give the space of the arrow to Muted. For names that need a track
+    // number, keep the number outside the part that can be cut short.
     let destination = if mix.muted {
         format!("Muted · {called}")
     } else {
         called.to_owned()
     };
+    let (first, rest) = match (mix.muted, numbered) {
+        (true, Some((number, plain))) => (
+            text(format!("Muted · {number}"))
+                .font(t.label())
+                .color(t.text),
+            Some(name(plain, false, t)),
+        ),
+        (true, None) => (name(&destination, false, t), None),
+        (false, _) => (shape::later(t.quiet), Some(name(called, false, t))),
+    };
     small(
         &format!("output-{}", w.track_id(track)),
         &format!("{} goes into", w.labels.tracks[track]),
-        shape::later(t.quiet),
+        first,
         t,
     )
     .press_on_return()
     .px(4.)
     .gap(4.)
-    .child(name(&destination, false, t))
+    .children(rest)
     .w(TRACK)
     .a11y_value(destination.as_str())
     .help(destination.as_str())

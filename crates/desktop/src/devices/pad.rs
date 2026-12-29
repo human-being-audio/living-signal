@@ -4,7 +4,7 @@ use gesture::Target;
 pub(crate) use gesture::{State, observe};
 
 use crate::{
-    Window, dial, shape,
+    Window, automation, dial, shape,
     theme::{self, Theme},
     transport::button,
     window::Menu,
@@ -17,6 +17,8 @@ const HEIGHT: f32 = 94.;
 const ACROSS: f32 = 112.;
 const WIDE: f32 = 242.;
 const STRIP: f32 = 108.;
+/// What `Touch`, `Latch`, `Write` or `Return` takes beside a value.
+const MODE: f32 = 38.;
 
 pub(super) fn key(id: Id, axis: Axis) -> String {
     format!("assign-{}-{}", id.get(), axis.name())
@@ -105,6 +107,7 @@ struct AxisView<'a> {
     knob: &'a PadControl,
     value: f64,
     words: String,
+    held: bool,
 }
 
 impl<'a> AxisView<'a> {
@@ -135,7 +138,24 @@ impl<'a> AxisView<'a> {
             knob,
             value,
             words,
+            held: knob.lane.is_some_and(|at| w.studio.is_held(at)),
         }
+    }
+
+    /// Who has the control now. Say it in words, because the button
+    /// that says so to the eye is beside this and not in it.
+    const fn state(&self) -> &'static str {
+        match (self.held, self.knob.lane) {
+            (true, _) => "Held",
+            (false, Some(_)) => "Automated",
+            (false, None) => "",
+        }
+    }
+
+    /// Choose how long a hand stays, or give the lane back.
+    fn mode(&self, w: &Window, t: &Theme) -> Option<El> {
+        let at = self.knob.lane?;
+        Some(automation::mode_for(w, at, "pad-how", t).w(MODE).px(1.))
     }
 
     #[expect(
@@ -155,8 +175,12 @@ impl<'a> AxisView<'a> {
         };
         let setting = &self.knob.setting;
         let title = format!("{called} {} value", axis.name());
+        let state = match self.state() {
+            "" => String::new(),
+            state => format!("{state}. "),
+        };
         let description = format!(
-            "{}. Drag up or right, use the arrow keys or type a value. Double-click to reset.",
+            "{state}{}. Drag up or right, use the arrow keys or type a value. Double-click to reset.",
             setting.name
         );
         moveable(face, id, target, t)
@@ -171,7 +195,7 @@ impl<'a> AxisView<'a> {
             .on_set_value(move |w: &mut Window, to, _| target.number(w, to))
     }
 
-    fn dial(&self, part: Id, called: &str, signal: Color, t: &Theme) -> El {
+    fn dial(&self, w: &Window, part: Id, called: &str, signal: Color, t: &Theme) -> El {
         let at = self.share();
         let face = canvas(dial::knob((0., at), (at, at), signal, t)).size(dial::SIDE, dial::SIDE);
         let label = col()
@@ -185,7 +209,7 @@ impl<'a> AxisView<'a> {
                     .truncate(),
             )
             .child(text(&self.words).font(t.label()).color(t.text).truncate());
-        self.slider(
+        let slider = self.slider(
             part,
             called,
             row()
@@ -198,11 +222,18 @@ impl<'a> AxisView<'a> {
                 .child(face)
                 .child(label),
             t,
-        )
+        );
+        // Under the value, and not a part of what can be dragged.
+        let mode = self.mode(w, t);
+        el().w_full()
+            .h(HEIGHT)
+            .child(slider)
+            .children(mode.map(|mode| mode.absolute(dial::SIDE, HEIGHT - 24.)))
     }
 }
 
 fn selector(
+    w: &Window,
     d: &Device,
     called: &str,
     axis: Axis,
@@ -236,12 +267,20 @@ fn selector(
         .child(shape::unfolded(t.quiet))
         .on_press(move |w: &mut Window, tx: &mut Tx| w.open_menu(Menu::Axis(part, axis), tx));
     let readout = if let Some(v) = v {
+        let mode = v.mode(w, t);
+        // `-1200 cents` has to fit beside `Return`.
+        let (wide, inside, font) = if mode.is_some() {
+            let wide = STRIP - MODE - 2.;
+            (wide, wide, theme::small())
+        } else {
+            (STRIP, STRIP - 6., t.label())
+        };
         let track = el()
-            .size(STRIP, 2.)
+            .size(wide, 2.)
             .fill(t.on)
-            .child(el().size(STRIP * v.share(), 2.).fill(signal));
+            .child(el().size(wide * v.share(), 2.).fill(signal));
         let face = col()
-            .w(STRIP)
+            .w(wide)
             .h(22.)
             .items_center()
             .justify_center()
@@ -250,13 +289,18 @@ fn selector(
             .clip_rounded(t.edge(2.))
             .child(
                 text(&v.words)
-                    .font(t.label())
+                    .font(font)
                     .color(t.text)
                     .truncate()
-                    .max_w(STRIP - 6.),
+                    .max_w(inside),
             )
             .child(track.absolute(0., 20.));
-        v.slider(part, called, face, t)
+        row()
+            .w(STRIP)
+            .gap(2.)
+            .items_center()
+            .child(v.slider(part, called, face, t).help(v.words.as_str()))
+            .children(mode)
     } else {
         el().size(STRIP, 22.)
             .fill(t.well)
@@ -297,7 +341,7 @@ pub(super) fn view(
             .iter()
             .flatten()
             .next()
-            .map(|v| v.dial(part, called, signal, t));
+            .map(|v| v.dial(w, part, called, signal, t));
     }
     let shares = views.each_ref().map(|v| v.as_ref().map(AxisView::share));
     let mut face = el()
@@ -308,7 +352,14 @@ pub(super) fn view(
         let values = views
             .iter()
             .flatten()
-            .map(|v| format!("{} {} {}", v.axis.name(), v.knob.setting.name, v.words))
+            .map(|v| {
+                let state = match v.state() {
+                    "" => String::new(),
+                    state => format!(", {}", state.to_lowercase()),
+                };
+                let name = &v.knob.setting.name;
+                format!("{} {name} {}{state}", v.axis.name(), v.words)
+            })
             .collect::<Vec<_>>()
             .join(", ");
         face = moveable(face, format!("pad-{}", part.get()), target, t)
@@ -327,7 +378,7 @@ pub(super) fn view(
     }
     let controls = col().gap(4.).children(
         [Axis::X, Axis::Y]
-            .map(|axis| selector(d, called, axis, views[axis.index()].as_ref(), signal, t)),
+            .map(|axis| selector(w, d, called, axis, views[axis.index()].as_ref(), signal, t)),
     );
     Some(
         row()

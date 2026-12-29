@@ -202,3 +202,167 @@ fn a_result_keeps_keyboard_focus_when_an_edit_changes_its_destination() {
     d.key(Key::Enter, Mods::NONE);
     assert_eq!(d.get("Devices of Bass").value, format!("{bass}, Echo"));
 }
+
+#[test]
+fn a_held_chain_target_cannot_add_an_effect_to_the_next_chain() {
+    let mut d = gap();
+    d.click("Devices of Drums");
+    let [left, top, width, height] = d.get("Add Echo to Drums").bounds;
+    // Both targets cover this point, so leaving the old bounds cannot save us.
+    let (x, y) = (left + 0.15 * width, top + height / 2.);
+    let before = d.screen.state.studio.project().clone();
+    d.screen.pointer_down(x, y);
+    d.screen.state.show_devices(2);
+    d.screen.frame(0.);
+    let [left, top, width, height] = d.get("Add Echo to Mix").bounds;
+    assert!((left..left + width).contains(&x) && (top..top + height).contains(&y));
+    d.screen.pointer_up(x, y);
+    d.screen.frame(0.);
+    assert_eq!(d.get("Devices of Mix").value, "Soft clipper");
+    assert_eq!(d.screen.state.studio.project(), &before);
+}
+
+#[test]
+fn an_edit_cancels_a_press_on_the_new_track_target() {
+    let mut d = gap();
+    let target = "Drop device on a new track";
+    let (x, y) = centre(&d, target);
+    d.screen.pointer_down(x, y);
+    change(&mut d);
+    let before = d.screen.state.studio.project().clone();
+    d.screen.pointer_up(x, y);
+    d.screen.frame(0.);
+    assert_eq!(d.screen.state.studio.project().tracks.len(), 2);
+    assert_eq!(d.screen.state.studio.project(), &before);
+    d.click(target);
+    assert_eq!(d.get("Devices of Echo").value, "Echo");
+}
+
+#[test]
+fn undo_keeps_return_on_the_same_footer_action() {
+    for (from, to) in [
+        (INSERT, "Add to Bass"),
+        ("New track with Echo", "New track with Echo"),
+    ] {
+        let mut d = ready_to_undo();
+        let bass = d.get("Devices of Bass").value;
+        focus(&mut d, from);
+        d.key(Key::Command('z'), Mods::CMD);
+        assert!(d.get(to).focused, "{to}");
+        d.key(Key::Enter, Mods::NONE);
+        if from == INSERT {
+            assert_eq!(d.get("Devices of Bass").value, format!("{bass}, Echo"));
+        } else {
+            assert_eq!(d.get("Devices of Echo").value, "Echo");
+            assert_eq!(d.get("Devices of Bass").value, bass);
+        }
+    }
+}
+
+#[test]
+fn a_change_of_chain_refreshes_the_view_without_a_click() {
+    let mut d = gap();
+    d.screen.state.show_devices(2);
+    d.screen.frame(0.);
+    assert!(d.find(INSERT).is_none());
+    d.get("Add to Mix");
+    assert!(!d.screen.state.look(), "one change needs only one redraw");
+}
+
+#[test]
+fn an_edit_cancels_a_press_on_an_insertion_point() {
+    let mut d = gap();
+    let (x, y) = centre(&d, "Insert after Bass 1");
+    d.screen.pointer_down(x, y);
+    change(&mut d);
+    d.screen.pointer_up(x, y);
+    d.screen.frame(0.);
+    assert_eq!(d.get(SEARCH).value, "echo");
+    d.get("Add to Bass");
+}
+
+#[test]
+fn new_track_keeps_focus_when_it_becomes_the_only_action() {
+    let mut d = gap();
+    focus(&mut d, "New track with Echo");
+    d.screen.state.act(Command::Edit(Edit::RemoveTrack(1)));
+    d.screen.frame(0.);
+    assert!(d.get("New track with Echo").focused);
+    d.key(Key::Enter, Mods::NONE);
+    assert_eq!(d.get("Devices of Echo").value, "Echo");
+}
+
+fn ready_to_undo() -> Desk {
+    let mut d = gap();
+    change(&mut d);
+    d.click("Insert after Bass 1");
+    d.letters("echo");
+    d
+}
+
+fn focus(d: &mut Desk, name: &str) {
+    use rune::a11y::Action;
+    let target = d.get(name);
+    assert!(
+        d.screen
+            .accessibility_action_by_role(&target.role, name, Action::Focus, None)
+            .expect("a focusable control")
+    );
+    d.screen.frame(0.);
+    assert!(d.get(name).focused, "before undo: {name}");
+}
+
+#[test]
+fn return_directly_after_a_shortcut_still_loads_the_choice() {
+    use rune::KeyEvent;
+    for (from, key, mods) in [
+        (INSERT, Key::Command('z'), Mods::CMD),
+        (ECHO, Key::Command('z'), Mods::CMD),
+        ("Add Echo to Bass", Key::Command('z'), Mods::CMD),
+        ("Add Echo to Bass", Key::Text("l".into()), Mods::NONE),
+    ] {
+        let mut d = ready_to_undo();
+        let bass = d.get("Devices of Bass").value;
+        focus(&mut d, from);
+        let before = d.screen.state.studio.project().region.on;
+        d.screen.key(KeyEvent { key, mods });
+        d.screen.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::NONE,
+        });
+        d.screen.frame(0.);
+        assert_ne!(d.screen.state.studio.project().region.on, before, "{from}");
+        assert_eq!(
+            d.get("Devices of Bass").value,
+            format!("{bass}, Echo"),
+            "{from}"
+        );
+    }
+}
+
+#[test]
+fn undo_keeps_focus_on_the_selected_chain_or_track_target() {
+    for button in [
+        "Add Echo to Bass",
+        "Drop device on a new track",
+        "Insert after Bass 1",
+    ] {
+        let mut d = ready_to_undo();
+        focus(&mut d, button);
+        d.key(Key::Command('z'), Mods::CMD);
+        assert!(d.get(button).focused, "after Undo: {button}");
+    }
+}
+
+#[test]
+fn replace_never_follows_focus_to_another_instrument() {
+    let mut d = instruments(jam());
+    d.click("Devices of Bass");
+    d.click(OPEN);
+    d.letters("kick");
+    focus(&mut d, "Replace Bass 1");
+    d.screen.state.show_devices(0);
+    d.screen.frame(0.);
+    assert!(!d.get("Replace Kick 1").focused);
+    assert!(d.get("Kick, Built-in, Instrument").focused);
+}

@@ -379,9 +379,18 @@ fn footer(w: &Window, t: &Theme) -> El {
     let version = b.version;
     let (first, other) = place::actions(w, item);
     let primary = first.map_or_else(|| "Choose a position".into(), |p| p.label(w));
+    let action_name = |dest: Option<place::Place>, name: &str| {
+        if matches!(dest, Some(place::Place::New)) {
+            format!("New track with {}", item.name())
+        } else {
+            name.to_owned()
+        }
+    };
     let other = other.map(|dest| {
         let name = dest.label(w);
-        button(&format!("library-also-{version}-{at}"), &name, t)
+        let label = action_name(Some(dest), &name);
+        button(&b.pick().action(w, dest), &label, t)
+            .help(label.as_str())
             .px(6.)
             .shrink()
             .child(word(&name, t.text, t))
@@ -392,12 +401,9 @@ fn footer(w: &Window, t: &Theme) -> El {
                 }
             })
     });
-    let label = if matches!(first, Some(place::Place::New)) {
-        format!("New track with {}", item.name())
-    } else {
-        primary.clone()
-    };
-    let use_it = button(&format!("library-use-{version}-{at}"), &label, t)
+    let label = action_name(first, &primary);
+    let id = first.map_or_else(|| "library-choose".into(), |p| b.pick().action(w, p));
+    let use_it = button(&id, &label, t)
         .help(label.as_str())
         .px(7.)
         .grow(1.)
@@ -434,7 +440,7 @@ pub(crate) fn width(w: &Window, whole: f32) -> f32 {
 pub(crate) fn dock(w: &Window, width: f32, t: &Theme) -> El {
     let foot = footer(w, t);
     col()
-        .key("library")
+        .key(super::DOCK)
         .w(width)
         .h_full()
         .fill(t.panel)

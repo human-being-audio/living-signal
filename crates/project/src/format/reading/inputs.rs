@@ -18,8 +18,9 @@ impl Reader<'_> {
         let mut unknown = owned(unknown);
         let xy = Device::read_axes(&mut unknown);
         if unknown.contains_key("xy") {
-            self.mends
-                .add(format!("X/Y controls on {track} that can't be read"));
+            self.mends.keep(format!(
+                "X/Y controls on {track} that can't be read, which are kept"
+            ));
         }
         let mut device = Device {
             xy,

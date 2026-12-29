@@ -234,7 +234,7 @@ impl Window {
     }
 
     /// A song can change between commands, for example when Stop finishes an Open.
-    fn hear(&mut self) {
+    fn hear(&mut self) -> bool {
         self.studio.look();
         self.follow_bounce();
         if self.parts_at != self.studio.news() {
@@ -253,7 +253,6 @@ impl Window {
         devices::pad::observe(self);
         self.takes.look(&self.studio);
         self.browser.observe(&self.studio);
-        self.observe_library();
         crate::sampler::observe(self);
         crate::comping::observe(self);
         self.tidy_sound_edits();
@@ -261,6 +260,7 @@ impl Window {
         self.tidy_transients();
         self.tidy_slices();
         self.tidy_crossfade();
+        self.observe_library()
     }
 
     pub(crate) fn switch_loop(&mut self) {
@@ -361,7 +361,7 @@ impl Window {
     /// See what has happened. `true` if the view needs rebuilding.
     pub fn look(&mut self) -> bool {
         let measuring = self.measuring_pitch();
-        self.hear();
+        let browser_changed = self.hear();
         self.scopes.look(&self.studio, self.chain);
         self.spectra.look(&self.studio, self.chain);
         self.progress.resize_with(self.size().0, || Live::new(0.0));
@@ -397,7 +397,8 @@ impl Window {
         let exporting = [self.studio.exporting(), self.studio.bouncing()];
         self.sounding = self.heard_clips();
         let seen = (still, bar, news, exporting, self.sounding.clone());
-        let mut changed = seen != self.seen || measuring != self.measuring_pitch();
+        let mut changed =
+            browser_changed || seen != self.seen || measuring != self.measuring_pitch();
         self.seen = seen;
         if let Some(before) = &mut self.buffers {
             let now = transport::Buffers::of(&self.studio);
@@ -493,7 +494,7 @@ pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     changed |= window.show_added_clip(tx);
     changed |= window.takes.look_again(&window.studio, tx.clock());
     window.takes.keep_focus(tx);
-    window.library.keep_focus(tx);
+    window.keep_library_focus(tx);
     // A plugin had no use for these. They do here what they always do.
     for Press {
         text,

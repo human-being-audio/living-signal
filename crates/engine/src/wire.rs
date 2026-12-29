@@ -69,12 +69,39 @@ pub(crate) struct Wire {
 
 impl Wire {
     pub(crate) fn new(wait: Latency, room: usize) -> Self {
+        // Every sent event is inside this block. Without a wait none can
+        // spill into the next one, even when the sender fills its output.
+        let room = if wait == Latency::ZERO { 0 } else { room };
         Self {
             wait,
-            ring: vec![SILENCE; wait.get() as usize + 1].into(),
+            ring: vec![SILENCE; wait.get() as usize].into(),
             head: 0,
             waiting: VecDeque::with_capacity(room),
             room,
+        }
+    }
+
+    fn audio(&mut self, sent: &[Frame], heard: &mut [Frame]) {
+        // Any input that comes due in this block goes straight through.
+        // For a wire with no wait this is the entire block.
+        let held = self.ring.len().min(sent.len());
+        let (past, present) = heard.split_at_mut(held);
+        let (through, keep) = sent.split_at(present.len());
+        present.copy_from_slice(through);
+
+        // Replace exactly as many old frames as we play with the last
+        // frames of the input. At most two pieces, even for a short wait.
+        let mut at = 0;
+        while at < held {
+            let count = (held - at).min(self.ring.len() - self.head);
+            let saved = &mut self.ring[self.head..self.head + count];
+            past[at..at + count].copy_from_slice(saved);
+            saved.copy_from_slice(&keep[at..at + count]);
+            self.head += count;
+            if self.head == self.ring.len() {
+                self.head = 0;
+            }
+            at += count;
         }
     }
 
@@ -85,13 +112,9 @@ impl Wire {
         sent: &Signal,
         heard: &mut Signal,
     ) -> Result<(), OutOfRange> {
-        heard.clear(block);
         let len = block.len() as usize;
-        for (heard, &sample) in heard.audio[..len].iter_mut().zip(&sent.audio[..len]) {
-            self.ring[self.head] = sample;
-            self.head = (self.head + 1) % self.ring.len();
-            *heard = self.ring[self.head];
-        }
+        self.audio(&sent.audio[..len], &mut heard.audio[..len]);
+        heard.events.clear();
         while let Some(&(due, event)) = self.waiting.front() {
             let Some(at) = block.offset_of(due) else {
                 break;
@@ -166,3 +189,6 @@ impl Feed {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -467,21 +467,24 @@ pub(crate) fn width(w: &Window, whole: f32) -> f32 {
 }
 
 pub(crate) fn dock(w: &Window, width: f32, t: &Theme) -> El {
+    let dock = col().key(super::DOCK).w(width).h_full();
     if let Some(report) = &w.library.report {
-        return report.view(w, width, t);
+        return dock.child(report.view(w, width, t));
     }
     let foot = footer(w, t);
-    col()
-        .key(super::DOCK)
-        .w(width)
-        .h_full()
-        .fill(t.panel)
-        .border_sides([0., 1., 0., 0.], t.line)
-        .role("region")
-        .label("Device collection")
-        .child(header(w, t))
-        .child(results(w, t))
-        .child(col().w_full().px(9.).py(6.).child(foot))
+    dock.child(
+        col()
+            .key("device-collection")
+            .w(width)
+            .h_full()
+            .fill(t.panel)
+            .border_sides([0., 1., 0., 0.], t.line)
+            .role("region")
+            .label("Device collection")
+            .child(header(w, t))
+            .child(results(w, t))
+            .child(col().w_full().px(9.).py(6.).child(foot)),
+    )
 }
 
 /// The compact chooser and the full browser share the player's query.

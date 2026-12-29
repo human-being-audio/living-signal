@@ -302,15 +302,19 @@ without a host says so and cannot offer a rescan. See
 [starting with a device](proposals/device-browser.md).
 
 On a missing plugin, **VST3 scan** or **CLAP scan** shows the scan
-for its format in the device browser. The saved format and ID identify an installation.
+for its format in the device browser. Match the saved format, ID and role.
+Show a failed start separately from a successful scan.
 Show files that failed separately from the device. A filename alone
 cannot say which devices it contains. Keep **Rescan plugins** on a
 fixed control. **Back** or Escape returns to the same device and
 restores the previous search. Switching chains retires the report.
 Opening details never starts a scan or changes the song. Tab from
-**Back** to the results. Page Down and Page Up scroll through them.
+**Back** to the results. Up and Down scroll a line. Page Down and
+Page Up scroll a page. Home and End go to the first and last page.
 If the scan button disappears as the plugin becomes available, keep
-keyboard focus on its device.
+keyboard focus on its device. Undo from within the report returns to
+the same device if it remains in the chain. If it has gone, return to
+**Device browser**.
 
 While the focus is in the device browser, editing keys belong there.
 Keep the notes, selected clips and edit grid as they are. Tab moves

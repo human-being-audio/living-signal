@@ -265,10 +265,15 @@ fn the_keyboard_can_read_past_the_first_page_of_scan_failures() {
     assert_eq!(top(&d), 0.);
     d.key(Key::Tab, Mods::NONE);
     assert!(d.get("Plugin scan results").focused);
+    d.key(Key::Down, Mods::NONE);
+    let step = top(&d);
+    assert!(step > 0.);
+    d.key(Key::Up, Mods::NONE);
+    assert_eq!(top(&d), 0.);
     d.key(Key::PageDown, Mods::NONE);
     d.wait(480);
     let page = top(&d);
-    assert!(page > 0.);
+    assert!(page > step);
     d.key(Key::End, Mods::NONE);
     let last = top(&d);
     assert!(last > page);
@@ -280,4 +285,102 @@ fn the_keyboard_can_read_past_the_first_page_of_scan_failures() {
     d.key(Key::Escape, Mods::NONE);
     assert!(d.get("Ghost 1").focused);
     assert_eq!(rack.scans(), 0);
+}
+
+#[test]
+fn undo_from_the_report_returns_to_the_device_after_a_chain_edit() {
+    for previously_open in [false, true] {
+        for control in [BACK, SCAN, "Plugin scan results"] {
+            let (mut d, rack) = playroom();
+            d.click("New device");
+            d.letters("drive");
+            d.key(Key::Enter, Mods::NONE);
+            d.wait(480);
+            d.get("Drive 3");
+            if previously_open {
+                d.click(OPEN);
+                d.letters("ghost");
+            }
+            d.click(INST);
+            match control {
+                SCAN => focus(&mut d, SCAN),
+                BACK => {}
+                _ => d.key(Key::Tab, Mods::NONE),
+            }
+            assert!(d.get(control).focused);
+            d.key(Key::Command('z'), Mods::CMD);
+            d.wait(480);
+            assert!(d.find(BACK).is_none());
+            assert!(d.find("Drive 3").is_none());
+            if previously_open {
+                assert_eq!(d.get(SEARCH).value, "ghost");
+            } else {
+                assert!(d.find(SEARCH).is_none());
+            }
+            assert!(d.get("Ghost 1").focused);
+            assert_eq!(rack.scans(), 0);
+            assert_eq!(rack.shown(), Vec::<String>::new());
+        }
+    }
+}
+
+#[test]
+fn deleting_the_focused_scan_button_cannot_pass_return_to_its_neighbour() {
+    for report in [false, true] {
+        let (mut d, rack) = playroom();
+        d.screen
+            .state
+            .act(studio::Command::Edit(project::Edit::Chain {
+                track: 1,
+                change: project::Chain::Remove(1),
+            }));
+        d.wait(480);
+        d.key(Key::Command('z'), Mods::CMD);
+        d.wait(480);
+        if report {
+            d.click(EFFECT);
+        } else {
+            focus(&mut d, EFFECT);
+        }
+        d.key(
+            Key::Command('z'),
+            Mods {
+                cmd: true,
+                shift: true,
+                ..Mods::NONE
+            },
+        );
+        d.wait(480);
+        assert!(d.find(EFFECT).is_none());
+        assert!(d.get(OPEN).focused);
+        assert_eq!(rack.scans(), 0);
+    }
+}
+
+#[test]
+fn an_effect_cannot_stand_in_for_the_missing_instrument() {
+    let (mut d, rack) = playroom();
+    d.click(INST);
+    let mut wrong = listed(Format::Vst3, "same");
+    wrong.is_instrument = false;
+    rack.finish_scan(vec![wrong], vec![]);
+    d.wait(480);
+    d.get("No matching installation");
+    assert!(d.find("Found in catalog").is_none());
+    assert!(d.get(BACK).focused);
+    assert_eq!(rack.shown(), Vec::<String>::new());
+}
+
+#[test]
+fn finding_a_file_and_starting_its_plugin_are_separate_results() {
+    let (mut d, rack) = playroom();
+    d.click(INST);
+    rack.finish_scan(vec![listed(Format::Vst3, "same")], vec![]);
+    rack.set(Format::Vst3, "Ghost", &Condition::Stopped("Crashed".into()));
+    d.wait(480);
+    d.get("Found in catalog");
+    d.get("Plugin stopped. Crashed");
+    d.get("Start Ghost 1 again");
+    assert!(d.get(BACK).focused);
+    assert_eq!(rack.shown(), Vec::<String>::new());
 }

@@ -1,7 +1,7 @@
 //! A file that failed inspection cannot tell us which devices it contains.
 //! Keep the saved device and the scan's file names separate.
 use super::{
-    DOCK, Family, Window, close,
+    Family, Window, close,
     panel::{rescan, word},
 };
 use crate::{theme::Theme, transport::button, window::Stage};
@@ -11,13 +11,14 @@ use studio::{Condition, GivenUp};
 
 const FILES: &str = "scan-files";
 const SCAN: &str = "scan-details-";
+const RETRY: &str = "scan-retry";
 const BACK: &str = "scan-back";
 
 pub(super) struct Report {
     pub(super) was_open: bool,
     track: usize,
     at: usize,
-    device: Id,
+    pub(super) device: Id,
     label: String,
     format: Format,
     instrument: bool,
@@ -46,6 +47,7 @@ pub(crate) fn details(w: &Window, track: usize, at: usize, label: &str, t: &Them
     });
     Some(
         row()
+            .key("missing-plugin")
             .items_center()
             .gap(5.)
             .child(crate::transport::word("Missing", t))
@@ -53,28 +55,45 @@ pub(crate) fn details(w: &Window, track: usize, at: usize, label: &str, t: &Them
     )
 }
 
-/// A successful scan removes the button. Keep Return away from the
-/// neighbouring command that would replace this device.
-pub(super) fn keep_focus(w: &Window, tx: &mut Tx) {
-    let Some(id) = tx.focused().and_then(|key| key.strip_prefix(SCAN)) else {
-        return;
-    };
-    let Ok(number) = u64::from_str_radix(id, 16) else {
-        return;
-    };
-    let Some(track) = w.chain else { return };
-    let Some(strip) = w.studio.project().strip(track) else {
-        return;
-    };
-    if let Some(at) = strip
+fn position(w: &Window, id: Id) -> Option<(usize, usize)> {
+    let track = w.chain?;
+    let strip = w.studio.project().strip(track)?;
+    let at = strip
         .devices
         .iter()
-        .position(|d| d.id.get() == number && d.layer == w.layer)
-        && w.studio.condition(track, at) != Some(Condition::Missing)
+        .position(|d| d.id == id && d.layer == w.layer)?;
+    Some((track, at))
+}
+
+fn return_to_card(w: &Window, id: Id, tx: &mut Tx) {
+    if let Some((track, at)) = position(w, id)
         && let Some(card) = w.device_key(track, at)
     {
         tx.focus(card.clone(), true);
         tx.scroll_into_view_in("chain", card);
+    } else {
+        tx.focus(super::TOGGLE, true);
+    }
+}
+
+/// A scan can remove a button. An edit can retire the report or its
+/// device. Don't give Return to a neighbouring command in either case.
+pub(super) fn keep_focus(w: &mut Window, tx: &mut Tx) {
+    let retired = w.library.retired.take();
+    let Some(key) = tx.focused() else { return };
+    if matches!(key, BACK | FILES | RETRY) {
+        if let Some(device) = retired {
+            return_to_card(w, device, tx);
+        }
+    } else if let Some(raw) = key.strip_prefix(SCAN)
+        && let Ok(number) = u64::from_str_radix(raw, 16)
+    {
+        let id = Id::numbered(number);
+        let missing = position(w, id)
+            .is_some_and(|(track, at)| w.studio.condition(track, at) == Some(Condition::Missing));
+        if !missing {
+            return_to_card(w, id, tx);
+        }
     }
 }
 
@@ -127,21 +146,7 @@ pub(super) fn back(w: &mut Window, tx: &mut Tx) -> bool {
         return false;
     };
     w.library.open = report.was_open;
-    if w.chain == Some(report.track)
-        && let Some(device) = w
-            .studio
-            .project()
-            .strip(report.track)
-            .and_then(|s| s.devices.get(report.at))
-        && device.id == report.device
-        && device.layer == w.layer
-        && let Some(card) = w.device_key(report.track, report.at)
-    {
-        tx.focus(card.clone(), true);
-        tx.scroll_into_view_in("chain", card);
-    } else {
-        tx.focus(super::TOGGLE, true);
-    }
+    return_to_card(w, report.device, tx);
     true
 }
 
@@ -200,6 +205,8 @@ impl Report {
                     return false;
                 }
                 match key.key {
+                    Key::Up => tx.scroll_by_f64(FILES, None, Some(-40.)),
+                    Key::Down => tx.scroll_by_f64(FILES, None, Some(40.)),
                     Key::PageUp => tx.scroll_page(FILES, -1),
                     Key::PageDown => tx.scroll_page(FILES, 1),
                     Key::Home => tx.scroll_to_y(FILES, 0.),
@@ -218,11 +225,9 @@ impl Report {
         if !w.studio.hosts_plugins() {
             return list.child(notice("No plugin host in this rehearsal", t));
         }
-        let found = w
-            .studio
-            .plugins()
-            .iter()
-            .any(|p| p.format == self.format && p.id == self.id);
+        let found = w.studio.plugins().iter().any(|p| {
+            p.format == self.format && p.id == self.id && p.is_instrument == self.instrument
+        });
         let status = if w.studio.finding_plugins() {
             "Finding plugins…"
         } else if found {
@@ -237,6 +242,9 @@ impl Report {
                 .label(status)
                 .child(text(status).font(t.title()).color(t.text).w_full().wrap()),
         );
+        if let Some(Condition::Stopped(why)) = w.studio.condition(self.track, self.at) {
+            list = list.child(notice(&format!("Plugin stopped. {why}"), t));
+        }
         if !found && !w.studio.finding_plugins() {
             let help = format!(
                 "Check that the {} version is installed, then rescan.",
@@ -298,9 +306,9 @@ impl Report {
             .items_center()
             .child(word(&title, t.quiet, t))
             .child(el().grow(1.))
-            .children(rescan(w, t, "scan-retry").map(|b| b.fill(t.control)));
+            .children(rescan(w, t, RETRY).map(|b| b.fill(t.control)));
         col()
-            .key(DOCK)
+            .key("scan-report")
             .w(width)
             .h_full()
             .fill(t.panel)

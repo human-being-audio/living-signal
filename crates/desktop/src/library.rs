@@ -93,6 +93,7 @@ pub(crate) struct Library {
     context: place::Context,
     restore: Option<focus::Pick>,
     report: Option<report::Report>,
+    retired: Option<project::Id>,
 }
 
 impl Library {
@@ -137,6 +138,7 @@ impl Window {
         if context != b.context {
             if let Some(report) = b.report.take() {
                 b.open = report.was_open;
+                b.retired = Some(report.device);
             }
             // Keep the search and selection. Retire both the insertion point
             // and any unfinished press or drag that named the old destination.

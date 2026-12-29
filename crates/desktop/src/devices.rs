@@ -494,7 +494,7 @@ fn with_level(info: Option<El>, level: Option<El>) -> El {
         .items_center()
         .gap(2.0)
         .children(info)
-        .child(el().grow(1.0))
+        .child(el().key("level-space").grow(1.0))
         .children(level)
 }
 

@@ -51,6 +51,23 @@ storage can still remove those earlier files. Some private files can
 outlive the record that used them. A later session must not treat a
 path in a record as authority to remove the file.
 
+**Two records in one folder (LIV-159).** A second session can
+use a recording still named by the first. After replacing its own
+record the keeper checks the names in the other records, even ones
+held open. Only the private files it was already about to remove can
+be removed. It skips their songs and does not follow any of their
+paths. If a record cannot be checked it leaves the files behind.
+This protects references within one recovery folder. It does not
+search other disks or folders.
+
+**Measured** on a Mac in an optimised test build. Checking the
+references in one 9,901,775-byte record took a median of 32 ms
+over nine tries. This was the 64-track, 870-bar set below, with
+one source per track. The worker reads one record at a time under
+the [usual file bound](../SECURITY.md). The cost grows with the
+total size of the other records. An ordinary checkpoint with no
+files to retire skips the folder check entirely.
+
 ## The decision
 
 | | For | Against |

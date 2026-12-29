@@ -220,3 +220,71 @@ fn only_the_sessions_own_private_folder_can_be_removed() {
     drop(plain);
     assert!(!path.exists());
 }
+
+#[test]
+fn a_replaced_record_keeps_its_tape_after_discard_in_the_new_one() {
+    let target = Folder::passing().unwrap();
+    let vault = || Vault::open(target.path()).expect("room");
+    let room = Rehearsal::default();
+    let mut s = setup(&room);
+    s.keep_in(vault());
+    begin(&mut s, &room);
+    stop(&mut s, &room);
+    assert!(s.settle());
+    s.keep_in(vault());
+    assert!(s.settle());
+    s.act(Command::DiscardTakes);
+    s.close();
+    drop(s);
+    let mut next = setup(&Rehearsal::default());
+    let found = vault();
+    let earlier = found.lost().pop().unwrap();
+    next.resume(earlier, found);
+    capture(&mut next);
+    check_audio(&next, false);
+    next.close();
+}
+
+#[test]
+fn a_discard_after_restart_cannot_take_a_different_records_audio() {
+    let target = Folder::passing().unwrap();
+    let vault = || Vault::open(target.path()).expect("room");
+    let room = Rehearsal::default();
+    let mut s = setup(&room);
+    s.keep_in(vault());
+    begin(&mut s, &room);
+    stop(&mut s, &room);
+    assert!(s.settle());
+    s.keep_in(vault());
+    let later = Quarters::whole(132);
+    s.act(Command::Tempo(later));
+    assert!(s.settle());
+    s.close();
+    drop(s);
+
+    let mut next = setup(&room);
+    let v = vault();
+    let records = v.lost();
+    assert_eq!(records.len(), 2);
+    let second = records
+        .into_iter()
+        .find(|r| r.read().unwrap().project.speed == later)
+        .unwrap();
+    next.resume(second, v);
+    assert!(next.can_capture());
+    next.act(Command::DiscardTakes);
+    next.close();
+    drop(next);
+
+    let mut earlier = setup(&room);
+    let v = vault();
+    let first = v
+        .lost()
+        .into_iter()
+        .find(|r| r.read().unwrap().project.speed == Quarters::whole(120))
+        .unwrap();
+    earlier.resume(first, v);
+    capture(&mut earlier);
+    check_audio(&earlier, false);
+    earlier.close();
+}

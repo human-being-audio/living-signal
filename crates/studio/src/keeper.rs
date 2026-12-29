@@ -142,8 +142,7 @@ impl Keeper {
                 let done = work.write(&mut vault);
                 let end = match &done {
                     Ok(record) => {
-                        work.forget_retired();
-                        work.forget_takes(&vault);
+                        work.retire(&vault);
                         Report {
                             warning: record.warning,
                             result: work.left_out(),
@@ -395,9 +394,25 @@ impl Work {
 
     /// Called only after replacing or removing the previous copy. A failed
     /// write leaves both it and all of its files in place for the next try.
-    fn forget_retired(&mut self) {
+    fn retire(&mut self, vault: &Vault) {
+        let waiting: HashSet<_> = self.takes.all.iter().map(|take| take.label.id).collect();
+        self.unwritable.retain(|id, _| waiting.contains(id));
+        self.without_passes.retain(|id| waiting.contains(id));
+        self.only_take.retain(|id, _| waiting.contains(id));
+        if self.retired.is_empty() && self.filed.len() == waiting.len() {
+            return;
+        }
+        let files = self.retired.iter().filter(|p| !self.protected.contains(*p));
+        let ended = self
+            .filed
+            .difference(&waiting)
+            .filter(|id| !self.protected_takes.contains(*id));
+        let (files, ended) = vault.unshared(files.cloned().collect(), ended.copied().collect());
+        self.filed.retain(|id| {
+            waiting.contains(id) || ended.contains(id) && vault.forget_take(*id).is_err()
+        });
         self.retired.retain(|path| {
-            if self.protected.contains(path) {
+            if !files.contains(path) {
                 return false;
             }
             if self
@@ -414,18 +429,6 @@ impl Work {
                 std::fs::remove_file(path)
             };
             removed.is_err_and(|error| error.kind() != ErrorKind::NotFound)
-        });
-    }
-
-    /// The same for the files of takes that nobody wants any more.
-    fn forget_takes(&mut self, vault: &Vault) {
-        let waiting: HashSet<_> = self.takes.all.iter().map(|take| take.label.id).collect();
-        self.unwritable.retain(|id, _| waiting.contains(id));
-        self.without_passes.retain(|id| waiting.contains(id));
-        self.only_take.retain(|id, _| waiting.contains(id));
-        self.filed.retain(|id| {
-            waiting.contains(id)
-                || !self.protected_takes.contains(id) && vault.forget_take(*id).is_err()
         });
     }
 

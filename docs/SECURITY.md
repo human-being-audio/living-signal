@@ -262,6 +262,13 @@ that exchange needs a lock.
   Only a directory created here for this session can become an earlier
   recording folder. Never infer permission to delete a file from a path
   found in a recovery record.
+- Two recovery records in one folder can name the same recording,
+  even after restarting. Before retiring a private WAV, tape with its
+  timing file, or take, exclude files still named by another record.
+  Include records in use. On a read error or unknown record, leave
+  the files alone. Inspect references on the recovery worker only
+  when there are files to retire. Never take a name from another
+  record as a request to delete it.
 - A loop owns every recording of that run, even when the list of
   [passes](proposals/takes.md#passes-of-a-loop) fills up or the
   worker fails. On recovery, the checkpoint of a run owns every

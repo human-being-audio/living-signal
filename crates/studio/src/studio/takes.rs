@@ -61,6 +61,8 @@ pub struct Uncaptured {
     pub lost: Option<LostSound>,
     /// `Command::Capture` means this one.
     pub is_newest: bool,
+    /// Why the whole take could not be saved and which earlier part was verified.
+    pub refusal: Option<String>,
     /// If the song looped, each pass in which something was played, the newest first. They
     /// are there a moment after the take. `Command::CapturePass` captures one of them.
     pub passes: Vec<Pass>,
@@ -113,6 +115,9 @@ impl Studio {
                 bytes,
                 lost: label.lost,
                 is_newest: newest == Some(label.id),
+                refusal: label
+                    .refused
+                    .map(|hint| crate::takes::refusal(label.id, hint)),
                 passes: listed(&label.passes, name),
             });
         }
@@ -128,6 +133,7 @@ impl Studio {
         let ran = left.as_ref().and_then(|left| left.ran);
         let (take, looped) = left.map_or((None, None), |left| (Some(left.take), left.looped));
         let failed = matches!(take, Some(Err(_)));
+        let mut finished = None;
         match take {
             Some(Ok(song)) => {
                 let taken = Taken {
@@ -151,6 +157,7 @@ impl Studio {
                 // A pass list can never account for a truncated beginning.
                 let tapes = looped.iter().flat_map(|run| run.performance.recordings());
                 self.add_take(taken, song, base, tapes);
+                finished = Some(taken.id);
                 if let Some(looped) = looped {
                     self.cut(taken.id, looped);
                 }
@@ -159,7 +166,7 @@ impl Studio {
             None => {}
         }
         if let Some(keeper) = &self.keeper {
-            keeper.keep(Keep::Ended(run, self.takes.told()));
+            keeper.keep(Keep::Ended(run, self.takes.told(), finished));
             if failed {
                 keeper.keep(Keep::Preserve);
             }
@@ -207,7 +214,10 @@ impl Studio {
 
     /// Take over what waited when the program stopped.
     pub(super) fn recover_takes(&mut self, older: Vec<KeptTake>, newest: Option<Id>) {
-        for KeptTake { label, path } in older {
+        for KeptTake { mut label, path } in older {
+            if label.refused.is_some() && !matches!(path.try_exists(), Ok(false)) {
+                label.refused = None;
+            }
             let (is_newest, held) = (newest == Some(label.id), Held::File(path));
             let passes = Arc::default();
             let take = Finished {
@@ -285,7 +295,12 @@ impl Studio {
                 }
                 self.keep(&played.song, Some((chosen, &played.base)));
             }
-            Err(why) => self.problems.say_of(About::Recording, "capture", why),
+            Err(why) => {
+                if self.problems.of(About::Opening, "refused take") == Some(why.as_str()) {
+                    self.problems.forget_of(About::Opening, "refused take");
+                }
+                self.problems.say_of(About::Recording, "capture", why);
+            }
         }
     }
 
@@ -422,6 +437,7 @@ mod tests {
                 tapes: BTreeSet::from([Id::numbered(tape)]),
                 borrowed: BTreeSet::new(),
                 lost: None,
+                refused: None,
                 captured: None,
                 passes: vec![],
             };

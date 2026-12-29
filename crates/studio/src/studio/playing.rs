@@ -129,14 +129,14 @@ impl Studio {
         for reply in replies {
             self.news += 1;
             match reply {
-                Reply::Captured(take, complete) => {
+                Reply::Captured(run, ran, take, complete) => {
                     // A live Capture can write what is still sounding, while
                     // the checkpoint also needs the parts waiting for Undo.
                     // The run goes on, and hands back its own take at the end.
                     let complete = complete.map_or_else(|| take.clone(), |complete| *complete);
                     let failed = complete.as_ref().err().or(take.as_ref().err()).cloned();
                     if let Some(keeper) = &self.keeper {
-                        keeper.keep(Keep::Captured(self.last_run, complete));
+                        keeper.keep(Keep::Captured(run, complete, ran));
                     }
                     match (failed, take) {
                         (None, Ok(take)) => {

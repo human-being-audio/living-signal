@@ -70,6 +70,13 @@ when the song there has changed. Only a matching revision gives
 a recovered song its Save destination and its saved Undo step.
 Keep the hash out of the published song format.
 
+**A refused take.** A private take label may record why the full take
+could not be written and the identity of its last verified checkpoint.
+Each checkpoint and the finished take have different numbers. Tie them
+together only when the run that produced the checkpoint ends with that
+particular take. Never infer a match from file order, a date, a similar
+name or a missing file. The link cannot open, delete or own a recording.
+
 **Repeated notes in a long take.** Only the private recovery writer
 uses `note-copies` in `needs`. It may write a clip id in place of
 its `notes` array. Save always writes explicit arrays, so merging

@@ -92,6 +92,15 @@ impl Studio {
             })
         });
         self.restore(unsaved);
+        let refused = self.takes.waiting().find_map(|take| {
+            let label = &take.label;
+            label
+                .refused
+                .map(|hint| crate::takes::refusal(label.id, hint))
+        });
+        if let Some(why) = refused {
+            self.problems.say_of(About::Opening, "refused take", why);
+        }
         self.keep_from(vault, Some(source));
         self.settle();
         if first_error.is_some() {

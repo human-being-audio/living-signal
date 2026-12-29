@@ -2,7 +2,7 @@
 //! a newer song in its own locked record.
 use std::{collections::BTreeMap, io, path::PathBuf, sync::Arc};
 
-use project::{Project, Unsaved, Vault};
+use project::{Project, Refusal, RefusalReason, Unsaved, Vault};
 
 #[derive(Default, PartialEq)]
 pub(super) struct SongCopy {
@@ -88,15 +88,34 @@ impl Copies {
 pub(super) struct Unwritten {
     pub(super) why: String,
     pub(super) same_file: bool,
+    pub(super) refused: Option<Refusal>,
 }
 
 impl Unwritten {
-    pub(super) fn new(vault: &Vault, take: &super::Finished, error: &io::Error) -> Self {
+    pub(super) fn new(
+        vault: &Vault,
+        take: &super::Finished,
+        error: &io::Error,
+        checkpoint: Option<project::Taken>,
+    ) -> Self {
         let same_file = error.kind() == io::ErrorKind::NotFound
             && matches!(&take.held, super::Held::File(old) if *old == vault.kept_take(take.label.clone()).path);
+        let refused = match (&take.held, error.kind()) {
+            (super::Held::Here(_), io::ErrorKind::FileTooLarge) => Some(Refusal {
+                reason: RefusalReason::TooLarge,
+                checkpoint,
+            }),
+            (super::Held::Here(_), io::ErrorKind::InvalidData) => Some(Refusal {
+                reason: RefusalReason::Unverified,
+                checkpoint,
+            }),
+            (super::Held::File(_), io::ErrorKind::NotFound) => take.label.refused,
+            _ => None,
+        };
         Self {
             why: error.to_string(),
             same_file,
+            refused,
         }
     }
 }

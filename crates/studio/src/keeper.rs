@@ -15,6 +15,7 @@ use project::{Id, KeptTake, PendingTake, Project, Recorded, Taken, Unsaved, Vaul
 use timing::Quarters;
 
 mod copies;
+mod filing;
 
 use crate::takes::{Finished, Held, Waiting, under_way};
 use copies::{Copies, SongCopy, Unwritten};
@@ -96,9 +97,9 @@ pub(crate) enum Keep {
         Option<u64>,
     ),
     /// The same, because somebody has asked for it.
-    Captured(u64, Take),
+    Captured(u64, Take, Option<u64>),
     /// A run has ended. What was played in it is one of these now, if anything was.
-    Ended(u64, Waiting),
+    Ended(u64, Waiting, Option<Id>),
     /// There is no longer a running performance to retry. A later
     /// recording needs a separate place in the recovery folder.
     Preserve,
@@ -231,6 +232,10 @@ struct Work {
     unsaved: bool,
     /// What is being played by hand, and in which run.
     playing: Option<(u64, Take, Option<Taken>)>,
+    /// The last live checkpoint written and read back, and the run that made it.
+    verified: Option<(u64, Taken)>,
+    /// A stopped take's own number points back to its earlier checkpoint.
+    checkpoints: HashMap<Id, Taken>,
     takes: Waiting,
     /// Those that can have a file of their own.
     filed: HashSet<Id>,
@@ -300,8 +305,14 @@ impl Work {
                 let take = take_at(&song, &performance, base.as_deref(), until);
                 self.playing = Some((run, take, ran.map(under_way)));
             }
-            Keep::Captured(run, take) => self.playing = Some((run, take, None)),
-            Keep::Ended(ended, takes) => {
+            Keep::Captured(run, take, ran) => self.playing = Some((run, take, ran.map(under_way))),
+            Keep::Ended(ended, takes, finished) => {
+                if let Some((run, earlier)) = self.verified
+                    && run == ended
+                    && let Some(id) = finished
+                {
+                    self.checkpoints.insert(id, earlier);
+                }
                 self.wait_for(takes);
                 // Another can have begun since.
                 self.playing.take_if(|(run, ..)| *run <= ended);
@@ -380,9 +391,14 @@ impl Work {
         }
         let Some((next, near_limit)) = next else {
             vault.forget()?;
+            self.verified = None;
             return Ok(Receipt::default());
         };
         let near_bytes = self.keep(vault, next)?;
+        self.verified = self
+            .playing
+            .as_ref()
+            .and_then(|(run, _, which)| which.map(|taken| (*run, taken)));
         let warning = self
             .playing
             .as_ref()
@@ -428,6 +444,7 @@ impl Work {
         const LEFT: &str = "Private files are still on disk. They couldn’t be removed.";
         let waiting: HashSet<_> = self.takes.all.iter().map(|take| take.label.id).collect();
         self.unwritable.retain(|id, _| waiting.contains(id));
+        self.checkpoints.retain(|id, _| waiting.contains(id));
         self.without_passes.retain(|id| waiting.contains(id));
         self.only_take.retain(|id, _| waiting.contains(id));
         let review = std::mem::take(&mut self.review);
@@ -511,7 +528,9 @@ impl Work {
 
     /// Everything else is kept, but somebody has to know.
     fn left_out(&self) -> Result<(), String> {
-        if let Some(Unwritten { why, .. }) = self.unwritable.values().next() {
+        // Carrying an old refusal forward is not a new save failure.
+        let new_failure = |lost: &&Unwritten| !lost.same_file || lost.refused.is_none();
+        if let Some(Unwritten { why, .. }) = self.unwritable.values().find(new_failure) {
             return Err(format!("a take can't be written down: {why}"));
         }
         if let Some(why) = self.only_take.values().next() {
@@ -617,77 +636,6 @@ impl Work {
         // Leave the previous copy intact if this one could not be played.
         written.project.song(48_000).map_err(refused)?;
         Ok(written)
-    }
-
-    /// Every take that isn't in the record itself, each in a file that is there now.
-    fn write_takes(&mut self, vault: &Vault, has_own: Option<Id>) -> io::Result<Vec<KeptTake>> {
-        for take in &self.takes.all.clone() {
-            let id = take.label.id;
-            if has_own == Some(id) {
-                continue;
-            }
-            let is_whole = take.passes.all.is_empty() || !self.without_passes.contains(&id);
-            if self.unwritable.contains_key(&id) || vault.has_take(id) && is_whole {
-                continue;
-            }
-            let written = match &take.held {
-                Held::Here(played) => played
-                    .written(&take.label.tapes)
-                    .map_err(|why| io::Error::new(ErrorKind::InvalidData, why))
-                    .and_then(|(before, song)| {
-                        let passes = &take.passes;
-                        let on = passes.on.with_memories(&passes.memories);
-                        vault.keep_passes(id, &before, &song, (&on, &passes.all))
-                    }),
-                Held::File(path) => {
-                    let label = take.label.clone();
-                    let path = path.clone();
-                    vault.bring_take(&KeptTake { label, path }).map(|()| None)
-                }
-            };
-            let is_here = matches!(take.held, Held::Here(_));
-            // The newest finished take may still need Undo. Once a new
-            // performance has something to keep, it gets its own record.
-            let is_newest = self.playing.is_none()
-                && self.takes.newest == Some(id)
-                && take.label.captured.is_none();
-            let is_hopeless = |error: &io::Error| match error.kind() {
-                // Like one that failed, the newest leaves the copy that there is alone. An
-                // older one must not be in the way of whatever has happened since.
-                ErrorKind::InvalidData | ErrorKind::FileTooLarge => !(is_here && is_newest),
-                // Its file is gone. For the others it is the folder that is.
-                ErrorKind::NotFound => !is_here,
-                _ => false,
-            };
-            match written {
-                // It stays in the list, so that its recordings stay as well.
-                Err(error) if is_hopeless(&error) => {
-                    let lost = Unwritten::new(vault, take, &error);
-                    if !lost.same_file {
-                        self.preserve();
-                    }
-                    self.unwritable.insert(id, lost);
-                }
-                // Another try would end like this one.
-                written => self.only_take.extend(written?.map(|why| (id, why))),
-            }
-            if take.passes.all.is_empty() {
-                self.without_passes.insert(id);
-            } else {
-                self.without_passes.remove(&id);
-            }
-        }
-        let others = self.takes.all.iter().map(|take| &take.label);
-        let others = others.filter(|label| has_own != Some(label.id));
-        let named = others.map(|label| {
-            let mut label = label.clone();
-            // Nobody should be offered what isn't there.
-            if self.only_take.contains_key(&label.id) {
-                label.passes.clear();
-            }
-            vault.kept_take(label)
-        });
-        Ok(named.collect())
     }
 }
 

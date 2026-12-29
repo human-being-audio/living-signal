@@ -72,6 +72,22 @@ pub(crate) fn since_1970(time: SystemTime) -> u64 {
     u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// Describe a known refusal without ever substituting its earlier checkpoint.
+pub(crate) fn refusal(id: Id, hint: project::Refusal) -> String {
+    let why = match hint.reason {
+        project::RefusalReason::TooLarge => "The full take was too large to save.",
+        project::RefusalReason::Unverified => "The full take could not be verified.",
+    };
+    let Some(part) = hint.checkpoint.filter(|c| c.id != id) else {
+        return format!("{why} No earlier part was verified.");
+    };
+    let Some(ran) = part.ran else {
+        return format!("{why} An earlier part was verified in a separate recovery copy.");
+    };
+    let time = format!("{}.{:03}", ran / 1_000, ran % 1_000);
+    format!("{why} The first {time} s were verified in a separate recovery copy.")
+}
+
 /// One that is still being played, after so many milliseconds. It gets another id once it
 /// is finished.
 pub(crate) fn under_way(ran: u64) -> Taken {
@@ -99,6 +115,7 @@ impl Finished {
             tapes: tapes(&played.song, is_tape).collect(),
             borrowed: [].into(),
             lost: None,
+            refused: None,
             captured: None,
             passes: vec![],
         };
@@ -144,7 +161,14 @@ impl Finished {
                 let (label, path) = (self.label.clone(), path.clone());
                 let kept = KeptTake { label, path };
                 let read = pass.map_or_else(|| kept.read(), |number| kept.read_pass(number));
-                let read = read.map_err(|error| format!("This take can't be read: {error}"));
+                let read = read.map_err(|error| {
+                    if let Some(hint) = self.label.refused
+                        && matches!(kept.path.try_exists(), Ok(false))
+                    {
+                        return refusal(self.label.id, hint);
+                    }
+                    format!("This take can't be read: {error}")
+                });
                 let (before, after) = read?;
                 (before, after, None)
             }

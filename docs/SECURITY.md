@@ -153,6 +153,12 @@ These look like good security and would make a worse DAW. Don't add them.
   attach a stale take to these edits or give that record a tape to
   retire. Keep signalling failure for the take. See [recovery after a
   refusal](proposals/takes.md#recovery-after-a-refusal).
+- Only a failed size or read-back check on a finished take still in
+  memory can mark its label as refused. Keep temporary storage errors
+  retryable. Store the kind of refusal and, when known, a checkpoint
+  number and timing. Never store an operating system error or a path
+  there. This hint confers no right to a file. Validate any recovery
+  the player selects as a separate record.
 - A take can repeat a short clip many times. When copying extra file fields into new clips, charge for the encoded bytes before reading them and each value after parsing, including the bytes of strings and numbers. All the sources share the project expansion limit. Failure leaves the take in memory and the previous recovery copy on disk.
 - For [repeated notes](ARCHITECTURE.md#the-song-file), check every
   reference before expanding the first one. Require a unique source

@@ -342,6 +342,17 @@ tests, play three bars, exceed the field or byte limit at four and
 stop. Launch again. A restart during bar four of this second run must
 offer both three-bar checkpoints. Check the files before Stop.
 
+When a finished take is too large to keep on its own, report that
+refusal separately from a lost file. The keeper can name the last
+checkpoint that it wrote and read back for that run, including a live
+Capture. Record its own take number and, if known, the duration at
+that checkpoint. Never treat three bars as four. Only the player's
+explicit choice of an earlier performance can recover those bars.
+A first failed write has no checkpoint to offer. The same limits apply
+and the song, the recording and the transport stay where they were.
+[Recovery tests](../crates/studio/tests/recovery/long.rs) use a 190 KiB
+limit and two consecutive restarts.
+
 For the 64-track example, give each of the fifteen certain notes an
 extra field `{"x":true}`. Unpacking it costs three units for the encoded
 text, the key and the value together. A bar costs 64 × 15 × 3 = 2,880.

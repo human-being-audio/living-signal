@@ -225,6 +225,7 @@ fn a_note_has_the_same_number_in_every_file() {
         tapes: [].into(),
         borrowed: [].into(),
         lost: None,
+        refused: None,
         captured: None,
         passes: vec![],
     };

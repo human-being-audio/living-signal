@@ -105,6 +105,7 @@ fn main() {
             tapes: [Id::new()].into(),
             borrowed: [].into(),
             lost: None,
+            refused: None,
             captured: None,
             passes: vec![],
         };

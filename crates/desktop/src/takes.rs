@@ -390,6 +390,7 @@ fn line(
         Some(&tracks),
         bytes.as_ref(),
         lost.as_ref(),
+        take.refusal.as_ref(),
     ];
     let about: Vec<_> = about.into_iter().flatten().map(String::as_str).collect();
     let about = about.join(" · ");
@@ -429,7 +430,11 @@ fn line(
         bytes.as_deref()
     };
     facts = facts.children(beside.map(|beside| word(beside, theme)));
-    let why = window.takes.why(id, None).map(|why| reason(why, theme));
+    let why = window
+        .takes
+        .why(id, None)
+        .or(take.refusal.as_deref())
+        .map(|why| reason(why, theme));
     // The lines of the take itself are seen as well.
     let own = 2 + usize::from(lost.is_some());
     let room = seen(height).saturating_sub(own);

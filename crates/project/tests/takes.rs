@@ -64,6 +64,7 @@ fn label(id: Id) -> Label {
         tapes: [Id::numbered(u64::MAX), Id::numbered(12)].into(),
         borrowed: [].into(),
         lost: None,
+        refused: None,
         captured: None,
         passes: vec![],
     }
@@ -284,4 +285,44 @@ fn a_take_goes_along_to_another_folder() {
     let gone = to.bring_take(&take).unwrap_err();
     assert_eq!(gone.kind(), std::io::ErrorKind::NotFound);
     assert!(to.has_take(id), "nothing is lost over it");
+}
+
+#[test]
+fn an_unknown_or_broken_refusal_never_hides_a_readable_take_or_its_recordings() {
+    let folder = Folder::new("damaged-refusal");
+    let vault = Vault::open(&folder.0).unwrap();
+    let on = song();
+    let after = played(&on, 8);
+    let mut older = label(Id::new());
+    vault.keep_take(older.id, &on, &after).unwrap();
+    let plain = older.clone();
+    older.refused = Some(project::Refusal {
+        reason: project::RefusalReason::TooLarge,
+        checkpoint: Some(project::Taken {
+            id: Id::new(),
+            played: 45,
+            ran: Some(1234),
+        }),
+    });
+    vault
+        .keep(&unsaved(on.clone(), vec![vault.kept_take(older)]))
+        .unwrap();
+    let record = folder.files("kept").pop().unwrap();
+    drop(vault);
+    let good = fs::read_to_string(&record).unwrap();
+    let next = Vault::open(&folder.0).unwrap();
+    for (was, now) in [
+        ("too-large", "unknown"),
+        ("\"ran\":1234", "\"ran\":[]"),
+        ("\"refused\":{", "\"refused\":null,\"irrelevant\":{"),
+    ] {
+        assert!(good.contains(was), "{was}");
+        fs::write(&record, good.replace(was, now)).unwrap();
+        let work = next.lost().pop().unwrap().read().unwrap();
+        assert_eq!(work.takes.len(), 1);
+        assert_eq!(work.takes[0].label, plain);
+        let (song, take) = work.takes[0].read().unwrap();
+        assert_eq!(song, on);
+        assert_eq!(take.tracks[0].placements, after.tracks[0].placements);
+    }
 }

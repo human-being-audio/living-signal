@@ -565,6 +565,14 @@ leave focus alone and make the same words available to a screen reader.
 Clear the warning when the run ends. A failed checkpoint is a separate
 problem and must still be reported.
 
+**When a full take could not be saved.** Keep Capture available while
+the whole take is in memory. After reopening, say “The full take was
+too large to save.” or “The full take could not be verified.” If the
+keeper wrote a checkpoint of that performance, say how long it ran
+when known. Otherwise say “No earlier part was verified.” Use the
+same words in Takes, Problems and the spoken result of Capture. Never
+show these messages just because a file is missing.
+
 Open waits for the newest uncaptured take. Stop if still playing, use Capture, then Save or Undo before opening another song. [Older takes](proposals/takes.md#what-is-built) stay with their own song. A failed Capture keeps the take available to try again. If a later edit overlaps the take or removes a track or control it needs, explain how to undo it. Recovery opens the latest version. Undo of `Later edit` returns to the version that can take the performance. Open doesn't wait for sounds that are still being read in: the new song names those that didn't get into the one before, and what that one was saved without.
 
 `Capture` means the last run and never changes its place. When older takes wait, `2 older` stands under it, and nothing else tells of them. Pressing that lists every take, the newest first: when it was played, for how long, its tracks, its size, `Capture` and `Discard`. The date is there only if it isn't today's. The size of all of them on disk is on top. A size or a length that nobody knows is left out. Under a take that has lost sound stands how much and where, `10 ms lost at 17.3`, or `1.3 s lost in 4 places, the first at 17.3`. Why a take can't be captured is said under that take as well as in the place for problems. `Discarded takes stay for Undo until the song is closed` is a fact about the disk too, so it stands there and nothing asks. The list stays open while the song plays. The arrows go through it, `Esc` closes it, and focus goes to the next take when one goes. `2 older` is lower than anything else that can be pressed, because the strip has no more room, so `Takes` behind the name of the project opens the same list. See [the list](proposals/takes.md#the-list-in-the-window).

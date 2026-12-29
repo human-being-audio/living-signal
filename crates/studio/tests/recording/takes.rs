@@ -425,6 +425,7 @@ pub(super) fn sharing(folder: &Folder) -> (Studio, [Id; 2]) {
             tapes: work.tapes.keys().map(|&tape| Id::numbered(tape)).collect(),
             borrowed: [].into(),
             lost: None,
+            refused: None,
             captured: None,
             passes: vec![],
         };

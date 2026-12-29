@@ -305,6 +305,15 @@ once it includes them. A temporary disk error still needs another try.
 Report a take left out and a current take nearly full independently.
 [Check both while playing](../../crates/studio/tests/recovery/long.rs).
 
+**Naming a refusal (LIV-154).** If the complete performance still in
+memory will not fit on disk, Capture can still use it while the song
+is open. After restart, say that the full take could not be saved. A
+file that was saved and then removed is a different problem. Only a
+verified checkpoint of that same run can identify the earlier part.
+Check a run with no earlier checkpoint and two consecutive restarts.
+A refusal never turns the checkpoint into the finished take, even if
+it is the only usable take on disk.
+
 ### Keeping a long performance with chance
 
 LIV-72, 28 December 2026. Run

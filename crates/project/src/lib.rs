@@ -82,5 +82,6 @@ pub use stretch::Stretch;
 pub use take::{LanePlan, Pass, PendingTake, Recorded};
 pub use tempo::{MeterChange, TempoEdit, TempoPoint};
 pub use vault::{
-    Captured, KeptTake, Label, Lost, LostSound, OnePass, RecoverySource, Taken, Unsaved, Vault,
+    Captured, KeptTake, Label, Lost, LostSound, OnePass, RecoverySource, Refusal, RefusalReason,
+    Taken, Unsaved, Vault,
 };

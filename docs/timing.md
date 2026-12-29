@@ -324,6 +324,14 @@ three quarters of either limit. Use the record that was actually kept.
 A failed write must still report failure. Neither Stop nor a new run
 inherits a warning from the previous one.
 
+A failed earlier take can still be waiting for Undo. As soon as a
+second performance has a checkpoint, keep it separately from the last
+usable copy of the first. Continue reporting the earlier failure.
+It must not hide the new warning. With the short turns in the recovery
+tests, play three bars, exceed the field or byte limit at four and
+stop. Launch again. A restart during bar four of this second run must
+offer both three-bar checkpoints. Check the files before Stop.
+
 For the 64-track example, give each of the fifteen certain notes an
 extra field `{"x":true}`. Unpacking it costs three units for the encoded
 text, the key and the value together. A bar costs 64 × 15 × 3 = 2,880.

@@ -232,3 +232,112 @@ fn the_whole_recovery_record_counts_while_the_take_is_growing() {
         assert!(folder.lost().unwrap().take.is_some());
     }
 }
+
+#[test]
+fn a_refused_take_cannot_block_the_next_live_checkpoint_or_its_warning() {
+    for bytes in [false, true] {
+        let folder = Folder::new(if bytes { "old-size" } else { "old-fields" });
+        let (mut s, room) = if bytes {
+            let room = Rehearsal::default();
+            let mut s = Studio::new(pattern(), Box::new(room.clone()));
+            s.keep_in(folder.vault().with_files_up_to(190 * 1024));
+            s.act(Command::Perform(Gesture::LaunchScene(1)));
+            (s, room)
+        } else {
+            carrying(&folder)
+        };
+        let why = if bytes {
+            "file is too large"
+        } else {
+            "too many extra fields"
+        };
+        wait(&mut s, &room, 3 * 96_000 + 12_032);
+        assert!(s.settle());
+        assert_eq!(s.problem(), Some(NEARLY));
+        let kept = std::fs::read_dir(&folder.0)
+            .unwrap()
+            .flatten()
+            .find(|f| f.path().extension().is_some_and(|ext| ext == "kept"))
+            .unwrap()
+            .path();
+        let original = std::fs::read(&kept).unwrap();
+        wait(&mut s, &room, 96_000);
+        assert!(!s.settle());
+        s.act(Command::Stop);
+        wait(&mut s, &room, 24_000);
+        assert!(!s.settle());
+        assert!(s.problems().any(|p| p.contains(why)));
+        if bytes {
+            let id = s.waiting_takes().next().unwrap().0;
+            s.act(Command::DiscardTake(id));
+            assert!(s.waiting_takes().next().is_none());
+            s.act(Command::Undo);
+            assert_eq!(s.waiting_takes().next().unwrap().0, id);
+        }
+        s.act(Command::Edit(project::Edit::Name {
+            what: project::Named::Track(0),
+            name: "Second".into(),
+        }));
+        assert!(!s.settle());
+        s.act(Command::Perform(Gesture::LaunchScene(1)));
+        wait(&mut s, &room, 108_032);
+        assert!(s.settle(), "{:?}", s.problems().collect::<Vec<_>>());
+        assert!(!s.problems().any(|p| p == NEARLY));
+        wait(&mut s, &room, 2 * 96_000);
+        assert!(s.settle(), "{:?}", s.problems().collect::<Vec<_>>());
+        assert!(s.problems().any(|p| p.contains(why)));
+        assert!(s.problems().any(|p| p == NEARLY));
+        assert!(s.is_playing());
+        assert!(original == std::fs::read(&kept).unwrap());
+        both_before_stop(&folder);
+        s.act(Command::Stop);
+        wait(&mut s, &room, 24_000);
+        assert!(s.settle());
+        assert!(!s.problems().any(|p| p == NEARLY));
+        assert!(s.problems().any(|p| p.contains(why)));
+        assert!(original == std::fs::read(kept).unwrap());
+    }
+}
+
+fn both_before_stop(folder: &Folder) {
+    let snapshot = Folder::new("second-live");
+    let vault = snapshot.vault();
+    for file in std::fs::read_dir(&folder.0).expect("vault") {
+        let file = file.expect("a file");
+        if file
+            .path()
+            .extension()
+            .is_some_and(|ext| ext == "kept" || ext == "take")
+        {
+            std::fs::copy(file.path(), snapshot.0.join(file.file_name()))
+                .expect("copy while playing");
+        }
+    }
+    let all: Vec<_> = vault
+        .lost()
+        .iter()
+        .map(|file| file.read().expect("whole record"))
+        .collect();
+    assert_eq!(all.len(), 2);
+    assert_ne!(
+        all[0].taken.expect("first identity").id,
+        all[1].taken.expect("other identity").id
+    );
+    assert_eq!(
+        all.iter()
+            .filter(|r| r.project.tracks[0].name == "Second")
+            .count(),
+        1
+    );
+    for record in all {
+        let expected = record.project.tracks[0].name.clone();
+        let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
+        next.recover(record);
+        next.act(Command::Capture);
+        assert_eq!(next.problem(), None);
+        assert_eq!(next.undo_name(), Some("Capture"));
+        let track = &next.project().tracks[0];
+        assert_eq!(track.name, expected);
+        assert!((768..1024).contains(&track.placements.len()));
+    }
+}

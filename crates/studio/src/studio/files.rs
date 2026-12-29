@@ -239,15 +239,15 @@ impl Studio {
 
     /// Tell the keeper what has changed.
     pub(super) fn guard(&mut self) {
-        if let Some(result) = self.keeper.as_ref().and_then(Keeper::ended) {
-            self.take_limit(result.as_ref().copied().unwrap_or_default());
-            match result {
+        if let Some(report) = self.keeper.as_ref().and_then(Keeper::ended) {
+            self.take_limit(report.warning);
+            match report.result {
                 Err(why) => self.keeps_nothing(&why),
-                Ok(_) if self.problems.of(About::Keeping, "").is_some() => {
+                Ok(()) if self.problems.of(About::Keeping, "").is_some() => {
                     self.problems.forget_of(About::Keeping, "");
                     self.news += 1;
                 }
-                Ok(_) => {}
+                Ok(()) => {}
             }
         }
         let Some(keeper) = &self.keeper else { return };

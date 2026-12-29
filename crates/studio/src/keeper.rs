@@ -109,12 +109,18 @@ pub(crate) enum Keep {
     Done,
 }
 
+/// A complete checkpoint for this run can coexist with an older take
+/// which could not be written. Tell the studio both.
+pub(crate) struct Report {
+    pub(crate) warning: Option<u64>,
+    pub(crate) result: Result<(), String>,
+}
+
 /// Writes unsaved work down on a thread of its own, because a disk can take its
 /// time.
 pub(crate) struct Keeper {
     tell: Sender<Keep>,
-    /// A successful checkpoint can still be near the limit for its run.
-    ends: Receiver<Result<Option<u64>, String>>,
+    ends: Receiver<Report>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -138,9 +144,15 @@ impl Keeper {
                     Ok(record) => {
                         work.forget_retired();
                         work.forget_takes(&vault);
-                        work.left_out().map(|()| record.warning)
+                        Report {
+                            warning: record.warning,
+                            result: work.left_out(),
+                        }
                     }
-                    Err(error) => Err(error.to_string()),
+                    Err(error) => Report {
+                        warning: None,
+                        result: Err(error.to_string()),
+                    },
                 };
                 let _nobody_listening = report.send(end);
                 let kept = done.is_ok_and(|record| record.kept);
@@ -177,7 +189,7 @@ impl Keeper {
 
     /// Whether things are kept, or why not. `None` if nothing has happened since the last
     /// time.
-    pub(crate) fn ended(&self) -> Option<Result<Option<u64>, String>> {
+    pub(crate) fn ended(&self) -> Option<Report> {
         self.ends.try_iter().last()
     }
 }
@@ -553,7 +565,11 @@ impl Work {
                 }
             };
             let is_here = matches!(take.held, Held::Here(_));
-            let is_newest = self.takes.newest == Some(id) && take.label.captured.is_none();
+            // The newest finished take may still need Undo. Once a new
+            // performance has something to keep, it gets its own record.
+            let is_newest = self.playing.is_none()
+                && self.takes.newest == Some(id)
+                && take.label.captured.is_none();
             let is_hopeless = |error: &io::Error| match error.kind() {
                 // Like one that failed, the newest leaves the copy that there is alone. An
                 // older one must not be in the way of whatever has happened since.

@@ -252,6 +252,15 @@ record supersedes it, the song is saved, or Undo returns to the last
 kept song. Check a failure while playing, Stop, two later edits, a
 restart and Undo with [simulated recordings](../../crates/studio/tests/recording/refused.rs).
 
+**When the next run starts (LIV-153).** The last finished take can
+still be on the list because the player needs it or Undo can bring
+it back. If its contents cannot fit even by themselves, a new live
+performance must have its own record. Leave the earlier copy with its
+files. The new one can replace a separate copy of later song edits
+once it includes them. A temporary disk error still needs another try.
+Report a take left out and a current take nearly full independently.
+[Check both while playing](../../crates/studio/tests/recovery/long.rs).
+
 ### Keeping a long performance with chance
 
 LIV-72, 28 December 2026. Run

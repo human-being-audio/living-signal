@@ -439,3 +439,47 @@ fn a_later_complete_record_supersedes_the_song_only_after_it_fits() {
     assert_eq!(saved.project, song);
     assert_eq!(places(&saved), [Quarters::whole(12)]);
 }
+
+#[test]
+fn retiring_a_recording_cannot_damage_the_copy_before_a_refusal() {
+    let (folder, song) = (Folder::new(), song());
+    let (mut vault, mut work) = (folder.vault(), Work::default());
+    let id = Id::new();
+    let path = folder.0.join(format!("{:016x}.tape", id.get()));
+    let moments = path.with_extension("tape.moments");
+    std::fs::write(&path, b"recording").unwrap();
+    std::fs::write(&moments, b"moments").unwrap();
+    work.add(edited(&song, Waiting::default()));
+    work.add(Keep::Tapes([(id.get(), path.clone())].into()));
+    work.add(Keep::Captured(1, Ok(played(&song, 4))));
+    assert!(work.write(&mut vault).unwrap().kept);
+    // The rest of the performance refers to a track outside its own song.
+    let mut refused = finished(played(&self::song(), 8), song.clone());
+    Arc::get_mut(&mut refused).unwrap().label.tapes.insert(id);
+    work.add(Keep::Ended(1, waiting(&[&refused])));
+    assert_eq!(
+        work.write(&mut vault).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    work.add(Keep::Captured(2, Ok(played(&song, 12))));
+    assert!(work.write(&mut vault).unwrap().kept);
+    // Even when Undo can no longer bring it back.
+    work.add(Keep::Tapes(BTreeMap::new()));
+    work.add(Keep::Ended(2, Waiting::default()));
+    work.retired.push(path.clone());
+    assert!(work.write(&mut vault).unwrap().kept);
+    work.forget_retired();
+    drop((work, vault));
+
+    let records = folder.vault().lost();
+    assert_eq!(records.len(), 2);
+    let earlier = records
+        .iter()
+        .map(|r| r.read().unwrap())
+        .find(|r| r.take.is_some())
+        .unwrap();
+    assert_eq!(places(&earlier), [Quarters::whole(4)]);
+    assert_eq!(earlier.tapes.get(&id.get()), Some(&path));
+    assert_eq!(std::fs::read(path).unwrap(), b"recording");
+    assert_eq!(std::fs::read(moments).unwrap(), b"moments");
+}

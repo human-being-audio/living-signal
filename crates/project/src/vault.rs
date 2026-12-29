@@ -1,5 +1,8 @@
 mod shared;
+mod source;
 mod takes;
+
+pub use source::RecoverySource;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -363,10 +366,13 @@ impl Lost {
     /// # Errors
     /// It can't be read. It is left as it is.
     pub fn read(&self) -> Result<Unsaved, OpenError> {
-        let text = read_text(&self.place.kept)?;
+        self.decode_record(&read_text(&self.place.kept)?)
+    }
+
+    fn decode_record(&self, text: &str) -> Result<Unsaved, OpenError> {
         let folder = self.place.kept.parent().unwrap_or(Path::new(""));
         // Salvage damaged records that already exist.
-        Self::decode(&text, folder, |song| Ok(Project::read(song)?.project))
+        Self::decode(text, folder, |song| Ok(Project::read(song)?.project))
     }
 
     /// When it was written, if the system knows.

@@ -523,3 +523,33 @@ fn another_record_can_still_need_the_wave_and_the_take() {
     assert!(!first.has_take(shared.label.id));
     assert!(!path.exists());
 }
+
+/// Tapes can reach the keeper before the song. An empty successful
+/// write at that point says nothing about the recovered work.
+#[test]
+fn an_empty_start_and_a_partial_keep_cannot_release_the_source() {
+    let (folder, song) = (Folder::new(), song());
+    let mut work = Work::default();
+    work.add(edited(&song, Waiting::default()));
+    assert!(work.write(&mut folder.vault()).unwrap().kept);
+    let (source, _) = folder.vault().lost().pop().unwrap().resume().unwrap();
+    let mut vault = folder.vault().with_files_up_to(6_000);
+    let mut work = Work {
+        source: Some(source),
+        ..Work::default()
+    };
+    assert!(!work.write(&mut vault).unwrap().kept);
+    work.retire(&vault, true);
+    assert!(work.source.is_some());
+    let cut = cut(&song, &song, &"n".repeat(3_000), &[20, 12]);
+    let newest = finished(played(&song, 4), song.clone());
+    let take = Arc::new(newest.with(&cut));
+    work.add(edited(&song, waiting(&[&take])));
+    assert!(work.write(&mut vault).unwrap().kept);
+    work.retire(&vault, true);
+    assert!(work.left_out().unwrap_err().contains("passes"));
+    assert!(work.source.is_some());
+    assert!(folder.vault().lost().is_empty());
+    drop((work, vault));
+    assert_eq!(folder.vault().lost().len(), 2);
+}

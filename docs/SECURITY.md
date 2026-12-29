@@ -308,7 +308,16 @@ that exchange needs a lock.
 - At startup skip records in use. Read one record at a time until
   one passes the existing recovery checks. Only that song may start
   devices. Keep unreadable records intact. Discard the selected
-  record only after its replacement has been kept.
+  record only after its replacement has been kept. Its own keeper
+  holds the original lock through failed writes. A known song with
+  nothing left to keep, after Save, also releases it. A write before
+  the song arrives, a song kept without a take or its pass labels,
+  and a different keeper's success do not. Check the original bytes
+  before retiring the record, ahead of its private media. Read only
+  a regular file within the record limit. If it changed, cannot be
+  read or cannot be removed, keep the lock, report the problem and
+  retry on an explicit write. A local process could still replace
+  the file between the check and removal.
 - If a take overlaps a later edit, keep the current song, the newest take and the alternative for Undo in one private record. Older takes have private files of their own beside it, each with the song that it was played on. So has one with the passes of a loop, which are in that file. Check the song that a pass gives like any other before using it. If the passes don't fit or can't be read again, keep the take without them. A record names such a file by the take's id only, never by a path. Check each like a record. Check their track, control and source identities. Only the take can append clips. The take and the alternative must agree on the ids of tracks and controls. For a [removal](proposals/recording.md#removing-a-track-or-device), the current song can omit ids only if at least one missing line changed in the take. It cannot introduce another id. Each part must fit the project limits and the whole record must fit the existing size limit. Open only the current song.
 - A [refused take](proposals/recording.md#when-capture-cannot-write-the-take) cannot stand in for an empty one. Keep its tapes and the previous usable record. After a failed Stop, give later work a separate record and keep the earlier one locked until this session ends.
 - A normal Save checks the contents of the existing song against

@@ -602,6 +602,9 @@ At startup, try available recovery records from newest to oldest.
 Stop at the first one that can be read. If any were skipped, say
 “Opened earlier work. A newer recovery record can't be read and is still on disk.”
 in Problems. Keep the warning about Save As too, if it applies.
+If the song is safe again but the earlier record could not be
+retired, say “The earlier recovery copy couldn't be removed. It may
+appear again.” Keep the warning until cleanup succeeds.
 If none can be read, report the first error. Leave unreadable work
 on disk.
 

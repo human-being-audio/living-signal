@@ -1,5 +1,7 @@
 //! Startup can pass over unreadable work. It cannot spend another song's copy.
 
+mod retry;
+
 use std::{
     collections::BTreeSet,
     path::Path,

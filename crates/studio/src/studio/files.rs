@@ -31,8 +31,12 @@ impl Studio {
     /// Keep whatever is not saved in a vault, in case the program stops without
     /// warning.
     pub fn keep_in(&mut self, vault: Vault) {
+        self.keep_from(vault, None);
+    }
+
+    fn keep_from(&mut self, vault: Vault, source: Option<project::RecoverySource>) {
         self.inputs.keep_in(vault.folder());
-        let keeper = Keeper::new(vault);
+        let keeper = Keeper::new(vault, source);
         let line = keeper.line();
         self.keeper = Some(keeper);
         self.tell_tapes();
@@ -60,14 +64,14 @@ impl Studio {
     fn resume_from(&mut self, records: impl IntoIterator<Item = Lost>, vault: Vault) {
         let mut first_error = None;
         // Release every other record's lock before starting devices or the keeper.
-        let found = records.into_iter().find_map(|lost| match lost.read() {
-            Ok(work) => Some((lost, work)),
+        let found = records.into_iter().find_map(|lost| match lost.resume() {
+            Ok(found) => Some(found),
             Err(error) => {
                 first_error.get_or_insert(error);
                 None
             }
         });
-        let Some((lost, mut unsaved)) = found else {
+        let Some((source, mut unsaved)) = found else {
             if let Some(error) = first_error {
                 let why = format!(
                     "Unsaved work can't be read: {error}. Private files may still be on disk."
@@ -78,7 +82,7 @@ impl Studio {
             return;
         };
         // One that was written for a Capture doesn't say when it was played.
-        let written = lost.written().map(since_1970);
+        let written = source.written().map(since_1970);
         unsaved.taken = unsaved.taken.or_else(|| {
             unsaved.take.as_ref()?;
             Some(Taken {
@@ -88,11 +92,8 @@ impl Studio {
             })
         });
         self.restore(unsaved);
-        self.keep_in(vault);
-        // The old copy stays until the new one is safely on disk.
-        if self.settle() {
-            lost.discard();
-        }
+        self.keep_from(vault, Some(source));
+        self.settle();
         if first_error.is_some() {
             self.problems.say_of(
                 About::Keeping,

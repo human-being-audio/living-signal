@@ -127,10 +127,13 @@ pub(crate) struct Keeper {
 }
 
 impl Keeper {
-    pub(crate) fn new(mut vault: Vault) -> Self {
+    pub(crate) fn new(mut vault: Vault, source: Option<project::RecoverySource>) -> Self {
         let ((tell, told), (report, ends)) = (channel(), channel());
         let thread = thread::spawn(move || {
-            let mut work = Work::default();
+            let mut work = Work {
+                source,
+                ..Work::default()
+            };
             while let Ok(keep) = told.recv() {
                 let mut next = work.add(keep);
                 let due = Instant::now() + PAUSE;
@@ -220,6 +223,8 @@ struct Receipt {
 
 #[derive(Default)]
 struct Work {
+    /// Only this writer can replace the recovered song, even after a retry.
+    source: Option<project::RecoverySource>,
     song: Arc<SongCopy>,
     copies: Copies,
     base: Option<Arc<Project>>,
@@ -417,6 +422,27 @@ impl Work {
         self.without_passes.retain(|id| waiting.contains(id));
         self.only_take.retain(|id, _| waiting.contains(id));
         let review = std::mem::take(&mut self.review);
+        let defer = self.cleanup.is_some() && !review && !retry;
+        // A write can also mean the song is saved and there is nothing
+        // to keep. First wait for the song itself and all its takes.
+        if self.source.is_some()
+            && (defer
+                || self.song.project.is_none()
+                || !self.unwritable.is_empty()
+                || !self.only_take.is_empty())
+        {
+            return;
+        }
+        // Retire the recovered record before checking which private files
+        // are still in use. Keep the lock on failure for an explicit retry.
+        if let Some(old) = self.source.take()
+            && let Err(still) = old.retire()
+        {
+            self.source = Some(still);
+            self.cleanup =
+                Some("The earlier recovery copy couldn't be removed. It may appear again.");
+            return;
+        }
         let nothing_due = self.retired.is_empty() && self.filed.len() == waiting.len();
         if nothing_due && self.takes.discarded == 0 {
             self.cleanup = None;
@@ -424,7 +450,7 @@ impl Work {
         }
         // A failed check might involve large files. Tidy the take state
         // as usual, but wait for an explicit retry before scanning again.
-        if self.cleanup.is_some() && !review && !retry {
+        if defer {
             return;
         }
         if nothing_due {

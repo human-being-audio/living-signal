@@ -535,7 +535,8 @@ impl On {
             // it. The other way round nobody could tell this silence from what was played.
             writeln!(self.beside, "lost {first} {frames}")?;
             self.beside.flush()?;
-            self.file.write(&vec![0.0; lost * sides])?;
+            self.file
+                .write_samples(std::iter::repeat_n(0.0, lost * sides))?;
             self.frames += frames;
         }
         if self
@@ -547,9 +548,12 @@ impl On {
             self.note("in", Moment { frame, nanos })?;
         }
         let first = usize::from(self.track.first);
-        let samples = some.pair(first);
-        let samples = samples.flat_map(|both| both.into_iter().take(sides));
-        self.file.write(&samples.collect::<Vec<_>>())?;
+        let pairs = some.pair(first);
+        if self.track.is_stereo {
+            self.file.write_samples(pairs.flatten())?;
+        } else {
+            self.file.write_samples(pairs.map(|[left, _]| left))?;
+        }
         self.frames += frames as u64;
         self.due = Some(now + count * 1e9 / rate);
         Ok(gap)

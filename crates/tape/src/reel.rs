@@ -253,9 +253,11 @@ impl Tape {
                 (None, Some(ahead)) => sound.read(at + ahead, next + ahead)?,
                 (None, None) => vec![],
             };
-            let sides = usize::from(self.channels);
-            let samples = frames.iter().flat_map(|frame| &frame[..sides]);
-            file.write(&samples.copied().collect::<Vec<_>>())?;
+            if self.channels == 2 {
+                file.write(frames.as_flattened())?;
+            } else {
+                file.write_samples(frames.iter().map(|[left, _]| *left))?;
+            }
             at = next;
         }
         file.settle()?;

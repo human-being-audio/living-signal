@@ -1,8 +1,11 @@
 //! Sound between two frames, and files that grow.
 
-use std::{f64::consts::TAU, io::Cursor};
+use std::{
+    f64::consts::TAU,
+    io::{Cursor, ErrorKind},
+};
 
-use sound::{Filter, Frame, Recording, SoundError, Writer};
+use sound::{Filter, Frame, HEAD, Recording, SoundError, Writer};
 
 #[expect(
     clippy::cast_possible_truncation,
@@ -77,6 +80,38 @@ fn a_file_that_grows_can_be_read_whenever_it_is_settled() {
             assert_eq!(read.frames, heard);
         }
     }
+}
+
+#[test]
+fn blocks_and_slices_keep_the_sample_bits_and_channel_order() {
+    let mut file = Writer::new(Cursor::new(vec![]), 48_000, 2).unwrap();
+    let frames = [[0.5, -0.0], [-0.25, 1.0]];
+    file.write_samples(frames.into_iter().flatten()).unwrap();
+    file.write(&[0.0, 0.0]).unwrap();
+    file.settle().unwrap();
+
+    assert_eq!(file.frames(), 3);
+    assert_eq!(
+        &file.get().get_ref()[40..],
+        &[
+            24, 0, 0, 0, // Data length
+            0, 0, 0, 0x3f, 0, 0, 0, 0x80, // 0.5 and negative zero
+            0, 0, 0x80, 0xbe, 0, 0, 0x80, 0x3f, // -0.25 and 1
+            0, 0, 0, 0, 0, 0, 0, 0, // Silence
+        ],
+    );
+}
+
+#[test]
+fn a_block_that_cannot_be_written_in_full_is_not_counted() {
+    let mut bytes = [0; HEAD + 8];
+    let mut file = Writer::new(Cursor::new(&mut bytes[..]), 48_000, 1).unwrap();
+    file.write(&[0.75]).unwrap();
+    let error = file.write_samples([0.5, 0.25].into_iter()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WriteZero);
+    assert_eq!(file.frames(), 1);
+    file.settle().unwrap();
+    assert_eq!(&file.get().get_ref()[40..44], &[4, 0, 0, 0]);
 }
 
 #[test]

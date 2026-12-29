@@ -336,9 +336,18 @@ impl<File: Write + Seek> Writer<File> {
     /// # Errors
     /// It can't be written.
     pub fn write(&mut self, samples: &[f32]) -> io::Result<()> {
+        self.write_samples(samples.iter().copied())
+    }
+
+    /// Add one finite block in channel order. Its bytes are buffered for one write.
+    ///
+    /// # Errors
+    /// The initial buffer can't be reserved or the block can't be written.
+    pub fn write_samples(&mut self, samples: impl Iterator<Item = f32>) -> io::Result<()> {
         self.some.clear();
-        self.some
-            .extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+        let bytes = samples.size_hint().0.saturating_mul(4);
+        self.some.try_reserve(bytes).map_err(io::Error::other)?;
+        samples.for_each(|sample| self.some.extend_from_slice(&sample.to_le_bytes()));
         self.file.write_all(&self.some)?;
         self.bytes += self.some.len() as u64;
         Ok(())

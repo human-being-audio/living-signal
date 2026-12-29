@@ -611,3 +611,29 @@ fn a_stack_of_files_cannot_bury_an_unavailable_action() {
         Some("A slot keeps an unavailable action. Drop these sounds elsewhere.")
     );
 }
+
+#[test]
+fn dropping_a_file_directly_on_a_kept_slot_explains_the_refusal() {
+    let folder = Folder::new("direct-unavailable");
+    let sound = folder.sound("A.wav", 1);
+    let mut file: serde_json::Value = serde_json::from_str(&super::jam().to_text()).unwrap();
+    let track = file["tracks"][0]["id"].as_str().unwrap().to_owned();
+    file["scenes"][2]["slots"][track] = serde_json::json!({"does":"breathe"});
+    let project = Project::read(&file.to_string()).unwrap().project;
+    let mut desk = Desk::with(project, (1100., 640.));
+    let before = desk.screen.state.studio.project().clone();
+    let [x, y, w, h] = desk.get("Unavailable action on Drums in Break").bounds;
+    let at = Some((x + w / 2., y + h / 2.));
+    desk.screen.drag_files(vec![sound.clone()], at);
+    desk.screen.frame(0.);
+    assert!(desk.screen.drop_rejected_hovered().is_some());
+    assert!(desk.screen.state.studio.problem().is_none());
+    desk.screen.drop_files(vec![sound], at);
+    desk.screen.frame(0.);
+    assert_eq!(
+        desk.screen.state.studio.problem(),
+        Some("A slot keeps an unavailable action. Drop these sounds elsewhere.")
+    );
+    assert_eq!(desk.screen.state.studio.reads(), 0);
+    assert_eq!(desk.screen.state.studio.project(), &before);
+}

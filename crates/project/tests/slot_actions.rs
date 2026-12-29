@@ -110,3 +110,22 @@ fn replacing_an_action_leaves_no_old_fields_when_its_slot_is_used_again() {
         assert_eq!(action(&written(&reopened), 0, 1)["later"], 201);
     }
 }
+
+#[test]
+fn undo_of_explicit_stop_brings_back_the_unavailable_action() {
+    let mut h = History::new(Project::read(SONG).unwrap().project);
+    let before = h.now().to_text();
+    h.edit("Stop", |p| {
+        p.apply(&Edit::Slot {
+            track: 7,
+            row: 0,
+            slot: Slot::Stop,
+        });
+    });
+    assert_eq!(action(&written(h.now()), 7, 0), &json!({"does":"stop"}));
+    assert!(h.undo());
+    assert!(h.now().kept_slot(7, 0));
+    assert_eq!(h.now().to_text(), before);
+    assert!(h.redo());
+    assert_eq!(action(&written(h.now()), 7, 0), &json!({"does":"stop"}));
+}

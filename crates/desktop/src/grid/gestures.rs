@@ -242,7 +242,7 @@ pub(super) fn unavailable(w: &Window, track: usize, scene: usize, t: &Theme) -> 
                 .color(t.quiet)
                 .truncate(),
         );
-    actions(slot, track, scene)
+    actions(crate::drops::unavailable(slot), track, scene)
 }
 
 pub(super) fn empty(view: El, w: &Window, track: usize, scene: usize, t: &Theme) -> El {

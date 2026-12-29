@@ -184,6 +184,10 @@ bring the requested rows into view. Right-click a track and choose
 or `I/O` under the name, shows that track's path beside its devices.
 Use the same names, delay, faders and feedback exclusions in both views.
 Give tracks with the same name their numbers in destination lists.
+If a track goes straight into a muted group or a muted mix, say
+`Muted` before the name, so that it doesn't take color to see it.
+For two destinations with the same name, keep the track number beside
+`Muted` even when the name is too long. Speak the full name and number.
 
 Every visible return has a row of faders under the mixer, one for each track that could give it something. At the bottom, which is where they start, they give nothing and say nothing. Above the volume faders stands where each track goes, `Mix` or a group, as soon as any goes somewhere else, and always while editing. Pressing it lists what it can go into, and `New group`, which comes in front of the track. What would send a track round in a circle isn't in the list. Count sends, groups, sidechains and additional plugin outputs together, even while a plugin is missing. If the bass ducker listens to Drums, let Drums receive the bass only after that sidechain is disconnected. Groups and returns are tracks like any other, with devices, volume, mute and solo.
 
@@ -632,7 +636,7 @@ Third-party editors are native windows that sit above our own drawing.
 ## Visual grammar
 
 ### 14. Color is signal
-- What belongs to the program is gray. A track has a color, and it is where its sound is: in full where it is heard right now, dimmed where a clip waits, and gone where it is muted, also by the solo of another or by its group. So one look from across a stage says who is sounding. The mix is all of them together, which is white, or black on a light ground.
+- What belongs to the program is gray. A track shows its color in full where it plays and dimmed where a clip waits. It loses its color when every route to the mix is closed. A track feeding a muted group keeps its color if a send still reaches the mix. The mix is white, or black on a light ground.
 - The color belongs to the musician. New tracks get the one that the fewest have, and `Edit` offers the others at the top of the track.
 - Color is never all there is. What plays, waits or is missing also has a shape, and every track its name.
 - Red means recording or over, and nothing else. No track is offered a color that looks like it.

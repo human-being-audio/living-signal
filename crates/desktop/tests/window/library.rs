@@ -1,4 +1,6 @@
 //! A device can be the first choice, before there is a track to select.
+mod focus;
+
 use crate::{Desk, jam};
 use project::{Format, Project};
 use rune::{Key, Mods};

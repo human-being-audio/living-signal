@@ -429,7 +429,7 @@ pub(crate) fn width(w: &Window, whole: f32) -> f32 {
 pub(crate) fn dock(w: &Window, width: f32, t: &Theme) -> El {
     let foot = footer(w, t);
     col()
-        .key("library")
+        .key(super::DOCK)
         .w(width)
         .h_full()
         .fill(t.panel)

@@ -16,6 +16,24 @@ pub(crate) struct Gestures {
     pub(crate) popup: Option<Popup>,
 }
 
+impl Gestures {
+    pub(crate) fn before_command(&mut self, command: &studio::Command) {
+        if !matches!(command, studio::Command::PlayOrStop) {
+            self.popup = None;
+        }
+    }
+
+    /// Space may bring more than one reply. A replaced track or
+    /// device must never inherit the open action, even after Undo.
+    pub(crate) fn after_news(&mut self, studio: &studio::Studio, parts_changed: bool) {
+        if let Some(menu) = &self.popup
+            && (parts_changed || menu.transport != Some((studio.undo_step(), studio.redo_step())))
+        {
+            self.popup = None;
+        }
+    }
+}
+
 type Run = Box<dyn FnOnce(&mut Window, &mut Tx)>;
 
 struct Choice {
@@ -31,6 +49,8 @@ pub(crate) struct Popup {
     point: [f32; 2],
     choices: Vec<Choice>,
     separate: bool,
+    /// Allow asynchronous transport replies while the song is still at this edit.
+    pub(crate) transport: Option<(Option<Id>, Option<Id>)>,
 }
 
 impl Popup {
@@ -41,6 +61,7 @@ impl Popup {
             point: [0.; 2],
             choices: vec![],
             separate: false,
+            transport: None,
         }
     }
 

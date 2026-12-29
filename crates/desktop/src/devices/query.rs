@@ -18,8 +18,11 @@ impl DeviceQuery {
         let mut words = typed.split_whitespace().map(str::to_lowercase).peekable();
         let mut terms = Vec::new();
         while let Some(mut word) = words.next() {
-            if matches!(word.as_str(), "built" | "plug") && words.next_if(|s| s == "in").is_some() {
-                word.push_str("-in");
+            if matches!(word.as_str(), "built" | "plug")
+                && let Some(suffix) = words.next_if(|s| matches!(s.as_str(), "in" | "ins"))
+            {
+                word.push('-');
+                word.push_str(&suffix);
             }
             terms.push(word);
         }
@@ -64,10 +67,10 @@ impl DeviceQuery {
         let name = name.to_lowercase();
         let maker = maker.to_lowercase();
         for word in &self.0 {
-            if name.contains(word) {
+            if literal(&name, word) {
                 continue;
             }
-            if maker.contains(word) {
+            if literal(&maker, word) {
                 rank.makers += 1;
                 continue;
             }
@@ -78,6 +81,17 @@ impl DeviceQuery {
         }
         Some(rank)
     }
+}
+
+fn literal(text: &str, term: &str) -> bool {
+    text.contains(term)
+        || match term {
+            "built-in" => text.contains("built in"),
+            "built-ins" => text.contains("built ins"),
+            "plug-in" => text.contains("plug in"),
+            "plug-ins" => text.contains("plug ins"),
+            _ => false,
+        }
 }
 
 fn describes(term: &str, instrument: bool, format: Option<&str>) -> bool {
@@ -94,7 +108,7 @@ fn describes(term: &str, instrument: bool, format: Option<&str>) -> bool {
                 || name.eq_ignore_ascii_case(term)
                 || (term == "vst" && name == "VST3")
         }
-        None => fits("built-in") || fits("builtin") || fits("native"),
+        None => fits("built-ins") || fits("builtins") || fits("native"),
     }
 }
 

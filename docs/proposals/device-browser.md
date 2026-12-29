@@ -45,7 +45,9 @@ Use the same 120-character field and matching rules in both places.
 All words must fit. Look for fragments of names and makers.
 Match a role, format or type by a whole word or a prefix of at least
 three letters. For example, `inst` finds instruments, `fx` finds
-effects and `ec` finds Echo. Treat `built in` as a single term.
+effects and `ec` finds Echo. Read `built in` and `plug in` as single
+terms, including their plurals. A search for `plug ins` includes
+effects. A literal name like Built In Reverb still comes first.
 A format button always restricts the results to that format.
 
 Our rule for ordering is to prefer fewer type matches, then more
@@ -75,15 +77,20 @@ outside the scrolling list in a chain chooser. A second click in the
 same place must still be safe when the first results arrive.
 
 When a new search starts empty, the first match can become its
-choice without moving the caret. The empty drop target gives focus
-back to search. Losing a previous choice is different. Wait for the
-player to choose again, even across another scan.
+choice without moving the caret. An empty drop target, a Browse
+button that would become Add, or a vanished maker heading gives
+focus back to search. In that case wait for an arrow, a new search
+or a direct choice before Return can act. Losing a previous choice
+also requires choosing again, even across another scan.
 
 In the compact chooser, Down moves from search into the results.
 If a scan changes the first result, Return in search waits for a
 new choice or a change to the words. Keep focus on an installation
 that moved or changed name. Losing a focused row returns focus to
 the field. A matching name alone never identifies a plugin.
+A scan cancels an unfinished press even if its installation survives
+under a new name or at another position. After adding an effect or
+changing the instrument, focus the new device and bring it into view.
 
 The silent `library` scene in the desktop stills example uses a
 test catalog. Search for `north day vst3 inst`. The first result

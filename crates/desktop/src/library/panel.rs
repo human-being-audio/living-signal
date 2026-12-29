@@ -61,6 +61,7 @@ fn search(w: &Window, t: &Theme) -> El {
         .on_input_change(changed)
         .on_submit(|w: &mut Window, tx: &mut Tx| {
             if let Some(at) = w.library.at
+                && !w.library.pause_return
                 && !tx.key_repeat()
             {
                 place::activate(w, at, tx);
@@ -282,6 +283,7 @@ fn entry(b: &Library, at: usize, t: &Theme) -> El {
         .on_focus_change(move |w: &mut Window, focused, _| {
             if focused && version == w.library.version && w.library.visible(at) {
                 w.library.at = Some(at);
+                w.library.pause_return = false;
             }
         });
     dragging::source(face, Source::Browser { version, at })

@@ -157,7 +157,8 @@ impl Window {
     }
 
     fn choose(&mut self, command: Command, tx: &mut Tx) {
-        self.menu = None;
+        let menu = self.menu.take();
+        let before = self.studio.undo_step();
         let project = self.studio.project();
         let owner = match &command {
             Command::Automate { track, .. } => Some(*track),
@@ -188,6 +189,8 @@ impl Window {
         self.act(command);
         if let Some((id, count)) = addition {
             super::racks::added(self, id, count, tx);
+        } else if self.studio.undo_step() != before {
+            self.reveal_choice(menu, tx);
         }
     }
 

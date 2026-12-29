@@ -307,7 +307,11 @@ fn choose_a_device_placeholder_returns_to_search_when_scan_populates_results() {
     d.wait(480);
     assert!(d.get(SEARCH).focused);
     assert!(d.get(VST).selected);
+    d.key(Key::Enter, Mods::NONE);
     assert!(d.screen.state.studio.project().tracks.is_empty());
+    d.key(Key::Down, Mods::NONE);
+    d.key(Key::Enter, Mods::NONE);
+    assert_eq!(d.screen.state.studio.project().tracks.len(), 1);
 }
 
 #[test]
@@ -522,5 +526,67 @@ fn first_arrival_to_an_empty_compact_search_keeps_the_caret_and_accepts_return()
     d.wait(480);
     assert!(d.get("Search").focused);
     d.key(Key::Enter, Mods::NONE);
+    assert_eq!(d.screen.state.studio.project().plugins()[0].id, "a");
+}
+
+#[test]
+fn a_scan_cannot_turn_browse_into_add_under_return() {
+    let (mut d, rack) = desk(jam(), vec![], vec![]);
+    let song = d.screen.state.studio.project().clone();
+    d.click("Devices of Bass");
+    d.click(OPEN);
+    d.click("Plugins");
+    focus_button(&mut d, "Browse effects for Bass");
+    for _ in 0..2 {
+        again(
+            &mut d,
+            &rack,
+            vec![plugin("Mist", Format::Clap, false, "mist")],
+        );
+        assert!(d.get(SEARCH).focused);
+        d.key(Key::Enter, Mods::NONE);
+        assert_eq!(d.screen.state.studio.project(), &song);
+    }
+    d.key(Key::Down, Mods::NONE);
+    d.key(Key::Enter, Mods::NONE);
+    assert_eq!(d.screen.state.studio.project().plugins()[0].id, "mist");
+}
+
+#[test]
+fn a_vanishing_maker_cannot_hand_return_to_rescan() {
+    let (mut d, rack) = hosted(jam());
+    let song = d.screen.state.studio.project().clone();
+    d.click(OPEN);
+    d.click("Plugins");
+    focus_button(&mut d, "North devices");
+    again(&mut d, &rack, vec![]);
+    let scans = rack.scans();
+    assert!(d.get(SEARCH).focused);
+    d.key(Key::Enter, Mods::NONE);
+    assert_eq!(rack.scans(), scans);
+    assert_eq!(d.screen.state.studio.project(), &song);
+}
+
+#[test]
+fn a_scan_cancels_a_press_even_if_the_installation_survives_elsewhere() {
+    let (mut d, rack) = compact_with_fog();
+    let before = d.screen.state.studio.project().clone();
+    let [x, y, width, height] = d.get("Fog One, North").bounds;
+    let (x, y) = (x + width / 2., y + height / 2.);
+    d.screen.pointer_down(x, y);
+    d.screen.frame(0.);
+    again(
+        &mut d,
+        &rack,
+        vec![
+            plugin("Fog Ahead", Format::Vst3, false, "z"),
+            plugin("Fog West", Format::Vst3, false, "a"),
+        ],
+    );
+    assert!(d.get("Fog West, North").bounds[1] > y);
+    d.screen.pointer_up(x, y);
+    d.screen.frame(0.);
+    assert_eq!(d.screen.state.studio.project(), &before);
+    d.click("Fog West, North");
     assert_eq!(d.screen.state.studio.project().plugins()[0].id, "a");
 }

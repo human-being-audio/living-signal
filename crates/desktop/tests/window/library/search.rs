@@ -346,3 +346,62 @@ fn a_compact_rehearsal_explains_why_it_cannot_scan() {
     d.get("No plugin host in this rehearsal");
     assert!(d.find("Rescan plugins").is_none());
 }
+
+#[test]
+fn plural_plug_ins_finds_effects_and_instruments_in_both_searches() {
+    let mut d = instruments(jam());
+    add(&mut d);
+    d.letters("plug ins");
+    assert_eq!(d.choices(), ["Mist, North"]);
+    d.click(BROWSE);
+    d.get(EFFECT);
+    d.click("All");
+    d.get(EFFECT);
+    d.get(VST);
+}
+
+#[test]
+fn spaced_type_words_also_find_a_literal_name() {
+    let mut d = desk(
+        vec![effect("Built In Reverb", "North", Format::Clap, "rev")],
+        vec![],
+    );
+    add(&mut d);
+    d.letters("built in");
+    assert_eq!(
+        d.choices().first().map(String::as_str),
+        Some("Built In Reverb, North")
+    );
+    d.click(BROWSE);
+    assert!(d.get("Built In Reverb, North, CLAP, Audio effect").selected);
+    d.get(super::ECHO);
+}
+
+#[test]
+fn compact_add_reveals_the_inserted_card_beside_the_open_browser() {
+    let mut d = instruments(jam());
+    d.click(OPEN);
+    add(&mut d);
+    d.letters("mist");
+    d.key(Key::Enter, Mods::NONE);
+    d.wait(480);
+    let [left, _, viewport, _] = d.get("Bass chain").bounds;
+    let card = d.get("Mist 7");
+    assert!(card.focused);
+    let [x, _, width, _] = card.bounds;
+    assert!(
+        x >= left && x + width <= left + viewport,
+        "{x} {width} in {left} {viewport}"
+    );
+}
+
+#[test]
+fn compact_replacement_focuses_the_new_instrument() {
+    let mut d = instruments(jam());
+    d.click("Devices of Bass");
+    d.click("Change Bass 1");
+    d.letters("day vst3");
+    d.key(Key::Enter, Mods::NONE);
+    d.wait(480);
+    assert!(d.get("Daybreak 1").focused);
+}

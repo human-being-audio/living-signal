@@ -83,6 +83,9 @@ pub(crate) struct Library {
     /// True only when the user's open, search or filter started with no
     /// matches yet. Cleared once a match is chosen or a selection vanishes.
     awaiting: bool,
+    // A catalog change can return focus to search from a different command.
+    // Require a fresh choice or search before Return there can change the song.
+    pause_return: bool,
     // An explicitly chosen gap in a chain belongs to this exact edit.
     gap: Option<crate::dragging::Destination>,
     context: place::Context,
@@ -179,6 +182,7 @@ fn changed(w: &mut Window, tx: &mut Tx) {
 fn select(w: &mut Window, at: usize, tx: &mut Tx) {
     if w.library.visible(at) {
         w.library.at = Some(at);
+        w.library.pause_return = false;
         let id = key(&w.library, at);
         tx.focus(id.clone(), true);
         tx.scroll_into_view(&id);

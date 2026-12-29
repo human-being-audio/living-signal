@@ -11,17 +11,20 @@ use crate::devices::{DeviceQuery, Rank};
 use crate::{Window, window::Menu};
 
 /// The list can change under the pointer or keyboard as files arrive.
-/// Use installation identity for a press, never the current row number.
+/// Keyboard focus follows the installation. A held press belongs to just
+/// one catalog, even if the same installation appears in the next one.
 enum ResultRow<'a> {
     Native(&'a Known),
     Plugin(usize, &'a Listed),
 }
 
 impl ResultRow<'_> {
-    fn key(&self) -> String {
+    fn key(&self, revision: u64) -> String {
         match self {
-            Self::Native(k) => format!("choice-native-{}", k.kind),
-            Self::Plugin(_, p) => format!("choice-plugin-{}-{}", p.format.as_str(), p.id),
+            Self::Native(k) => format!("choice-{revision}-native-{}", k.kind),
+            Self::Plugin(_, p) => {
+                format!("choice-{revision}-plugin-{}-{}", p.format.as_str(), p.id)
+            }
         }
     }
 }
@@ -43,6 +46,7 @@ fn hits<'a>(all: &'a [Listed], text: &str, instruments: bool) -> Vec<(Rank, Resu
 #[derive(Default)]
 pub(crate) struct Chooser {
     catalog: Option<Arc<[Listed]>>,
+    revision: u64,
     paused: Option<String>,
 }
 
@@ -76,15 +80,23 @@ impl Window {
         let instruments = menu != Menu::Add;
         let before = hits(old, &self.search.text, instruments);
         let after = hits(&fresh, &self.search.text, instruments);
-        let first = |items: &[(Rank, ResultRow<'_>)]| items.first().map(|(_, row)| row.key());
+        let previous = self.chooser.revision;
+        self.chooser.revision = previous.wrapping_add(1);
+        let first =
+            |items: &[(Rank, ResultRow<'_>)]| items.first().map(|(_, row)| row.key(previous));
         // A search with no result yet can accept its first arrival. A
         // different first result needs a choice or a change to the search.
         if !before.is_empty() && first(&before) != first(&after) {
             self.chooser.paused = Some(self.search.text.clone());
         }
         if let Some(id) = tx.focused().filter(|id| id.starts_with("choice-")) {
-            if after.iter().take(ROWS).any(|(_, row)| row.key() == id) {
-                let id = id.to_owned();
+            if let Some((_, row)) = after
+                .iter()
+                .take(ROWS)
+                .find(|(_, row)| row.key(previous) == id)
+            {
+                let id = row.key(self.chooser.revision);
+                tx.focus(id.clone(), tx.focus_visible());
                 tx.scroll_into_view(&id);
             } else {
                 self.chooser.paused = Some(self.search.text.clone());
@@ -93,6 +105,19 @@ impl Window {
         }
         self.chooser.catalog = Some(fresh);
         true
+    }
+
+    pub(super) fn reveal_choice(&self, menu: Option<Menu>, tx: &mut Tx) {
+        let Some(track) = self.chain else { return };
+        let at = match menu {
+            Some(Menu::Instrument) => self.visible_instrument(track),
+            Some(Menu::Add) => self.path(track).places.last().map(|place| place.at),
+            _ => return,
+        };
+        if let Some(card) = at.and_then(|at| self.device_key(track, at)) {
+            tx.focus(card.clone(), true);
+            tx.scroll_into_view_in("chain", card);
+        }
     }
 
     pub(super) fn kinds(&self, menu: Menu) -> Choices {
@@ -147,7 +172,7 @@ impl Window {
             .into_iter()
             .take(ROWS)
             .map(|(_, hit)| {
-                let key = Some(hit.key());
+                let key = Some(hit.key(self.chooser.revision));
                 match hit {
                     ResultRow::Native(known) => {
                         let on = first.is_some_and(|d| d.kind == known.kind);

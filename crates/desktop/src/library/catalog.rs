@@ -194,6 +194,9 @@ impl Library {
     /// Derive both pointer and keyboard order from the same filtered list.
     /// Discard a drag if the query or catalog changed during it.
     pub(super) fn filter(&mut self, preserve: bool) {
+        if !preserve {
+            self.pause_return = false;
+        }
         let old = self.chosen().cloned();
         let take_first = !preserve || (old.is_none() && self.awaiting);
         self.version = self.version.wrapping_add(1);

@@ -119,6 +119,39 @@ impl History {
     }
 }
 
+/// Exact attack membership for a whole turn, after inspection has been
+/// charged. Short clips need no allocation for their key.
+#[derive(PartialEq, Eq, Hash)]
+pub(crate) struct Survivors {
+    first: u64,
+    rest: Box<[u64]>,
+}
+
+impl Survivors {
+    fn new(notes: usize) -> Self {
+        Self {
+            first: 0,
+            rest: vec![0; notes.saturating_sub(1) / 64].into_boxed_slice(),
+        }
+    }
+
+    fn insert(&mut self, i: usize) {
+        let word = match (i / 64).checked_sub(1) {
+            None => &mut self.first,
+            Some(n) => &mut self.rest[n],
+        };
+        *word |= 1 << (i % 64);
+    }
+
+    pub(crate) fn contains(&self, i: usize) -> bool {
+        let word = match (i / 64).checked_sub(1) {
+            None => self.first,
+            Some(n) => self.rest[n],
+        };
+        word & (1 << (i % 64)) != 0
+    }
+}
+
 /// A clip repeating over part of a track, perhaps with no end yet.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Segment<'a> {
@@ -227,14 +260,13 @@ impl<'a> Segment<'a> {
 
     /// Which notes of one complete cycle played. Even the first and last
     /// attack can round across a frame boundary. Use playback's test.
-    pub(crate) fn survivors(&self, route: &Route) -> Result<u64, OutOfRange> {
+    pub(crate) fn survivors(&self, route: &Route) -> Result<Survivors, OutOfRange> {
         let span = self.span(route)?;
-        let mut mask = 0;
-        for i in 0..self.clip.notes().len() {
+        let notes = self.clip.notes().len();
+        let mut mask = Survivors::new(notes);
+        for i in 0..notes {
             if self.frames(route, span, 0, self.from, i)?.is_some() {
-                mask |= 1_u64
-                    .checked_shl(u32::try_from(i).map_err(|_| OutOfRange)?)
-                    .ok_or(OutOfRange)?;
+                mask.insert(i);
             }
         }
         Ok(mask)

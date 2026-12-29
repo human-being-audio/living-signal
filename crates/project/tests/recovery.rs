@@ -6,6 +6,9 @@ use std::{fs, path::PathBuf};
 
 use project::{OpenError, Project, Unsaved, Vault};
 
+#[path = "recovery/dense.rs"]
+mod dense;
+
 /// A folder of its own, removed afterwards.
 struct Folder(PathBuf);
 

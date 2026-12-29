@@ -294,7 +294,7 @@ Count a turn and every candidate note and sound cut, including a miss
 or a silent turn. Inspect at most 65,536 units per track and 1,048,576
 in all. Also keep the shared limit of 65,536 turns and newly realised
 candidates. A turn always costs one here. Only within one placement
-and one unchanged version may a complete turn of up to 64 notes
+and one unchanged version may a complete turn
 reuse its immutable notes and sound cuts. Decide every note
 again with the same frame edges and visit count as playback. Use the
 exact set of survivors, including the empty set. Charge all candidates
@@ -355,6 +355,33 @@ warn by 683 and refuse 911. Four cuts instead need 21 inspections
 per bar and track. Then 64 tracks fit 780 bars and refuse 781.
 [Long takes](../crates/model/tests/long_takes.rs) checks both sides
 of those boundaries and the notes and cuts of the 20-minute set.
+
+**A dense phrase (LIV-151).** The number of notes never changes
+the rule for sharing a complete turn. Number the attacks in clip
+order from zero. Reserve one bit for each, even for two keys at the
+same time. Keep the first 64 bits in the key. Each further word holds up
+to 64 more notes and costs eight bytes. Charge the turn and all
+its candidates before allocating anything for the result. Each
+extra word requires at least 64 inspected notes in that turn.
+A single turn fits at most 65,535 notes, or 1,023 extra words.
+The stored keys and the current lookup together cost at most
+8 KiB of extra words per placement, including misses. This bound
+excludes the fixed part of the key, the table and the notes.
+
+For example launch clip 41 at zero with 64 notes on key 60 and a
+65th on key 61 together with the last one. Give the first and 65th
+notes numbers 17 and 81, both at 50%. On the third turn their draws
+are 748 and 217. On the sixth they are 916 and 826. Only the higher
+key differs. Reusing the third result on the sixth turn adds a note.
+
+With 65 notes and no cuts each turn costs 66 inspections. On 16
+tracks warn by bar 745, keep 992 and refuse 993. On 64 tracks warn
+by 187, keep 248 and refuse 249. The four possible results need at
+most 64 × (248 + 4 × 65) = 32,512 shared units. These are work
+bounds. The separate limits on files and extra fields still apply.
+The private writer only abbreviates qualifying lists of up to 64
+notes. See [turns](../crates/model/tests/long_takes.rs) and
+[recovery](../crates/project/tests/recovery/dense.rs).
 
 While a clip with chance is playing, a note edit or *Roll again*
 starts at the first frame still to be handed over on that track.

@@ -372,3 +372,44 @@ gives the cost. The [loop test](../../crates/headless/tests/sounds/anchors.rs)
 compares the live mix with the reopened mix and stem over five turns,
 with a beat map and a reversed sound in a crossfade. No listening
 test or physical input was involved.
+
+### A 65th attack on the bar (LIV-151)
+
+At 174 BPM, try one four-beat clip per track with a chance of 50%
+on the first attack. A 65th note used to bring the first refusal
+on 64 tracks forward from bar 253 to bar 16. Capture now checks
+the whole set of hits at any width. It keeps an independent
+placement for every turn.
+
+**Bounded checks on Mac.** These are the first warning and the
+first refusal, in bars. The rehearsal checked both sides of each
+boundary. At most two notes per clip use chance. With more
+distinct results the shared allowance can run out sooner.
+
+| Notes | Warn on 16 tracks | Refuse on 16 | Warn on 64 | Refuse on 64 |
+| ---: | ---: | ---: | ---: | ---: |
+| 63 | 768 | 1025 | 192 | 257 |
+| 64 | 757 | 1009 | 190 | 253 |
+| 65 | 745 | 993 | 187 | 249 |
+| 127 | 384 | 513 | 96 | 129 |
+| 128 | 382 | 509 | 96 | 128 |
+| 129 | 379 | 505 | 95 | 127 |
+
+**Measured on Mac at 48 kHz.** Use the [recovery fixture](../../crates/project/tests/recovery/dense.rs)
+without extra fields. Number separate clips from 41 upwards. Launch
+all at zero. For one draw, make the last note certain. For two, give
+both 17 and 81 a 50% chance. Save the recovered take and open it again.
+
+| Tracks | Bars | Notes | Draws | Song bytes | Recovery bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 248 | 64 | 1 | 122,826,308 | 3,219,479 |
+| 64 | 248 | 65 | 1 | 125,151,620 | 29,226,289 |
+| 64 | 248 | 65 | 2 | 123,999,820 | 16,373,460 |
+| 16 | 992 | 65 | 2 | 123,629,530 | 16,011,318 |
+
+All four songs came back with identical text and no repairs.
+The private writer abbreviates repeated lists of up to 64 plain
+notes. With two draws, fewer turns keep all 65, so the record is
+smaller. Both files still have a 1 GiB limit. Other takes, plugin
+state and fields can fill the record sooner. This measures space.
+It says nothing about how quickly a particular disk can keep up.

@@ -1,0 +1,79 @@
+{
+  "format": "song",
+  "version": 4,
+  "needs": ["beat-map", "slice-pads"],
+  "name": "Four hands",
+  "speed": "174",
+  "sounds": [
+    {
+      "id": "5000000000000001", "name": "Sand", "file": "Sand-2f2f2f2f.wav",
+      "hash": "2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f",
+      "rate": 48000, "frames": 120000, "channels": 2
+    }
+  ],
+  "maps": [
+    {
+      "id": "aa00000000000001", "rate": 48000,
+      "points": [
+        { "beat": "0", "frame": 0 },
+        { "beat": "1", "frame": 25000 },
+        { "beat": "2", "frame": 48000 }
+      ]
+    }
+  ],
+  "clips": [
+    {
+      "id": "c100000000000001", "name": "Clock", "length": "2", "notes": [],
+      "sounds": [
+        { "at": "0", "number": 1, "reading": {
+          "sound": "5000000000000001", "map": "aa00000000000001",
+          "from": "0", "to": "2", "backwards": true
+        } }
+      ]
+    },
+    {
+      "id": "c100000000000002", "name": "Hit", "length": "1", "notes": [],
+      "sounds": [
+        { "at": "0", "number": 1, "reading": {
+          "sound": "5000000000000001", "from": "0",
+          "advance": "1/2", "limit": "1", "fade_out": "1/750"
+        } },
+        { "at": "1/2", "number": 2, "reading": {
+          "sound": "5000000000000001", "from": "0",
+          "advance": "1", "limit": "5/4", "fade_in": "1/100"
+        }, "join": {
+          "reading": { "sound": "5000000000000001", "from": "0",
+                       "advance": "1/2", "limit": "1", "fade_out": "1/750" },
+          "before": "1/2"
+        } }
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "id": "7100000000000001", "name": "Hands", "devices": [],
+      "placements": [
+        { "id": "9100000000000001", "clip": "c100000000000001",
+          "at": "0", "length": "2", "offset": "0" }
+      ]
+    }
+  ],
+  "banks": [
+    {
+      "id": "8100000000000001", "name": "Sand", "later": 3,
+      "pads": [
+        {
+          "id": "a100000000000001", "length": "1", "later": 4,
+          "sounds": [
+            { "track": "7100000000000001", "clip": "c100000000000002", "later": 5 }
+          ]
+        },
+        { "id": "a100000000000002", "length": "1", "sounds": [] }
+      ]
+    }
+  ],
+  "mappings": [
+    { "trigger": { "note": { "channel": 0, "key": 36 } },
+      "does": { "hit": "a100000000000001" } }
+  ]
+}

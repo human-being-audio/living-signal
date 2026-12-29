@@ -1,0 +1,30 @@
+[package]
+name = "host"
+description = "The computer's own devices, starting with its sound card."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+cpal.workspace = true
+midir.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+objc2-core-audio.workspace = true
+objc2-core-foundation.workspace = true
+
+[dev-dependencies]
+headless.workspace = true
+model.workspace = true
+plugins.workspace = true
+project.workspace = true
+timing.workspace = true
+
+[lints]
+workspace = true

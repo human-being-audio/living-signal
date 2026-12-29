@@ -1,0 +1,22 @@
+# Throwaway spike. See FINDINGS.md. Not product code.
+[package]
+name = "remote-editor"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+# Standalone: never join a workspace above or below this folder.
+[workspace]
+exclude = ["vendor"]
+
+[dependencies]
+# anomalyco/rune @ 75744cec4665b9e11516d1a69f31c588cdef3e9a, fetched by ./fetch.sh
+rune = { path = "vendor/rune/crates/rune" }
+raw-window-handle = "0.6"
+
+[build-dependencies]
+cc = "1"
+
+[profile.dev]
+debug = "line-tables-only"

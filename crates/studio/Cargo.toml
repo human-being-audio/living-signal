@@ -1,0 +1,24 @@
+[package]
+name = "studio"
+description = "A project being edited and played, and every command that can be given to it. It has no window and no sound card."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+headless.workspace = true
+model.workspace = true
+project.workspace = true
+sound.workspace = true
+tape.workspace = true
+timing.workspace = true
+touch.workspace = true
+
+[dev-dependencies]
+engine.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,33 @@
+{
+  "format": "song",
+  "version": 4,
+  "needs": ["note-chance"],
+  "name": "Two hits, two rests",
+  "speed": "120",
+  "clips": [
+    {
+      "id": "ca00000000000001", "name": "Third", "length": "1",
+      "notes": [
+        { "number": 20, "at": "0", "length": "1/4", "key": 60,
+          "chance": 400, "rolls_as": 20,
+          "from_roll": { "number": 17, "turn": 1, "later": 4 } },
+        { "number": 21, "at": "0", "length": "1/4", "key": 64,
+          "chance": 400, "rolls_as": 20,
+          "from_roll": { "number": 17, "turn": 1 } }
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "id": "7a00000000000001", "name": "Chords",
+      "devices": [
+        { "id": "da00000000000001", "kind": "bass" }
+      ],
+      "placements": [
+        { "id": "9a00000000000001", "clip": "ca00000000000001",
+          "at": "0", "length": "4", "offset": "0",
+          "rolls": { "seed": "000000000000002a", "turn": 1, "later": true } }
+      ]
+    }
+  ]
+}

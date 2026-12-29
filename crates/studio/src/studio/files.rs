@@ -1,0 +1,435 @@
+//! Opening and saving, and keeping what is not saved yet.
+
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use project::{History, Id, Lost, Opened, Project, Taken, Unsaved, Vault, open};
+use timing::Quarters;
+
+use super::{Studio, inputs::Folder, lost::Looking, shelf::Shelf};
+use crate::{
+    keeper::{Keep, Keeper, refused},
+    problems::About,
+    show::{Ask, Reply},
+    takes::{now, since_1970},
+};
+
+/// Another song is not opened before something else is done.
+const REFUSED: &str = "refused";
+
+/// How many files are named that have to be found again.
+const MOST_FILES: usize = 20;
+
+impl Studio {
+    /// Keep whatever is not saved in a vault, in case the program stops without
+    /// warning.
+    pub fn keep_in(&mut self, vault: Vault) {
+        self.inputs.folder = Some(Folder::Kept(vault.folder().to_owned()));
+        self.keeper = Some(Keeper::new(vault));
+        self.tell_tapes();
+        self.news += 1;
+        self.guard();
+    }
+
+    /// Carry yesterday's work into this vault. The old copy stays until the new
+    /// one is safely on disk.
+    pub fn resume(&mut self, lost: Lost, vault: Vault) {
+        match lost.read() {
+            Ok(mut unsaved) => {
+                // One that was written for a Capture doesn't say when it was played.
+                let written = lost.written().map(since_1970);
+                unsaved.taken = unsaved.taken.or_else(|| {
+                    unsaved.take.as_ref()?;
+                    Some(Taken {
+                        id: Id::new(),
+                        played: written.unwrap_or(0),
+                        ran: None,
+                    })
+                });
+                self.recover(unsaved);
+                self.keep_in(vault);
+                if self.settle() {
+                    lost.discard();
+                }
+            }
+            Err(error) => {
+                let why = format!("Unsaved work can't be read: {error}");
+                self.problems.say_of(About::Keeping, "read", why);
+                self.keep_in(vault);
+            }
+        }
+    }
+
+    /// Carry on with work that was not saved. Undoing goes back to the song as it
+    /// was saved, if it still is.
+    pub fn recover(&mut self, mut unsaved: Unsaved) {
+        self.cancel_rack_load();
+        self.stop();
+        self.hang_up();
+        let saved = unsaved.path.as_deref().and_then(|path| open(path).ok());
+        let saved = saved.map(|opened| opened.project);
+        self.library = self.library.fresh();
+        self.library.came_from(unsaved.sounds);
+        self.path = unsaved.path.filter(|_| saved.is_some());
+        let memories = unsaved.project.plug_in(&mut self.next);
+        self.modes.clear();
+        self.memories = memories.into_iter().collect();
+        // Its plugins have other numbers than the saved ones, so that tells them
+        // apart.
+        self.is_turned = false;
+        let rate = self.venue.sample_rate();
+        let (initial, later) = match unsaved.before {
+            Some(mut previous) => {
+                self.memories.extend(previous.plug_in(&mut self.next));
+                (previous, Some(unsaved.project))
+            }
+            None => (unsaved.project, None),
+        };
+        let base = initial.clone();
+        self.take_base = later.as_ref().map(|_| Arc::new(base.clone()));
+        let is_tape = |sound: Id| unsaved.tapes.contains_key(&sound.get());
+        let take = unsaved.take.map(|take| {
+            let rate = take.heard_at(is_tape).unwrap_or(rate);
+            let original = initial.song(rate).map_err(refused)?;
+            take.song(rate)
+                .map_err(refused)?
+                .recovered_against(&original)
+                .map_err(|_| {
+                    "The recovered take and song disagree about their tracks, clips or controls"
+                        .to_owned()
+                })
+        });
+        // Build the history before opening devices. Only the current
+        // song should start a plugin or ask to read a sound.
+        let mut recovered = None;
+        self.history = if let Some(mut saved) = saved {
+            self.memories.extend(saved.plug_in(&mut self.next));
+            let mut history = History::new(saved);
+            history.edit("Recover", |project| *project = initial);
+            recovered = history.undo_step();
+            history
+        } else {
+            History::never_saved(initial)
+        };
+        if let Some(current) = later {
+            self.history
+                .edit("Later edit", |project| *project = current);
+        }
+        self.is_another();
+        self.inputs.recover(unsaved.tapes);
+        self.tell_tapes();
+        self.cutting.clear();
+        self.looking = Looking::default();
+        self.takes = Shelf::default();
+        let taken = unsaved.taken.unwrap_or_else(|| Taken {
+            id: Id::new(),
+            played: now(),
+            ran: None,
+        });
+        match take {
+            Some(Ok(song)) => {
+                // A checkpoint knows the default pass and all the tapes.
+                // The other takes name their own. Leave those with them.
+                let mut run: std::collections::BTreeSet<_> =
+                    self.inputs.tapes.keys().copied().collect();
+                for tape in unsaved.takes.iter().flat_map(|t| &t.label.tapes) {
+                    run.remove(&tape.get());
+                }
+                self.add_take(taken, song, base, run.into_iter());
+            }
+            Some(Err(why)) => self.fail_take(why),
+            None => {}
+        }
+        self.recover_takes(unsaved.takes, unsaved.taken.map(|taken| taken.id));
+        self.takes.recovered(recovered, self.history.now());
+        self.news += 1;
+        self.guard();
+    }
+
+    /// Wait for the keeper. True if a copy was written.
+    pub fn settle(&mut self) -> bool {
+        self.finish_cutting();
+        self.guard();
+        let kept = self.keeper.as_ref().is_some_and(Keeper::settle);
+        self.guard();
+        kept
+    }
+
+    /// Stop, and make sure that whatever is not saved is kept.
+    pub fn close(&mut self) {
+        self.cancel_rack_load();
+        self.finder.leave_sample();
+        self.finder.disconnect();
+        self.leave_bounce();
+        if let Some(export) = self.export.take() {
+            export.abandon();
+        }
+        self.stop();
+        self.finish_saving();
+        self.leave_rack_file();
+        if let Some(line) = self.on.take() {
+            let _over = line.asks.send(Ask::End);
+            let mut stopping = line.stopping;
+            while let Ok(reply) = line.replies.recv_timeout(Duration::from_millis(500)) {
+                match reply {
+                    Reply::Stopped(run, left) => {
+                        if stopping == Some(run) {
+                            stopping = None;
+                        }
+                        self.finished_take(run, left);
+                    }
+                    Reply::Ended(end) => {
+                        stopping = None;
+                        self.finished_take(end.run, end.left);
+                        break;
+                    }
+                    Reply::Editor(turn) => self.editor_turn(turn),
+                    Reply::Captured(..) | Reply::Refused(_) | Reply::Refit => {}
+                }
+            }
+            if let Some(run) = stopping {
+                let why = refused("the song took too long to stop");
+                self.finished_take(run, Some(Err(why).into()));
+            }
+        }
+        self.hang_up();
+        // One that isn't in the song yet can be captured the next time.
+        self.making = None;
+        self.finish_cutting();
+        self.finish_looking();
+        self.close_takes(super::saving::LEAVING);
+        self.inputs.forget_choices();
+        self.forget_tapes();
+        self.forget_unwanted_files();
+        self.has_opened = true;
+        self.news += 1;
+        self.guard();
+        // It writes everything down before it goes.
+        self.keeper = None;
+    }
+
+    /// Tell it where the recordings are that belong to that.
+    pub(super) fn tell_tapes(&self) {
+        if let Some(keeper) = &self.keeper {
+            keeper.keep(Keep::Tapes(self.inputs.tapes.clone()));
+        }
+    }
+
+    pub(super) fn take_limit(&mut self, run: Option<u64>) {
+        let current = run.filter(|&n| n != 0 && n == self.run);
+        if current == self.warned_run {
+            return;
+        }
+        self.warned_run = current;
+        if current.is_some() {
+            self.problems.say_of(
+                About::Recording,
+                "length",
+                "This take is nearly full. Stop and capture it soon.",
+            );
+        } else {
+            self.problems.forget_of(About::Recording, "length");
+        }
+        self.news += 1;
+    }
+
+    /// Tell the keeper what has changed.
+    pub(super) fn guard(&mut self) {
+        if let Some(result) = self.keeper.as_ref().and_then(Keeper::ended) {
+            self.take_limit(result.as_ref().copied().unwrap_or_default());
+            match result {
+                Err(why) => self.keeps_nothing(&why),
+                Ok(_) if self.problems.of(About::Keeping, "").is_some() => {
+                    self.problems.forget_of(About::Keeping, "");
+                    self.news += 1;
+                }
+                Ok(_) => {}
+            }
+        }
+        let Some(keeper) = &self.keeper else { return };
+        if self.kept == self.news && self.inputs.retired.is_empty() {
+            return;
+        }
+        self.kept = self.news;
+        keeper.keep(Keep::Project {
+            project: Box::new(self.whole()),
+            base: self.take_base.clone(),
+            path: self.path.clone(),
+            unsaved: self.is_unsaved(),
+            sounds: self.library.origins().clone(),
+            takes: self.takes.told(),
+            retired: std::mem::take(&mut self.inputs.retired),
+        });
+    }
+
+    /// What is not saved would be gone if the program stopped now, and why.
+    pub fn keeps_nothing(&mut self, why: &dyn fmt::Display) {
+        let words = format!("Unsaved work can't be kept: {why}");
+        if self.problems.of(About::Keeping, "") != Some(&words) {
+            self.problems.say(About::Keeping, words);
+            self.news += 1;
+        }
+    }
+
+    /// The project with what its plugins remember, as it is saved.
+    pub(super) fn whole(&self) -> Project {
+        self.project().with_memories(&self.memories)
+    }
+
+    /// Whether to offer the file chooser. Say what has to happen first if not.
+    /// Check again when the chooser returns, as the song can have changed.
+    #[must_use]
+    pub fn check_open(&mut self) -> bool {
+        let Some(why) = self.why_not_open() else {
+            return true;
+        };
+        self.problems.say_of(About::Opening, REFUSED, why);
+        self.news += 1;
+        false
+    }
+
+    fn why_not_open(&self) -> Option<&'static str> {
+        if self.is_capturing() {
+            Some("Wait until your take is captured")
+        } else if self.is_touched() {
+            Some("Stop and capture your take first")
+        } else if self.takes.is_new() {
+            Some("Capture your take first")
+        } else if self.saving.is_some() {
+            Some("Wait until the song is saved")
+        } else if self.is_unsaved() {
+            Some("Save or undo your changes first")
+        } else {
+            None
+        }
+    }
+
+    /// Whoever was told what to do first may have done it.
+    pub(super) fn look_at_refusal(&mut self) {
+        let Some(said) = self.problems.of(About::Opening, REFUSED) else {
+            return;
+        };
+        match self.why_not_open() {
+            Some(why) if why == said => return,
+            Some(why) => self.problems.say_of(About::Opening, REFUSED, why),
+            None => self.problems.forget_of(About::Opening, REFUSED),
+        }
+        self.news += 1;
+    }
+
+    pub(super) fn open(&mut self, path: PathBuf) {
+        self.hear();
+        if !self.check_open() {
+            return;
+        }
+        match open(&path) {
+            Ok(opened) => self.leave_for(Some(path), opened),
+            Err(error) => self.problems.say(About::Opening, about(&path, &error)),
+        }
+    }
+
+    /// Go on with a song that has nothing in it, under the same conditions as with one
+    /// from a file.
+    pub(super) fn begin_anew(&mut self) {
+        self.hear();
+        if self.check_open() {
+            let opened = Opened {
+                project: Project::default(),
+                mended: vec![],
+            };
+            self.leave_for(None, opened);
+        }
+    }
+
+    /// Stop, and switch as soon as the run has handed back what was played.
+    fn leave_for(&mut self, path: Option<PathBuf>, opened: Opened) {
+        // Apply cannot arrive while an accepted Open waits for the
+        // last callback. A refused Open leaves the editor alone.
+        self.finder.leave_sample();
+        self.cancel_rack_load();
+        if self.is_playing() {
+            self.stop();
+        }
+        if let Some(line) = &mut self.on
+            && line.stopping.is_some()
+        {
+            line.opening = Some((path, Box::new(opened)));
+        } else if self.check_open() && self.leave_takes() {
+            self.switch_to(path, opened);
+        }
+    }
+
+    pub(super) fn switch_to(&mut self, path: Option<PathBuf>, opened: Opened) {
+        let Opened {
+            mut project,
+            mended,
+        } = opened;
+        let place = |path: &Option<PathBuf>| {
+            let path = path.as_deref().unwrap_or(Path::new(""));
+            path.display().to_string()
+        };
+        let (from, to) = (place(&self.path), place(&path));
+        let name = self.name();
+        self.problems.leave((&name, &from), &to);
+        // They were for the song that is left, and nobody else would notice.
+        let coming: Vec<_> = self
+            .library
+            .coming()
+            .iter()
+            .map(|path| called(path))
+            .collect();
+        if !coming.is_empty() {
+            let what = format!("Left out of {name}, because another song was opened");
+            let words = first_of(MOST_FILES, &what, &coming);
+            self.problems.say_of(About::Left, &words, words.as_str());
+        }
+        self.hang_up();
+        self.controller.play_on(None);
+        self.inputs.forget_choices();
+        self.start = Quarters::ZERO;
+        let memories = project.plug_in(&mut self.next);
+        self.modes.clear();
+        self.memories = memories.into_iter().collect();
+        self.is_turned = false;
+        self.history = History::new(project);
+        self.take_base = None;
+        self.path = path;
+        if !mended.is_empty() {
+            let what = "Damaged and left out or set back";
+            self.problems.say(About::Damage, some_of(what, &mended));
+        }
+        // What is still in memory says nothing about what is on disk.
+        self.library = self.library.fresh();
+        self.is_another();
+    }
+}
+
+/// What a file is called, without where it is.
+fn called(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+pub(super) fn about(path: &Path, error: &dyn fmt::Display) -> String {
+    format!("{}: {error}", called(path))
+}
+
+/// The first few of a list, and how many more there are. More than that doesn't help.
+pub(super) fn some_of(what: &str, all: &[String]) -> String {
+    first_of(3, what, all)
+}
+
+fn first_of(most: usize, what: &str, all: &[String]) -> String {
+    let first = all.get(..most).unwrap_or(all).join(", ");
+    let more = all.len().saturating_sub(most);
+    let more = if more > 0 {
+        format!(" and {more} more")
+    } else {
+        String::new()
+    };
+    format!("{what}: {first}{more}")
+}

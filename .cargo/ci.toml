@@ -1,0 +1,3 @@
+# CI tests only. Keep debug assertions, overflow checks and the target CPU.
+[profile.test]
+codegen-units = 1

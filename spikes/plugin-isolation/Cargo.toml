@@ -1,0 +1,13 @@
+[package]
+name = "plugin-isolation"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+# Throwaway: never part of the workspace above.
+[workspace]
+
+[dependencies]
+host = { path = "../../crates/host" }
+libc = "0.2"

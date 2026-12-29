@@ -1,0 +1,8 @@
+# cargo-mutants: https://mutants.rs. `just mutants` runs it.
+test_tool = "nextest"
+
+# The wording of messages is not behavior we test.
+exclude_re = ["impl fmt::Display", "impl fmt::Debug"]
+
+# How the demo instruments sound is for ears, not for tests.
+exclude_globs = ["crates/headless/src/devices.rs", "crates/headless/examples/**"]

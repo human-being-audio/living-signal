@@ -1,0 +1,167 @@
+[workspace]
+resolver = "3"
+members = ["crates/desktop", "crates/engine", "crates/headless", "crates/host", "crates/model", "crates/plugin-worker", "crates/plugins", "crates/project", "crates/rack", "crates/sound", "crates/studio", "crates/tape", "crates/test-plugin", "crates/timing", "crates/touch"]
+# Throwaway experiments and vendored code build on their own.
+exclude = ["spikes", "vendor"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+base64 = "0.23.1"
+clack-extensions = "0.2.0"
+clack-host = "0.2.0"
+clack-plugin = "0.2.0"
+core-foundation = "0.10.1"
+core-foundation-sys = "0.8.7"
+cpal = "0.18.2"
+crossbeam-utils = { version = "0.8.23", default-features = false }
+engine = { path = "crates/engine" }
+headless = { path = "crates/headless" }
+libc = "0.2.191"
+leyline = { path = "vendor/leyline/crates/leyline" }
+sha2 = { version = "0.11.3", default-features = false }
+libm = { version = "0.2.16", default-features = false }
+midir = "0.11.2"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSColorSpace", "NSEvent", "NSGraphics", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "NSWorkspace", "libc", "objc2-core-foundation"] }
+objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString"] }
+objc2-foundation = "0.3.2"
+host = { path = "crates/host" }
+model = { path = "crates/model" }
+plugins = { path = "crates/plugins" }
+project = { path = "crates/project" }
+rack = { path = "crates/rack" }
+sound = { path = "crates/sound" }
+rtrb = { version = "0.4.1", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a" }
+studio = { path = "crates/studio" }
+tape = { path = "crates/tape" }
+timing = { path = "crates/timing" }
+touch = { path = "crates/touch" }
+vst3 = "0.3.0"
+winapi-util = "=0.1.11"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+
+# The same lints as Strikebrain Viewer. `just check` makes every warning an error.
+# Suppress one only with `#[expect(lint, reason = "...")]`.
+[workspace.lints.rust]
+# Both libraries forbid it outright. Only a test may ask for an exception.
+unsafe_code = "deny"
+# Public types must print in assertion failures and logs.
+missing_debug_implementations = "warn"
+# A `pub` item the crate never exports misstates the API.
+unreachable_pub = "warn"
+unused_lifetimes = "warn"
+# Apple's linker remarks on how big the window's debug builds are.
+linker_messages = "allow"
+unused_qualifications = "warn"
+
+# Keep return types nameable outside the module that defines them.
+unnameable_types = "warn"
+# A discarded guard can end a critical section on the very same line.
+let_underscore_drop = "warn"
+# A raw address must not first borrow the contents as a reference.
+raw_borrows_via_references = "warn"
+# Check macro arms even when a call site no longer uses them.
+meta_variable_misuse = "warn"
+unused_macro_rules = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Restriction and nursery lints, chosen one by one; clippy.toml lets tests unwrap
+# and panic. A suppression needs a reason and must be `#[expect]`, which fails
+# once it is stale.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+# `assert!(r.is_ok())` hides the error; `r.unwrap()` prints it.
+assertions_on_result_states = "warn"
+# Debug output and stubs must not land.
+dbg_macro = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+todo = "warn"
+unimplemented = "warn"
+# Errors are returned, not panicked or dropped.
+let_underscore_must_use = "warn"
+panic = "warn"
+unused_result_ok = "warn"
+unwrap_in_result = "warn"
+# `expect("why it cannot fail")` stays allowed: it states the invariant.
+unwrap_used = "warn"
+# Byte-index slicing of a `str` panics inside a multi-byte character.
+string_slice = "warn"
+# Nursery: each flags a real defect and has no false positive here.
+debug_assert_with_mut_call = "warn"
+fallible_impl_from = "warn"
+# `"{x}"` outside a formatting macro is a forgotten `format!`.
+literal_string_with_formatting_args = "warn"
+# Pushing an absolute path replaces the whole `PathBuf`.
+path_buf_push_overwrite = "warn"
+
+# Each unsafe boundary must say why it is safe. Keep pointer types,
+# layout and volatile accesses explicit at plugin and OS boundaries.
+undocumented_unsafe_blocks = "warn"
+as_ptr_cast_mut = "warn"
+as_pointer_underscore = "warn"
+default_union_representation = "warn"
+trailing_empty_array = "warn"
+transmute_undefined_repr = "warn"
+uninhabited_references = "warn"
+volatile_composites = "warn"
+
+# Keep locks out of match arms that can take the same lock again.
+significant_drop_in_scrutinee = "warn"
+rc_mutex = "warn"
+mem_forget = "warn"
+mixed_read_write_in_expression = "warn"
+
+# Catch empty reads, wrong type erasure, mistaken powers and large frames.
+read_zero_byte_vec = "warn"
+coerce_container_to_any = "warn"
+suspicious_xor_used_as_pow = "warn"
+large_stack_frames = "warn"
+
+# Cargo's own lints, stable since 1.100. The defaults already include
+# unused_dependencies; pedantic adds manifest style checks.
+[workspace.lints.cargo]
+pedantic = { level = "warn", priority = -1 }
+
+# Tests render hundreds of thousands of frames. Overflow and debug checks stay on.
+[profile.test]
+opt-level = 1
+# Keep backtraces useful without loading full type information into every WASI test.
+debug = "line-tables-only"
+
+# Only optimize dependencies that account for repeated work in the tests.
+[profile.test.package."*"]
+opt-level = 0
+
+[profile.test.package]
+# Redraws in the window tests.
+rune-el.opt-level = 1
+rune-font.opt-level = 1
+rune-layout.opt-level = 1
+rune-motion.opt-level = 1
+rune-paint.opt-level = 1
+rune-runtime.opt-level = 1
+rune-runtime-paint.opt-level = 1
+
+# Reading and writing songs.
+serde_core.opt-level = 1
+serde_json.opt-level = 1
+
+# Repeated renders, resampling and checking audio fingerprints.
+engine.opt-level = 2
+headless.opt-level = 2
+leyline.opt-level = 2
+libm.opt-level = 2
+sha2.opt-level = 2
+sound.opt-level = 2

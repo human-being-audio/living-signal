@@ -1,0 +1,30 @@
+# Cargo configuration: https://doc.rust-lang.org/cargo/reference/config.html
+[registry]
+# Supply-chain cooldown (stabilized in Rust 1.100): ignore crates published
+# within the last 7 days when resolving new or updated dependencies, while
+# keeping versions already recorded in Cargo.lock.
+global-min-publish-age = "7 days"
+
+[target.wasm32-wasip1]
+runner = "scripts/run-wasi.mjs"
+
+# Local builds and CI run the same Clippy commands. Keep -D warnings
+# explicit so editor and JSON diagnostics fail the same way as the terminal.
+[alias]
+lint = "clippy --workspace --all-features --all-targets --locked -- -D warnings"
+# Check shipping code. Tests can install a counting allocator. Do not pass
+# the forbid flag through the window into its OS dependencies.
+lint-safe = [
+    "clippy", "--workspace", "--no-deps", "--lib", "--bins",
+    "--all-features", "--locked", "--exclude", "host", "--exclude", "plugins",
+    "--exclude", "plugin-worker", "--exclude", "test-plugin",
+    "--", "-D", "warnings", "-F", "unsafe-code",
+]
+lint-wasi = [
+    "clippy", "--workspace", "--all-features", "--all-targets", "--locked",
+    "--target", "wasm32-wasip1",
+    "--exclude", "desktop", "--exclude", "host", "--exclude", "plugins",
+    "--exclude", "plugin-worker", "--exclude", "rack", "--exclude", "test-plugin",
+    "--", "-D", "warnings",
+]
+lint-web = "clippy --locked --all-features -p engine --target wasm32-unknown-unknown -- -D warnings -F unsafe-code"

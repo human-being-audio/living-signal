@@ -1,0 +1,15 @@
+[package]
+name = "model"
+description = "The song: clips, the Arrangement, the Launcher and what a performance did to them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+timing.workspace = true
+touch.workspace = true
+
+[lints]
+workspace = true

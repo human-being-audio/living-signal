@@ -1,0 +1,26 @@
+[package]
+name = "leyline-comparison"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+# Throwaway: never part of the workspace above.
+[workspace]
+
+[dependencies]
+# Check the actual graph that ships in the workspace. The original
+# comparison used upstream 64874aa, as recorded in decision 0001.
+leyline = { path = "../../vendor/leyline/crates/leyline" }
+timing = { path = "../../crates/timing" }
+
+[dev-dependencies]
+engine = { path = "../../crates/engine" }
+serde_json = "1.0.157"
+
+[profile.test]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

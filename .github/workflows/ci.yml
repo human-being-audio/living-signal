@@ -1,0 +1,162 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+env:
+  CARGO_BUILD_WARNINGS: deny
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  timing:
+    name: Timing contract (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install --require-hashes -r proofs/requirements.txt
+      - run: python proofs/check.py
+      - run: python tests/reference/check_case.py
+      - run: python tests/reference/tempo_map.py
+
+  kernel:
+    name: ${{ matrix.suite == 'renders' && 'Window and renders' || 'Timing kernel' }} (${{ matrix.os }})
+    # Linux ran out of disk linking tests with line tables. Omit debug data
+    # and incremental state on fresh runners. Keep assertions and overflow checks.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep each test binary intact. On macOS selecting packages separately
+        # changes the features used to build objc2-foundation.
+        os: [ubuntu-latest, windows-latest]
+        suite: [core, renders]
+        include:
+          - os: macos-latest
+            suite: all
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 15 || 60 }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The sound card library needs ALSA's headers on Linux.
+      - run: sudo apt-get update && sudo apt-get install --yes libasound2-dev
+        if: runner.os == 'Linux'
+      - run: rustup toolchain install
+      - name: Reuse compiled dependencies
+        id: deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/build
+          key: native-v1-${{ matrix.suite }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', '.cargo/config.toml', '.cargo/ci.toml') }}
+      - run: cargo fmt --check
+        if: matrix.suite != 'renders'
+      - run: cargo lint
+        if: matrix.suite != 'renders'
+      - run: cargo lint-safe
+        if: matrix.suite != 'renders'
+      - run: cargo doc --workspace --all-features --document-private-items --no-deps --locked
+        if: runner.os == 'Linux' && matrix.suite != 'renders'
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo test --workspace --locked --no-fail-fast --config .cargo/ci.toml
+        if: matrix.suite == 'all'
+      - run: cargo test --workspace --exclude desktop --exclude headless --locked --no-fail-fast --config .cargo/ci.toml
+        if: matrix.suite == 'core'
+      - run: cargo test -p desktop -p headless --locked --no-fail-fast --config .cargo/ci.toml
+        if: matrix.suite == 'renders'
+      - name: Plugin messages with the standalone worker's JSON features
+        if: matrix.suite != 'renders'
+        run: cargo test --locked -p plugins --lib talk::tests --config .cargo/ci.toml
+      - name: Check remaining disk space after linking the tests
+        if: runner.os == 'Linux' && !cancelled()
+        run: df -h .
+      # The cache action saves after a successful job. Never save our own builds.
+      - name: Remove workspace and vendored code from the cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: cargo clean --locked --workspace -p leyline
+
+  wasm:
+    name: WebAssembly
+    runs-on: ubuntu-latest
+    # WASI runs the audio renders one at a time inside each test binary.
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo check -p engine --target wasm32-unknown-unknown --locked
+      - run: cargo lint-web
+      - run: cargo lint-wasi
+      # WASI aborts before the test harness can replay a captured panic.
+      - run: cargo test --workspace --exclude host --exclude desktop --exclude plugins --exclude plugin-worker --exclude rack --exclude test-plugin --target wasm32-wasip1 --locked --config .cargo/ci.toml -- --no-capture
+
+  boundaries:
+    name: Python, package boundaries and unused dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -B tools/test_python_lock.py
+      - run: "python -m pip install --require-hashes --only-binary=:all: -r tools/uv.txt"
+      - run: uv sync --locked --python 3.14 --no-python-downloads
+      - run: uv sync --check --offline --locked --inexact
+      - run: .venv/bin/ruff format --check
+      - run: .venv/bin/ruff check
+      - run: .venv/bin/ty check
+      - run: rustup toolchain install
+      - run: python tools/lengths.py
+      - run: python -B tools/test_boundaries.py
+      - run: python -B tools/boundaries.py
+      - run: cargo install --locked --debug --version '=1.14.1' cargo-shear
+      - run: cargo shear --locked --deny-warnings
+
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5

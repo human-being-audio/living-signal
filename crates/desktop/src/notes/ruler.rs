@@ -1,0 +1,163 @@
+//! Where to paste notes, in clip time. Neither Start nor the playhead moves.
+
+use std::fmt::Write;
+
+use rune::{Cursor, El, LineCap, Phase, Shape, StrokeStyle, Tx, canvas, el, row, text};
+use studio::exact_point;
+use timing::{MeterMap, Quarters};
+
+use super::{KEYS, Open, actions, beats};
+use crate::{
+    Window, bars,
+    theme::{self, Theme},
+};
+
+pub(crate) const HEIGHT: f32 = 24.0;
+const MARK: &str = "note-cursor";
+
+/// Only scroll sideways. The usual scroll into view would bring the
+/// sticky header back to the top, leaving the pitches we were editing.
+fn reveal(x: f32, tx: &mut Tx) {
+    tx.read_scroll_offset("notes", move |window: &mut Window, scroll, tx| {
+        let Some(scroll) = scroll else { return };
+        let [left, top] = scroll.offset;
+        let room = (scroll.viewport[0] - KEYS).max(0.0);
+        let pad = 8.0_f32.min(room / 2.0);
+        let to = if x < left + pad {
+            x - pad
+        } else if x > left + room - pad {
+            x - room + pad
+        } else {
+            return;
+        };
+        let to = to.clamp(0.0, scroll.max[0]);
+        if let Some(open) = &mut window.open {
+            open.prepare_scroll(to);
+        }
+        tx.scroll_to_instant("notes", to, top);
+    });
+}
+
+fn move_to(window: &mut Window, at: Quarters, end: Quarters, tx: &mut Tx) {
+    if let Some(open) = &mut window.open {
+        open.cursor = at.clamp(Quarters::ZERO, end);
+        reveal(beats(open.cursor) * open.beat, tx);
+    }
+}
+
+fn ticks(window: &Window, open: &Open, width: f32, theme: &Theme) -> El {
+    let meter = window.clip_meter();
+    let mut marks = String::new();
+    // Light marks for the grid. Beats are taller, bars tallest.
+    for (every, y) in [
+        (window.note_step(), 21),
+        (meter.beat(), 18),
+        (meter.bar(), 11),
+    ] {
+        let gap = beats(every) * open.beat;
+        if gap < 5.0 || width / gap > 16_384.0 {
+            continue;
+        }
+        for i in 1..=16_384_u16 {
+            let x = f32::from(i) * gap;
+            if x >= width {
+                break;
+            }
+            let _always = write!(marks, "M{x} {y} V{HEIGHT} ");
+        }
+    }
+    let x = beats(open.cursor) * open.beat;
+    let pointer = [[x - 5.0, 16.0], [x + 5.0, 16.0], [x, HEIGHT]];
+    let shape = Shape::new()
+        .stroke_svg(&marks, 1.0, LineCap::Butt, theme.quiet)
+        .fill(pointer, theme.text);
+    canvas(shape)
+        .absolute(0.0, 0.0)
+        .size(width, HEIGHT)
+        .a11y_hidden()
+}
+
+pub(crate) fn ruler(window: &Window, open: &Open, width: f32, theme: &Theme) -> El {
+    let meters = MeterMap::from(window.clip_meter());
+    let beat = open.beat;
+    let step = window.note_step();
+    let end = open
+        .layers(window.studio.project())
+        .map(|one| one.length)
+        .max()
+        .unwrap_or_default();
+    let mut strip = el()
+        .key(MARK)
+        .role("slider")
+        .label("Note cursor")
+        .description_static(
+            "Clip time. Paste starts here. Arrows move by the grid. Home and End go to the edges.",
+        )
+        .a11y_value(exact_point(open.cursor, &meters))
+        .range_value(f64::from(beats(open.cursor)), 0.0, f64::from(beats(end)))
+        .range_step(f64::from(beats(step)))
+        .focus_ring(1.5, -1.0, theme.text)
+        .cursor(Cursor::Pointer)
+        .size(width, HEIGHT)
+        .on_drag(move |window: &mut Window, drag, tx| {
+            if drag.phase == Phase::Up {
+                return;
+            }
+            if drag.phase == Phase::Down {
+                tx.focus(MARK, false);
+            }
+            let at = window
+                .edit_grid
+                .delta(drag.x, beat, step, drag.press_mods.alt);
+            move_to(window, at, end, tx);
+        })
+        .on_step(move |window: &mut Window, by, tx| {
+            if let Some(open) = &window.open
+                && let Ok(at) = step.times(i64::from(by)).and_then(|d| open.cursor.plus(d))
+            {
+                move_to(window, at, end, tx);
+            }
+        })
+        .on_step_limit(move |window: &mut Window, last, tx| {
+            move_to(window, if last { end } else { Quarters::ZERO }, end, tx);
+        });
+    for (x, words) in bars::numbers(&meters, width, beat) {
+        strip = strip.child(
+            text(words)
+                .absolute(x + 3.0, 1.0)
+                .font(theme::small())
+                .color(theme.quiet)
+                .a11y_hidden(),
+        );
+    }
+    let corner = row()
+        .size(KEYS, HEIGHT)
+        .sticky_left(0.0)
+        .fill(theme.ground)
+        .child(actions::opener(window, theme));
+    let head = el()
+        .absolute(0.0, 16.0)
+        .size(1.5, HEIGHT - 16.0)
+        .fill(theme.progress)
+        .live_offset(&open.head)
+        .a11y_hidden();
+    row()
+        .h(HEIGHT)
+        .sticky_top(0.0)
+        .fill(theme.ground)
+        .child(corner)
+        .child(strip.child(ticks(window, open, width, theme)).child(head))
+}
+
+/// A broken line so the solid, moving playhead stays distinct.
+pub(crate) fn cursor(open: &Open, height: f32, theme: &Theme) -> El {
+    let dashes = StrokeStyle::new()
+        .with_cap(LineCap::Butt)
+        .with_dash_array([4.0, 4.0]);
+    let line =
+        Shape::new().stroke_styled([[0.5, 0.0], [0.5, height]], false, 1.0, dashes, theme.text);
+    canvas(line)
+        .absolute(beats(open.cursor) * open.beat, 0.0)
+        .size(1.0, height)
+        .a11y_hidden()
+}

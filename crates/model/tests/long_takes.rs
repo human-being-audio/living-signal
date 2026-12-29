@@ -1,0 +1,182 @@
+//! The same draw is a reason to share storage, never a reason to link edits.
+
+use std::num::NonZeroU32;
+
+use model::{Action, Chance, Clip, ClipId, Note, Performance, Scene, Song, SongError};
+use timing::{Quarters, Tempo, TempoMap};
+
+const fn q(beats: u32) -> Quarters {
+    Quarters::whole(beats)
+}
+
+fn pattern(notes: u32, uncertain: u32) -> Clip {
+    let step = |i: u32| Quarters::new(i.into(), notes / 4).expect("a step");
+    let phrase = (0..notes).map(|i| Note {
+        at: step(i),
+        length: step(1),
+        key: 60,
+        ..Note::default()
+    });
+    let draws = (0..uncertain).map(|i| {
+        (
+            (step(i), 60),
+            Chance {
+                number: NonZeroU32::new(17 + i).expect("a note number"),
+                turn: 0,
+                thousandths: 500,
+            },
+        )
+    });
+    Clip::new(q(4), phrase.collect())
+        .expect("one bar")
+        .with_chances(draws)
+        .expect("one draw per uncertain note")
+}
+
+fn launch(clip: &Clip, tracks: u32, shared: bool) -> (Song, Performance) {
+    let tempo = Tempo::new(48_000, 174, 1).expect("174 BPM");
+    let count = if shared { 1 } else { tracks };
+    let clips = (0..count).map(|i| clip.clone().with_origin(41 + u64::from(i)));
+    let song = Song::new(
+        TempoMap::steady(tempo).expect("steady"),
+        clips.collect(),
+        vec![vec![]; tracks as usize],
+    )
+    .expect("a song");
+    let mut live = Performance::new(&song);
+    let action = |i| Action::Launch(ClipId::new(if shared { 0 } else { i }));
+    live.commit(&song, &Scene((0..tracks).map(action).collect()), q(0))
+        .expect("launch");
+    (song, live)
+}
+
+fn hits(take: &Song, bars: usize) -> (usize, usize) {
+    let mut count = 0;
+    let mut sum = 0;
+    let mut seen = vec![false; take.clips().len()];
+    for i in 0..take.track_count() {
+        assert_eq!(take.track(i).len(), bars);
+        for (bar, p) in take.track(i).iter().enumerate() {
+            assert!(!std::mem::replace(&mut seen[p.clip.get() as usize], true));
+            assert_eq!(p.at, q(u32::try_from(bar).expect("a bar") * 4));
+            assert_eq!(p.length, q(4));
+            let clip = take.clip(p.clip).expect("a private turn");
+            assert!(!clip.has_chance());
+            assert_eq!(clip.origin(), None);
+            let n = clip.notes();
+            assert!((15..=16).contains(&n.len()));
+            if n.len() == 16 {
+                assert_eq!(n[0].at, q(0));
+                count += 1;
+                sum += i * bars + bar + 1;
+            } else {
+                assert_eq!(n[0].at, Quarters::new(1, 4).expect("a sixteenth"));
+            }
+        }
+    }
+    (count, sum)
+}
+
+#[test]
+fn twenty_minutes_of_private_turns_include_the_hits_and_the_misses() {
+    // From the specified integer folds evaluated separately, first note
+    // 17, launches 41..=104 at zero. Sum one-based positions, track first.
+    let clip = pattern(16, 1);
+    for (n, shared, expected) in [
+        (16, true, (6800, 47_321_152)),
+        (16, false, (6940, 48_046_450)),
+        (64, true, (27_200, 757_220_608)),
+        (64, false, (27_644, 768_024_072)),
+    ] {
+        let (song, live) = launch(&clip, n, shared);
+        let take = live.take(&song, q(3480)).unwrap();
+        assert_eq!(hits(&take, 870), expected);
+        assert_eq!(take.near_take_limit(), n == 64);
+    }
+}
+
+#[test]
+fn there_is_time_to_finish_the_set_after_the_first_warning() {
+    let clip = pattern(16, 1);
+    // With 64 tracks, 1,088 inspections per bar reach 786,432
+    // during bar 723. With 16, each track reaches 49,152 in bar
+    // 2,892. Both budgets run out well after twenty minutes.
+    for (tracks, warning, last) in [(64, 723, 963), (16, 2892, 3855)] {
+        let (song, live) = launch(&clip, tracks, false);
+        for (bars, near) in [(warning - 1, false), (warning, true), (last, true)] {
+            let take = live.take(&song, q(bars * 4)).unwrap();
+            assert_eq!(take.near_take_limit(), near);
+            assert_eq!(take.track(0).len(), bars as usize);
+        }
+        assert_eq!(
+            live.take(&song, q((last + 1) * 4)).unwrap_err(),
+            SongError::OutOfRange
+        );
+    }
+}
+
+#[test]
+fn every_result_can_be_different_and_a_refusal_does_not_consume_the_take() {
+    let (song, live) = launch(&pattern(64, 64), 2, true);
+    // The first 505 masks are all different. Two tracks with 504 turns
+    // each use 65,520 units. No room for both 505th turns.
+    assert_eq!(
+        live.take(&song, q(2020)).unwrap_err(),
+        SongError::OutOfRange
+    );
+    let take = live.take(&song, q(2016)).unwrap();
+    assert_eq!(take.track(1).len(), 504);
+    let first = take.clip(take.track(0)[0].clip).unwrap();
+    let mut keys = 0_u64;
+    for note in first.notes() {
+        let (at, denominator) = note.at.times(16).unwrap().ratio();
+        assert_eq!(denominator, 1);
+        keys |= 1 << at;
+    }
+    assert_eq!(keys, 0x8c2b_91bd_27af_91b7);
+}
+
+#[test]
+fn a_partial_final_turn_never_inherits_the_unused_end_of_a_matching_bar() {
+    let (song, live) = launch(&pattern(16, 1), 64, true);
+    let take = live.take(&song, q(3481)).unwrap();
+    let last = take.track(63)[870];
+    assert_eq!((last.at, last.length), (q(3480), q(1)));
+    // Draw 376. The other three sixteenths in this beat are certain.
+    let n = take.clip(last.clip).unwrap().notes();
+    assert_eq!(n.len(), 4);
+    assert_eq!(n[3].at, Quarters::new(3, 4).unwrap());
+
+    // Even if all four attacks fit, a shortened last turn pays in
+    // full. 755 turns + 8 for two outcomes + 5 for the last part
+    // cost exactly 768 per track, three quarters of the allowance.
+    let (song, live) = launch(&pattern(4, 1), 64, true);
+    let short = Quarters::new(6047, 2).unwrap();
+    assert!(live.take(&song, short).unwrap().near_take_limit());
+    assert!(!live.take(&song, q(3024)).unwrap().near_take_limit());
+}
+
+#[test]
+fn repeated_notes_still_exhaust_each_separate_allowance() {
+    // 64 tracks with four candidates and two outcomes cost 512 plus
+    // one per turn. 760 bars is the first warning. 1,016 exactly fit.
+    let (song, live) = launch(&pattern(4, 1), 64, true);
+    for (bars, warn) in [(759, false), (760, true), (1016, true)] {
+        let take = live.take(&song, q(4 * bars)).unwrap();
+        assert_eq!(take.near_take_limit(), warn);
+    }
+    assert_eq!(
+        live.take(&song, q(4068)).unwrap_err(),
+        SongError::OutOfRange
+    );
+
+    // 65 inspections per turn across 64 tracks. 252 bars need
+    // 1,048,320. A 253rd would go past the limit with room to store.
+    let (song, live) = launch(&pattern(64, 1), 64, true);
+    let take = live.take(&song, q(1008)).unwrap();
+    assert!(take.near_take_limit());
+    assert_eq!(
+        live.take(&song, q(1012)).unwrap_err(),
+        SongError::OutOfRange
+    );
+}

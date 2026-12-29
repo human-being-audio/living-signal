@@ -1,0 +1,41 @@
+{
+  "format": "song",
+  "version": 4,
+  "needs": ["mixer-lanes", "line-parts"],
+  "name": "Halfway",
+  "speed": "120",
+  "clips": [
+    {
+      "id": "ca00000000000001", "name": "Low", "length": "2",
+      "notes": [
+        { "number": 1, "at": "0", "length": "3/4", "key": 42 },
+        { "number": 2, "at": "3/4", "length": "5/4", "key": 37 }
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "id": "7a00000000000001", "name": "Bass",
+      "devices": [
+        { "id": "da00000000000001", "kind": "bass" }
+      ],
+      "placements": [
+        { "id": "9a00000000000001", "clip": "ca00000000000001",
+          "at": "0", "length": "4", "offset": "0" }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "ea00000000000001", "name": "Mute",
+      "turns": { "part": "7a00000000000001", "what": "muted" },
+      "steps": [
+        { "at": "0", "value": 0.0, "line": true, "source_line": ["0", "2", 0.0, 1.0] },
+        { "at": "827/750", "value": 0.5513333333333333 },
+        { "at": "827/750", "value": 0.9 },
+        { "at": "5/2", "value": 0.75, "line": true, "source_line": ["1/2", "2", 1.0, 0.0] },
+        { "at": "4", "value": 0.0 }
+      ]
+    }
+  ]
+}

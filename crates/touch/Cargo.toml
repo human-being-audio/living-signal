@@ -1,0 +1,11 @@
+[package]
+name = "touch"
+description = "How a key is played: how hard, and how far from its own pitch."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

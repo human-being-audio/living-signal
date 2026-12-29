@@ -1,0 +1,16 @@
+[package]
+name = "tape"
+description = "Sound that comes in: written down as it comes, and put where it was played."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+libm.workspace = true
+rtrb.workspace = true
+sound.workspace = true
+
+[lints]
+workspace = true

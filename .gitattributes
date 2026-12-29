@@ -1,0 +1,6 @@
+# The song writer and its round-trip fixtures use LF on every platform.
+crates/project/tests/songs/*.json text eol=lf
+# Recovery records and takes of an older program, and what it played. Their hashes are tested.
+crates/project/tests/songs/*.txt text eol=lf
+crates/project/tests/songs/*.kept text eol=lf
+crates/project/tests/songs/*.take text eol=lf

@@ -1,0 +1,553 @@
+{
+  "format": "song",
+  "version": 4,
+  "name": "Everything of the second",
+  "speed": "17433/100",
+  "tempos": [
+    {
+      "at": "8",
+      "speed": "140",
+      "ramp": true
+    },
+    {
+      "at": "16",
+      "speed": "174"
+    }
+  ],
+  "meters": [
+    {
+      "bar": 2,
+      "beats": 7,
+      "unit": 8
+    }
+  ],
+  "loop": {
+    "at": "4",
+    "length": "8",
+    "on": true
+  },
+  "tracks": [
+    {
+      "id": "4d39ef15aa1588dd",
+      "name": "Drums",
+      "nudge_microseconds": 0,
+      "into": "01d64cc65017a7c7",
+      "mix": {
+        "volume": -3.5,
+        "pan": 0.25,
+        "muted": false,
+        "soloed": false
+      },
+      "devices": [
+        {
+          "id": "064510abe6964bae",
+          "kind": "kick"
+        },
+        {
+          "id": "94c05f20c30b8586",
+          "kind": "drive"
+        }
+      ],
+      "placements": []
+    },
+    {
+      "id": "fd06b6ab6c8dc077",
+      "name": "Voice",
+      "nudge_microseconds": -10000,
+      "sends": [
+        {
+          "id": "1906dc531a6d5163",
+          "to": "c6c58cab8c94d665",
+          "volume": -6.0
+        }
+      ],
+      "mix": {
+        "volume": 0.0,
+        "pan": 0.0,
+        "muted": false,
+        "soloed": false
+      },
+      "devices": [
+        {
+          "id": "d395be692fef7dbf",
+          "kind": "plugin",
+          "settings": {
+            "format": "vst3",
+            "id": "56534558667350736572756D20320000",
+            "instrument": true,
+            "name": "Serum 2",
+            "state": "AAECAw=="
+          }
+        },
+        {
+          "id": "4d3f26a2c8ede63c",
+          "kind": "echo",
+          "settings": {
+            "beats": "3/4"
+          }
+        },
+        {
+          "id": "ae4685c3932c097a",
+          "kind": "drive"
+        },
+        {
+          "id": "d1b1c44595f3daea",
+          "kind": "ducker",
+          "inputs": [
+            {
+              "part": "4d39ef15aa1588dd",
+              "into": "key"
+            }
+          ]
+        },
+        {
+          "id": "c553de6bfc0280e3",
+          "kind": "from the future",
+          "settings": {
+            "by": 1,
+            "deep": {
+              "er": [
+                1,
+                2
+              ]
+            },
+            "id": 7
+          }
+        }
+      ],
+      "placements": [
+        {
+          "id": "e792184cdf760c64",
+          "clip": "666857507d877e91",
+          "at": "4",
+          "length": "33/4",
+          "offset": "1/5"
+        },
+        {
+          "id": "b57c7c4ef1ea97ff",
+          "clip": "9b5ee65a8eb5f89f",
+          "at": "16",
+          "length": "8",
+          "offset": "0"
+        }
+      ]
+    },
+    {
+      "id": "681ce1293141f690",
+      "name": "Bass",
+      "nudge_microseconds": 0,
+      "sends": [
+        {
+          "id": "c056229818984eed",
+          "to": "c6c58cab8c94d665",
+          "volume": -12.5,
+          "before_volume": true
+        }
+      ],
+      "mix": {
+        "volume": 0.0,
+        "pan": 0.0,
+        "muted": false,
+        "soloed": false
+      },
+      "devices": [
+        {
+          "id": "c747c2cf4a1f6444",
+          "kind": "bass"
+        },
+        {
+          "id": "a5db7ba556511d4b",
+          "kind": "ducker",
+          "inputs": [
+            {
+              "part": "fd06b6ab6c8dc077",
+              "into": "key"
+            }
+          ]
+        }
+      ],
+      "placements": [],
+      "color": "#c33"
+    },
+    {
+      "id": "c6c58cab8c94d665",
+      "name": "Return 1",
+      "nudge_microseconds": 0,
+      "mix": {
+        "volume": 0.0,
+        "pan": 0.0,
+        "muted": false,
+        "soloed": false
+      },
+      "devices": [
+        {
+          "id": "ab17ccd2ec5bba1f",
+          "kind": "echo",
+          "settings": {
+            "beats": "3/4"
+          }
+        }
+      ],
+      "placements": []
+    },
+    {
+      "id": "01d64cc65017a7c7",
+      "name": "Track 5",
+      "nudge_microseconds": 0,
+      "mix": {
+        "volume": 0.0,
+        "pan": 0.0,
+        "muted": false,
+        "soloed": false
+      },
+      "devices": [
+        {
+          "id": "a504cd4166e027f9",
+          "kind": "bass"
+        },
+        {
+          "id": "e2276d3e659fa0d3",
+          "kind": "gate",
+          "sound": 7
+        }
+      ],
+      "placements": []
+    }
+  ],
+  "master": {
+    "name": "Master",
+    "mix": {
+      "volume": -1.0,
+      "pan": 0.0,
+      "muted": false,
+      "soloed": false
+    },
+    "devices": [
+      {
+        "id": "e6e2eeddf9632e11",
+        "kind": "soft clipper"
+      }
+    ]
+  },
+  "clips": [
+    {
+      "id": "9b5ee65a8eb5f89f",
+      "name": "Kick",
+      "length": "7/2",
+      "notes": [
+        {
+          "number": 1,
+          "at": "1/3",
+          "length": "1/7",
+          "key": 36,
+          "velocity": 16896,
+          "release": 22528,
+          "tuning": 8388608
+        },
+        {
+          "number": 2,
+          "at": "5/2",
+          "length": "1",
+          "key": 43
+        }
+      ]
+    },
+    {
+      "id": "ddc87d01c63fc5f9",
+      "name": "Unused",
+      "length": "7/2",
+      "notes": [
+        {
+          "number": 1,
+          "at": "1/3",
+          "length": "1/7",
+          "key": 50
+        },
+        {
+          "number": 2,
+          "at": "5/2",
+          "length": "1",
+          "key": 57
+        }
+      ]
+    },
+    {
+      "id": "666857507d877e91",
+      "name": "Voice",
+      "length": "7/2",
+      "notes": [
+        {
+          "number": 1,
+          "at": "1/3",
+          "length": "1/7",
+          "key": 60
+        },
+        {
+          "number": 2,
+          "at": "5/2",
+          "length": "1",
+          "key": 67
+        }
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "3cb785ba6ee0e0d3",
+      "name": "In",
+      "slots": {
+        "4d39ef15aa1588dd": {
+          "clip": "9b5ee65a8eb5f89f"
+        }
+      }
+    },
+    {
+      "id": "9ac38bc7c1485b8d",
+      "name": "Out",
+      "slots": {
+        "4d39ef15aa1588dd": {
+          "does": "stop"
+        },
+        "681ce1293141f690": {
+          "does": "back_to_arrangement"
+        },
+        "fd06b6ab6c8dc077": {
+          "clip": "666857507d877e91"
+        }
+      }
+    },
+    {
+      "id": "0ad30c49167bdeb4",
+      "name": "Hole",
+      "slots": {
+        "fd06b6ab6c8dc077": {
+          "clip": "ddc87d01c63fc5f9"
+        }
+      }
+    }
+  ],
+  "controls": [
+    {
+      "id": "c9c63b7ca4ae02f5",
+      "name": "Drums drive",
+      "turns": {
+        "part": "94c05f20c30b8586",
+        "what": "oversampling"
+      },
+      "steps": [
+        {
+          "at": "8",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "id": "6f16d60216b19e7c",
+      "name": "Voice drive",
+      "turns": {
+        "part": "ae4685c3932c097a",
+        "what": "oversampling"
+      },
+      "steps": []
+    },
+    {
+      "id": "03eb987653941cb2",
+      "name": "Cutoff",
+      "turns": {
+        "part": "d395be692fef7dbf",
+        "what": 4000000007
+      },
+      "steps": [
+        {
+          "at": "0",
+          "value": 0.25
+        },
+        {
+          "at": "4",
+          "value": 0.5,
+          "line": true
+        },
+        {
+          "at": "6",
+          "value": 1.0
+        },
+        {
+          "at": "6",
+          "value": 0.0
+        }
+      ]
+    }
+  ],
+  "mappings": [
+    {
+      "does": "play_or_stop",
+      "trigger": {
+        "note": {
+          "channel": 9,
+          "key": 0
+        }
+      }
+    },
+    {
+      "does": "capture",
+      "trigger": {
+        "control": {
+          "channel": 0,
+          "number": 1
+        }
+      }
+    },
+    {
+      "does": {
+        "launch_scene": "0ad30c49167bdeb4"
+      },
+      "trigger": {
+        "note": {
+          "channel": 9,
+          "key": 2
+        }
+      }
+    },
+    {
+      "does": {
+        "launch_slot": {
+          "scene": "0ad30c49167bdeb4",
+          "track": "fd06b6ab6c8dc077"
+        }
+      },
+      "trigger": {
+        "control": {
+          "channel": 0,
+          "number": 3
+        }
+      }
+    },
+    {
+      "does": {
+        "stop_track": "fd06b6ab6c8dc077"
+      },
+      "trigger": {
+        "note": {
+          "channel": 9,
+          "key": 4
+        }
+      }
+    },
+    {
+      "does": "stop_all",
+      "trigger": {
+        "control": {
+          "channel": 0,
+          "number": 5
+        }
+      }
+    },
+    {
+      "does": {
+        "back_to_arrangement": null
+      },
+      "trigger": {
+        "note": {
+          "channel": 9,
+          "key": 6
+        }
+      }
+    },
+    {
+      "does": {
+        "back_to_arrangement": "fd06b6ab6c8dc077"
+      },
+      "trigger": {
+        "control": {
+          "channel": 0,
+          "number": 7
+        }
+      }
+    },
+    {
+      "does": {
+        "turn": {
+          "part": "ae4685c3932c097a",
+          "what": "oversampling"
+        }
+      },
+      "trigger": {
+        "note": {
+          "channel": 9,
+          "key": 8
+        }
+      }
+    },
+    {
+      "does": {
+        "turn": {
+          "part": "0000000000000001",
+          "what": "volume"
+        }
+      },
+      "trigger": {
+        "control": {
+          "channel": 0,
+          "number": 9
+        }
+      }
+    },
+    {
+      "does": {
+        "turn": {
+          "part": "fd06b6ab6c8dc077",
+          "what": "volume"
+        }
+      },
+      "trigger": {
+        "note": {
+          "channel": 9,
+          "key": 10
+        }
+      }
+    },
+    {
+      "does": {
+        "turn": {
+          "part": "fd06b6ab6c8dc077",
+          "what": "pan"
+        }
+      },
+      "trigger": {
+        "control": {
+          "channel": 0,
+          "number": 11
+        }
+      }
+    },
+    {
+      "does": {
+        "turn": {
+          "part": "fd06b6ab6c8dc077",
+          "what": "muted"
+        }
+      },
+      "trigger": {
+        "note": {
+          "channel": 9,
+          "key": 12
+        }
+      }
+    },
+    {
+      "does": {
+        "solo": "fd06b6ab6c8dc077"
+      },
+      "trigger": {
+        "control": {
+          "channel": 0,
+          "number": 13
+        }
+      }
+    }
+  ],
+  "mood": [
+    "dark",
+    7
+  ]
+}

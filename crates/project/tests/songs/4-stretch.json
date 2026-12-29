@@ -1,0 +1,167 @@
+{
+  "format": "song",
+  "version": 4,
+  "needs": [
+    "beat-map",
+    "stretch"
+  ],
+  "name": "Keep pitch",
+  "speed": "120",
+  "sounds": [
+    {
+      "id": "5000000000000001",
+      "name": "Sand",
+      "file": "Sand-1f1f1f1f.wav",
+      "hash": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f",
+      "rate": 48000,
+      "frames": 120000,
+      "channels": 2,
+      "recorded": [
+        "2200000000000001",
+        -480
+      ],
+      "lost": [
+        {
+          "from": 96000,
+          "frames": 480,
+          "later": 292
+        },
+        {
+          "from": 119000,
+          "later": 293
+        }
+      ],
+      "later": 207
+    }
+  ],
+  "maps": [
+    {
+      "id": "aa00000000000001",
+      "rate": 48000,
+      "points": [
+        {
+          "beat": "0",
+          "frame": 0,
+          "later": 1
+        },
+        {
+          "beat": "2",
+          "frame": 50000,
+          "later": 2
+        },
+        {
+          "beat": "4",
+          "frame": 96000,
+          "later": 3
+        }
+      ],
+      "later": 4,
+      "stretch": {
+        "kind": "periods",
+        "version": 1,
+        "frames": 120000,
+        "cents": -83,
+        "forward": [
+          [
+            0,
+            640
+          ],
+          [
+            24000,
+            800
+          ],
+          [
+            73331,
+            1272
+          ]
+        ],
+        "reverse": [
+          [
+            0,
+            391
+          ],
+          [
+            16000,
+            432
+          ],
+          [
+            73733,
+            860
+          ]
+        ],
+        "later": 5
+      }
+    }
+  ],
+  "clips": [
+    {
+      "id": "c100000000000001",
+      "name": "Break",
+      "length": "4",
+      "notes": [],
+      "sounds": [
+        {
+          "number": 1,
+          "at": "0",
+          "reading": {
+            "sound": "5000000000000001",
+            "map": "aa00000000000001",
+            "fade_offset": "1/8",
+            "from": "0",
+            "to": "4",
+            "phase": [
+              0,
+              "1/8"
+            ]
+          }
+        },
+        {
+          "number": 2,
+          "at": "2",
+          "reading": {
+            "sound": "5000000000000001",
+            "map": "aa00000000000001",
+            "from": "2",
+            "to": "4",
+            "backwards": true,
+            "fade_in": "1/100",
+            "phase": [
+              103999,
+              "1/32"
+            ]
+          },
+          "join": {
+            "reading": {
+              "sound": "5000000000000001",
+              "map": "aa00000000000001",
+              "fade_offset": "1/8",
+              "from": "0",
+              "to": "4",
+              "phase": [
+                24000,
+                "1/12"
+              ]
+            },
+            "before": "17/8"
+          }
+        }
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "id": "7100000000000001",
+      "name": "Drums",
+      "devices": [],
+      "placements": [
+        {
+          "id": "9100000000000001",
+          "clip": "c100000000000001",
+          "at": "0",
+          "length": "4",
+          "offset": "0"
+        }
+      ]
+    }
+  ]
+}

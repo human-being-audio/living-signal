@@ -1,0 +1,59 @@
+{
+  "format": "song",
+  "version": 4,
+  "needs": ["device-controls"],
+  "name": "Opening up",
+  "speed": "120",
+  "clips": [
+    {
+      "id": "c100000000000001", "name": "Two", "length": "2",
+      "notes": [
+        { "number": 1, "at": "0", "length": "3/4", "key": 39 },
+        { "number": 2, "at": "1", "length": "1", "key": 46 }
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "id": "7100000000000001", "name": "Low",
+      "devices": [
+        { "id": "d100000000000001", "kind": "bass", "settings": { "spread": 1.5, "cutoff": 200.0 } },
+        { "id": "d100000000000002", "kind": "drive", "settings": { "drive": 1.25, "oversampling": 1.0 } }
+      ],
+      "placements": [
+        { "id": "9100000000000001", "clip": "c100000000000001",
+          "at": "0", "length": "4", "offset": "0" }
+      ]
+    },
+    {
+      "id": "7100000000000002", "name": "Above",
+      "devices": [
+        { "id": "d100000000000003", "kind": "plugin", "settings": {
+          "format": "clap", "id": "org.example.synth", "instrument": true, "name": "Synth"
+        } }
+      ],
+      "placements": [
+        { "id": "9100000000000002", "clip": "c100000000000001",
+          "at": "1/4", "length": "3", "offset": "0" }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "e100000000000001", "name": "Filter",
+      "turns": { "part": "d100000000000001", "what": "cutoff" },
+      "steps": [
+        { "at": "1/2", "value": 350.0, "line": true },
+        { "at": "9/4", "value": 4800.0 }
+      ]
+    },
+    {
+      "id": "e100000000000002", "name": "Warmth", "base": 0.25, "later": 5,
+      "turns": { "part": "d100000000000003", "what": 19 },
+      "steps": [
+        { "at": "5/4", "value": 0.75 },
+        { "at": "3", "value": 0.5 }
+      ]
+    }
+  ]
+}

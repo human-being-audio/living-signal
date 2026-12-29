@@ -1,0 +1,67 @@
+# Lint levels live in Cargo.toml under [workspace.lints].
+
+# A failing test should panic, so tests may unwrap and panic.
+allow-unwrap-in-tests = true
+allow-panic-in-tests = true
+
+# Nothing here is published, so let Clippy suggest changes to public signatures.
+avoid-breaking-exported-api = false
+
+# These come from the math library of each system, so the same song would sound
+# different on another computer, or after an update. `libm` is the same everywhere.
+disallowed-methods = [
+    "f32::sin",
+    "f32::cos",
+    "f32::tan",
+    "f32::asin",
+    "f32::acos",
+    "f32::atan",
+    "f32::atan2",
+    "f32::sin_cos",
+    "f32::sinh",
+    "f32::cosh",
+    "f32::tanh",
+    "f32::asinh",
+    "f32::acosh",
+    "f32::atanh",
+    "f32::exp",
+    "f32::exp2",
+    "f32::exp_m1",
+    "f32::ln",
+    "f32::ln_1p",
+    "f32::log",
+    "f32::log2",
+    "f32::log10",
+    "f32::powf",
+    "f32::powi",
+    "f32::cbrt",
+    "f32::hypot",
+    "f64::sin",
+    "f64::cos",
+    "f64::tan",
+    "f64::asin",
+    "f64::acos",
+    "f64::atan",
+    "f64::atan2",
+    "f64::sin_cos",
+    "f64::sinh",
+    "f64::cosh",
+    "f64::tanh",
+    "f64::asinh",
+    "f64::acosh",
+    "f64::atanh",
+    "f64::exp",
+    "f64::exp2",
+    "f64::exp_m1",
+    "f64::ln",
+    "f64::ln_1p",
+    "f64::log",
+    "f64::log2",
+    "f64::log10",
+    "f64::powf",
+    "f64::powi",
+    "f64::cbrt",
+    "f64::hypot",
+    { path = "std::fs::File::sync_all", reason = "it fails on a network drive; use `sound::make_last`" },
+    { path = "std::fs::File::sync_data", reason = "it fails on a network drive; use `sound::make_last`" },
+]

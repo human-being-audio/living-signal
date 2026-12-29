@@ -1,0 +1,57 @@
+[project]
+name = "living-signal-checks"
+version = "0.0.0"
+requires-python = ">=3.11"
+
+[dependency-groups]
+dev = ["ruff==0.17.8", "ty==1.5.0", "z3-solver==4.13.3.0"]
+
+[tool.uv]
+package = false
+no-build = true
+required-version = ">=0.10.11"
+
+[tool.ruff]
+required-version = "==0.17.8"
+target-version = "py311"
+line-length = 100
+force-exclude = true
+extend-exclude = [".claude", "target", "vendor", "**/site-packages"]
+
+[tool.ruff.format]
+# Reformatting the protected solver driver needs its own review.
+exclude = ["proofs/check.py", "*.md"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+# Standalone scripts, no package or copyright headers. Use Ruff's formatter.
+ignore = ["INP001", "CPY001", "D", "COM812", "ISC001"]
+
+[tool.ruff.lint.per-file-ignores]
+# These scripts write their results to stdout.
+"tools/*.py" = ["T201"]
+"spikes/remote-editor/frames.py" = ["T201", "PLR2004"]
+# The references deliberately use assertions, fixed examples and seeded randomness.
+"tests/reference/*.py" = ["T201", "S101", "S311", "PT018", "PLR2004"]
+"tools/test_*.py" = ["PT009", "PT027"]
+# Keep reviewing the original driver for bugs without rewriting it in this change.
+"proofs/check.py" = ["ANN", "B905", "E501", "PLW1510", "S603", "T201"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false
+strict-equality-semantics = true
+strict-generic-narrowing = true
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.src]
+exclude = [".claude", "target", "vendor", ".venv", "**/site-packages"]
+
+[[tool.ty.overrides]]
+include = ["proofs/check.py"]
+# find_z3 rejects both None and the empty string.
+rules.truthiness-test-of-none-union = "ignore"

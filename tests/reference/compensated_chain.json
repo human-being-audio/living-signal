@@ -1,0 +1,61 @@
+{
+  "name": "compensated-chain",
+  "contract": "docs/timing.md",
+  "sample_rate": 48000,
+  "tempo_bpm": 174,
+  "transport_loop": [0, 48000],
+  "source_occurrence": 48013,
+  "nodes": [
+    { "id": "note", "kind": "impulse", "value": 1 },
+    { "id": "inverse", "kind": "impulse", "value": -1 },
+    { "id": "sidechain", "kind": "impulse", "value": 1 },
+    { "id": "trigger", "kind": "event" },
+    { "id": "step", "kind": "event" },
+    { "id": "arm_a", "kind": "delay", "latency": 257, "inputs": [{ "from": "note", "pad": 0 }] },
+    { "id": "arm_b", "kind": "delay", "latency": 0, "inputs": [{ "from": "inverse", "pad": 0 }] },
+    {
+      "id": "null_bus", "kind": "sum", "latency": 0,
+      "inputs": [{ "from": "arm_a", "pad": 0 }, { "from": "arm_b", "pad": 257 }]
+    },
+    { "id": "lookahead", "kind": "delay", "latency": 5887, "inputs": [{ "from": "arm_a", "pad": 0 }] },
+    {
+      "id": "control", "kind": "probe", "latency": 0,
+      "inputs": [
+        { "from": "lookahead", "pad": 0 },
+        { "from": "sidechain", "pad": 6144 },
+        { "from": "trigger", "pad": 6144 },
+        { "from": "step", "pad": 6144 }
+      ]
+    },
+    { "id": "master", "kind": "delay", "latency": 31, "inputs": [{ "from": "control", "pad": 0 }] }
+  ],
+  "sinks": ["null_bus", "master"],
+  "expected": {
+    "source": { "frame": 48013, "offset_in_128": 13 },
+    "join": { "frame": 48270, "offset_in_128": 14, "sum": 0 },
+    "control": {
+      "frame": 54157, "offset_in_128": 13,
+      "gain_step": { "before": 0, "from_frame": 54157, "after": 1 },
+      "quarter_note_phase": "377/480000"
+    },
+    "sink": { "frame": 54188, "offset_in_128": 44, "impulses": 1 }
+  },
+  "trigger_variants": [
+    { "name": "immediate pass-through", "latency": 0, "pad": 6144 },
+    { "name": "plugin reporting its own delay", "latency": 1000, "pad": 5144 }
+  ],
+  "loop_history": [
+    { "render_frame": 48010, "input_latency": 257, "project_frame": 47753 },
+    { "render_frame": 48257, "input_latency": 257, "project_frame": 0 }
+  ],
+  "block_sizes": [1, 16, 32, 64, 127, 128, 256, 512, 1024],
+  "launch": {
+    "tempo_bpm": 120,
+    "beats_per_bar": 4,
+    "requested_bar_frame": 96000,
+    "first_editable_frame": 95800,
+    "remaining_leads": [257, 0],
+    "earliest_frame": 96057,
+    "committed_frame": 192000
+  }
+}

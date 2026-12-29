@@ -194,7 +194,13 @@ fn add_return(width: f32, t: &Theme) -> El {
         add = add.gap(5.).child(name("New return", true, t));
     }
     add.press_on_return()
-        .on_press(|w: &mut Window| w.act(Command::Edit(Edit::AddReturn)))
+        .on_press(|w: &mut Window, tx: &mut Tx| {
+            // The first return moves the button out of the empty sends row.
+            let visible = tx.focus_visible();
+            w.act(Command::Edit(Edit::AddReturn));
+            tx.focus("new-return", visible);
+            tx.scroll_into_view("new-return");
+        })
 }
 
 fn send(w: &Window, from: usize, to: usize, t: &Theme) -> El {

@@ -212,9 +212,7 @@ pub(super) fn lane(
     theme: &Theme,
 ) -> El {
     let mut lines = ruled(Shape::new(), (width, LANE), meter, open.beat, theme);
-    if open.writing.is_some() {
-        lines = spans(lines, width, open, notes, theme);
-    }
+    lines = spans(lines, width, open, notes, theme);
     let lines = canvas(lines);
     let lines = lines.absolute(0.0, 0.0).size(width, LANE).a11y_hidden();
     let field = open.lane;
@@ -347,7 +345,7 @@ fn pin(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &Theme) -> El {
                 .fill(ink),
         )
         .children(field.caps(raw, high).map(|(y, height)| {
-            if open.writing.is_some() && height == PIN {
+            if height == PIN {
                 el().absolute(INSET, (y - 2.5).clamp(0.0, LANE - CAP))
                     .size(CAP, CAP)
                     .radius(if theme.look == Look::Relay {

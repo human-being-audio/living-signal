@@ -21,8 +21,7 @@ pub(crate) fn lane(
     if clip.sounds.is_empty() {
         return None;
     }
-    let enlarged =
-        theme.look != Look::Original && clip.notes.is_empty() && !window.writing_first_clip();
+    let enlarged = theme.look != Look::Original && clip.notes.is_empty() && !window.roll_expanded();
     let height = if enlarged {
         (room - 240.).clamp(LANE, 132.)
     } else {
@@ -41,7 +40,7 @@ pub(crate) fn lane(
     };
     let lines = canvas(ruled(field, (width, height), meter, open.beat, theme));
     let lines = lines.absolute(0.0, 0.0).size(width, height).a11y_hidden();
-    let paint = window.paint_of(open.clip, theme);
+    let paint = open.paint(window, theme);
     let wave = view(
         window,
         clip,

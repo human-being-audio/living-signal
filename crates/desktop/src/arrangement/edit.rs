@@ -113,7 +113,7 @@ impl Window {
                 return true;
             }
             Key::Enter => {
-                self.open_clip(selected[0].1.clip as usize);
+                self.open_placement(selected[0]);
                 tx.focus("notes", true);
                 return true;
             }
@@ -130,11 +130,12 @@ impl Window {
 
 /// Press a clip to select it, pull it to move it, or pull its end. Pressing
 /// twice opens its notes.
-pub(super) fn take(window: &mut Window, placed: Placed, drag: &mut Drag) {
+pub(super) fn take(window: &mut Window, placed: Placed, drag: &mut Drag, tx: &mut Tx) {
     match drag.phase {
         Phase::Down => {
             if drag.clicks == 2 {
-                window.open_clip(placed.1.clip as usize);
+                window.open_placement(placed);
+                tx.focus("notes", true);
             }
             let (at, snap) = (placed.1.at, window.pointer_snap(drag.press_mods.alt));
             let step = snap.later(window.studio.meters(), at, 1).minus(at);

@@ -259,6 +259,7 @@ fn zooming_a_wave_keeps_the_same_time_under_the_pointer_and_preserves_the_file()
     desk.click("Voice, Phrase at 1, 2 bars");
     desk.key(Key::Enter, Mods::NONE);
     let start = desk.screen.state.studio.project().clone();
+    desk.set_note_scale(8.);
     let under = desk.spot("Sound Phrase", 88.0);
     crate::zoom::pinch(&mut desk, under, 2.0);
     let [left, _, width, _] = desk.get("Sound Phrase").bounds;

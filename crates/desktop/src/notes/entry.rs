@@ -18,6 +18,7 @@ pub(super) struct Writing {
     pub(super) hover: rune::Live<[f32; 2]>,
     pub(super) at_pointer: rune::LiveText,
     fit: bool,
+    row: f32,
     viewport: [f32; 2],
 }
 
@@ -28,6 +29,7 @@ impl Default for Writing {
             hover: rune::Live::new([0.0, -2.0 * TALL]),
             at_pointer: rune::LiveText::new(""),
             fit: true,
+            row: TALL,
             viewport: [0.0; 2],
         }
     }
@@ -35,14 +37,12 @@ impl Default for Writing {
 
 impl Open {
     pub(crate) fn leave_fit(&mut self) {
-        if let Some(writing) = &mut self.writing {
-            writing.fit = false;
-        }
+        self.writing.fit = false;
     }
 
     pub(crate) fn fit_if_requested(&mut self, length: Quarters, studio: &studio::Studio) {
-        if let Some(writing) = &self.writing
-            && writing.fit
+        let writing = &self.writing;
+        if writing.fit
             && writing.viewport[0] > KEYS
             && self.held.is_none()
             && length > Quarters::ZERO
@@ -55,7 +55,7 @@ impl Open {
     /// Keep the outline, readout and spoken position together. The last
     /// note can only use the part of the step that is inside the clip.
     pub(super) fn entry(&self, window: &Window) -> Option<(u8, Quarters, Quarters)> {
-        let pitch = self.writing.as_ref()?.pitch;
+        let pitch = self.writing.pitch;
         if let Some(one) = self.selected.first() {
             let note = &one.note;
             return Some((note.key, note.at, note.length));
@@ -67,7 +67,7 @@ impl Open {
     }
 
     fn at_cursor<'a>(&self, clip: &'a Clip) -> Option<&'a Note> {
-        let pitch = self.writing.as_ref()?.pitch;
+        let pitch = self.writing.pitch;
         clip.notes.iter().find(|note| {
             note.key == pitch
                 && note.at <= self.cursor
@@ -100,90 +100,145 @@ pub(super) fn layout(scroll: El, window: &Window, open: &Open) -> El {
 
 impl Writing {
     pub(super) const fn row_height(&self) -> f32 {
-        if self.viewport[1] < 256.0 { 16.0 } else { TALL }
+        self.row
     }
 }
 
-/// Size the roll before it opens, then listen to its scroll viewport for
-/// changes. This way even a key pressed on the first frame sees the bar.
+/// When the chord fits, show the full interval including the accidentals.
+/// For very wide jumps favour the selected note or active instrument.
+fn register(open: &Open, song: &project::Project, rows: f32, first: bool) -> (u8, u8) {
+    let span = |(lo, hi): (u8, u8), key: u8| (lo.min(key), hi.max(key));
+    let empty = (u8::MAX, 0);
+    let fits = |(lo, hi): (u8, u8)| f32::from(hi.saturating_sub(lo) + 1) * 14. <= rows;
+    if let Some(hit) = open.selected.first() {
+        let keys = open.selected.iter().map(|h| h.note.key).fold(empty, span);
+        return if fits(keys) {
+            keys
+        } else {
+            (hit.note.key, hit.note.key)
+        };
+    }
+    let keys = open
+        .layers(song)
+        .flat_map(|c| c.notes.iter().map(|n| n.key))
+        .fold(empty, span);
+    let (lo, hi) = if fits(keys) {
+        keys
+    } else {
+        song.clips[open.clip]
+            .notes
+            .iter()
+            .map(|n| n.key)
+            .fold(empty, span)
+    };
+    let pitch = open.writing.pitch;
+    if lo > hi {
+        return (pitch, pitch);
+    }
+    if first {
+        return (lo, hi);
+    }
+    let range = span((lo, hi), pitch);
+    if fits(range) { range } else { (pitch, pitch) }
+}
+
+/// Lay out the longest source once and project *every* note, pin, cursor
+/// and playhead through that scale. A different height never resets zoom.
 pub(super) fn resize(window: &mut Window, [width, height]: [f32; 2], tx: &mut Tx) {
     let Some(open) = &mut window.open else { return };
-    let Some(writing) = &mut open.writing else {
+    let song = window.studio.project();
+    let Some(clip) = song.clips.get(open.clip) else {
         return;
     };
-    let Some(clip) = window.studio.project().clips.get(open.clip) else {
-        return;
-    };
-    let last = writing.viewport;
-    writing.viewport = [width, height];
-    if (last[0] - width).abs() >= 0.5 || (last[1] - height).abs() >= 0.5 {
-        writing.hover.set([0.0, -2.0 * TALL]);
-    }
-    if (last[1] - height).abs() >= 0.5 && open.held.is_none() {
-        let pitch = open
-            .selected
-            .first()
-            .map_or(writing.pitch, |hit| hit.note.key);
-        let rows = height - ruler::HEIGHT - pins::LANE;
-        let row = writing.row_height();
-        let y = (row_of(f32::from(pitch), row) + (row - rows) / 2.0).max(0.0);
-        // Start on a whole key. Free scrolling is unchanged.
-        let y = (y / row).round() * row;
-        if writing.fit || last[1] == 0.0 {
-            tx.scroll_to_instant("notes", 0.0, y);
+    let length = open.longest(song);
+    let last = open.writing.viewport;
+    let first = std::mem::take(&mut open.unseen);
+    let rows = (height
+        - ruler::HEIGHT
+        - pins::LANE
+        - if clip.sounds.is_empty() {
+            0.
         } else {
-            tx.read_scroll_offset("notes", move |_: &mut Window, scroll, tx| {
-                if let Some(scroll) = scroll {
-                    tx.scroll_to_instant("notes", scroll.offset[0], y);
-                }
-            });
+            crate::waves::LANE
+        })
+    .max(1.);
+    if !first && (last[0] - width).abs() < 0.5 && (last[1] - height).abs() < 0.5 {
+        return;
+    }
+    if open.held.is_some() {
+        return;
+    }
+    let (low, high) = register(open, song, rows, first);
+    if first {
+        open.writing.pitch = u8::midpoint(low, high);
+        // Keep a long recording at a useful editing scale on opening.
+        if last[0] == 0. && beats(length) > 32. {
+            open.leave_fit();
         }
     }
-    open.fit_if_requested(clip.length, &window.studio);
+    open.writing.viewport = [width, height];
+    open.writing.hover.set([0.0, -2.0 * TALL]);
+    let max_height = if rows < 180. {
+        16.
+    } else if rows < 300. {
+        20.
+    } else {
+        TALL
+    };
+    let span = f32::from(high - low + 1);
+    open.writing.row = max_height.min((rows / span).floor().max(14.));
+    open.fit_if_requested(length, &window.studio);
+    let row = open.row_height();
+    let center = f32::midpoint(f32::from(low), f32::from(high));
+    let y = (row_of(center, row) + (row - rows) / 2.).max(0.);
+    let y = (y / row).round() * row;
+    if open.writing.fit || last[0] == 0. {
+        open.prepare_scroll(0.);
+        tx.scroll_to_instant("notes", 0.0, y);
+    } else {
+        tx.read_scroll_offset("notes", move |_: &mut Window, scroll, tx| {
+            if let Some(scroll) = scroll {
+                tx.scroll_to_instant("notes", scroll.offset[0], y);
+            }
+        });
+    }
 }
 
-pub(super) fn fit(open: &Open, beside: bool, theme: &Theme) -> Option<El> {
-    let writing = open.writing.as_ref()?;
-    Some(
-        button("fit-clip", "Fit clip", theme)
-            .press_on_return()
-            .checked(writing.fit)
-            .help("Fit clip")
-            .h(if beside { 32.0 } else { 24.0 })
-            .gap(5.0)
-            .radius(theme.edge(5.0))
-            .press_fill(theme.on)
-            .children(beside.then(|| glyph::fit(theme.text)))
-            .fill(if writing.fit { theme.on } else { theme.control })
-            .child(text("Fit").font(theme.label()).color(theme.text))
-            .on_press(|window: &mut Window, tx: &mut Tx| {
-                let Some(open) = &mut window.open else { return };
-                let Some(writing) = &mut open.writing else {
-                    return;
-                };
-                if open.held.is_some() {
-                    return;
+pub(super) fn fit(open: &Open, beside: bool, theme: &Theme) -> El {
+    let writing = &open.writing;
+    button("fit-clip", "Fit clip", theme)
+        .press_on_return()
+        .checked(writing.fit)
+        .help("Fit clip")
+        .h(if beside { 32.0 } else { 24.0 })
+        .gap(5.0)
+        .radius(theme.edge(5.0))
+        .press_fill(theme.on)
+        .children(beside.then(|| glyph::fit(theme.text)))
+        .fill(if writing.fit { theme.on } else { theme.control })
+        .child(text("Fit").font(theme.label()).color(theme.text))
+        .on_press(|window: &mut Window, tx: &mut Tx| {
+            let Some(open) = &mut window.open else { return };
+
+            if open.held.is_some() {
+                return;
+            }
+            open.writing.fit = true;
+            open.fit_if_requested(open.longest(window.studio.project()), &window.studio);
+            open.prepare_scroll(0.0);
+            tx.read_scroll_offset("notes", |_: &mut Window, scroll, tx| {
+                if let Some(scroll) = scroll {
+                    tx.scroll_to_instant("notes", 0.0, scroll.offset[1]);
                 }
-                writing.fit = true;
-                open.fit_if_requested(
-                    window.studio.project().clips[open.clip].length,
-                    &window.studio,
-                );
-                open.prepare_scroll(0.0);
-                tx.read_scroll_offset("notes", |_: &mut Window, scroll, tx| {
-                    if let Some(scroll) = scroll {
-                        tx.scroll_to_instant("notes", 0.0, scroll.offset[1]);
-                    }
-                });
-                tx.focus("notes", true);
-            }),
-    )
+            });
+            tx.focus("notes", true);
+        })
 }
 
 fn enter(window: &mut Window, tx: &mut Tx) {
     let minimum = window.note_step();
     let Some(open) = &mut window.open else { return };
-    let Some(writing) = &open.writing else { return };
+    let writing = &open.writing;
     let Some(clip) = window.studio.project().clips.get(open.clip) else {
         return;
     };
@@ -228,9 +283,7 @@ pub(super) fn move_or_edit(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> 
     let Some(open) = &mut window.open else {
         return false;
     };
-    let Some(writing) = &mut open.writing else {
-        return false;
-    };
+    let writing = &mut open.writing;
     if open.held.is_some() || open.timing.is_some() {
         return false;
     }
@@ -243,7 +296,7 @@ pub(super) fn move_or_edit(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> 
     }
     if key.key == Key::Escape {
         if !tx.key_repeat() {
-            super::first::close(window, tx);
+            super::layout::close(window, tx);
         }
         return true;
     }
@@ -348,7 +401,7 @@ pub(super) fn marker(window: &Window, open: &Open, theme: &Theme) -> Option<El> 
 pub(super) fn action(window: &Window, open: &Open, theme: &Theme) -> El {
     let clip = &window.studio.project().clips[open.clip];
     let meters = MeterMap::from(window.clip_meter());
-    let key = open.writing.as_ref().map_or(60, |w| w.pitch);
+    let key = open.writing.pitch;
     let at = open.cursor;
     let point = exact_point(at, &meters);
     if open.selected.is_empty() {
@@ -423,7 +476,7 @@ fn fitting_a_playing_bar_moves_its_head_before_the_next_sound_report() {
     assert!((0.49..=0.5).contains(&slot), "{slot}");
     let open = window.open.as_mut().unwrap();
     for width in [1024.0, 640.0] {
-        open.writing.as_mut().unwrap().viewport = [width + KEYS + 1.0, 480.0];
+        open.writing.viewport = [width + KEYS + 1.0, 480.0];
         open.fit_if_requested(Quarters::whole(4), &window.studio);
         assert_eq!(open.head.get(), [slot * width, 0.0]);
     }

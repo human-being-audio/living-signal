@@ -166,12 +166,7 @@ pub(crate) fn press(window: &mut Window, key: &KeyEvent, tx: &mut Tx, focused: b
         match key.key {
             Key::Escape => {
                 if !tx.key_repeat() {
-                    if let [(_, placed)] = window.arranged.selected.as_slice()
-                        && placed.clip as usize == open.clip
-                    {
-                        tx.focus(format!("placed-{}", placed.id), true);
-                    }
-                    window.open = None;
+                    super::layout::close(window, tx);
                 }
                 return true;
             }

@@ -24,11 +24,15 @@ impl Key {
         };
         let width = self.width;
         let height = self.height;
-        let number = row()
-            .absolute(margin, 0.)
-            .h(height)
-            .items_center()
-            .child(text(name).font(theme.keycap()).color(self.ink));
+        let number = row().absolute(margin, 0.).h(height).items_center().child(
+            text(name)
+                .font(if height < 16. {
+                    theme.legend()
+                } else {
+                    theme.keycap()
+                })
+                .color(self.ink),
+        );
         el().absolute(0., 0.)
             .size(width, height)
             .child(canvas(drawing).size(width, height))
@@ -105,15 +109,20 @@ impl Key {
             ..
         } = self;
         let y = h / 2.;
+        let pad = if h < 16. { 0. } else { 1. };
+        let radius = (y - pad).min((w / 2.) - 1.);
         let mut marks = Shape::new()
-            .rounded_rect([0., 1., w, h - 2.], y - 1., signal)
-            .rounded_rect([1., 2., w - 2., h - 4.], y - 2., face);
+            .rounded_rect([0., pad, w, h - 2. * pad], radius, signal)
+            .rounded_rect([1., 1. + pad, w - 2., h - 2. * pad - 2.], radius - 1., face);
         let margin = if w >= 45. {
             // Diameter is the strength of the attack.
             let r = (1.5 + velocity * 4.).min(y - 2.);
             marks = marks.rounded_rect([10. - r, y - r, 2. * r, 2. * r], r, signal);
             18.
         } else {
+            // The cap stays legible when a short hit has no room for its name.
+            let rise = ((h - 6.) * velocity).max(1.);
+            marks = marks.rounded_rect([3., y - rise / 2., 2., rise], 1., signal);
             7.
         };
         if w > 24. {
@@ -129,4 +138,34 @@ fn pitch_width(name: &str) -> f32 {
         3 => 21.,
         _ => 26.,
     }
+}
+
+/// Outlined layers stay readable without looking like the source being
+/// drawn. Leave space between pitches even when two tracks play a chord.
+pub(super) fn behind(name: &str, w: f32, h: f32, ink: Color, selected: bool, t: &Theme) -> El {
+    let edge = if selected { 2. } else { 1. };
+    let r = if t.look == Look::Orbit {
+        (h / 2. - 1.).min(w / 2. - 1.)
+    } else {
+        3.
+    };
+    let shape = Shape::new()
+        .rounded_rect([0., 1., w, h - 2.], r, ink)
+        .rounded_rect(
+            [edge, 1. + edge, w - 2. * edge, h - 2. - 2. * edge],
+            r - edge,
+            t.ground,
+        );
+    let label = if selected { t.text } else { t.quiet };
+    el().absolute(0., 0.)
+        .size(w, h)
+        .child(canvas(shape).size(w, h))
+        .children((w >= 16. + pitch_width(name) && h >= 14.).then(|| {
+            row()
+                .absolute(8., 0.)
+                .h(h)
+                .items_center()
+                .child(text(name).font(t.legend()).color(label))
+        }))
+        .a11y_hidden()
 }

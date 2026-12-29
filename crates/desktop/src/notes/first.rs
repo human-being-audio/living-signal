@@ -28,37 +28,7 @@ pub(crate) fn focus(window: &Window, tx: &mut Tx) {
     }
 }
 
-/// Restore the keys to the clip, even when the full view has to be
-/// mounted again before the slot or placement can take focus.
-pub(super) fn close(window: &mut Window, tx: &mut Tx) {
-    let Some(open) = window.open.take() else {
-        return;
-    };
-    if open.writing.is_none() {
-        return;
-    }
-    match window.showing {
-        Showing::Launcher => tx.focus(grid::slot_key(window, 0, 0), true),
-        Showing::Arrangement => {
-            if let Some(track) = window.studio.project().tracks.get(0)
-                && let Some(at) = track
-                    .placements
-                    .iter()
-                    .find(|at| at.clip as usize == open.clip)
-            {
-                tx.focus(format!("placed-{}", at.id), true);
-            }
-        }
-    }
-}
-
 impl Window {
-    pub(crate) fn writing_first_clip(&self) -> bool {
-        self.open
-            .as_ref()
-            .is_some_and(|open| open.writing.is_some())
-    }
-
     /// Open a bar on the first track, without starting playback.
     pub fn first_clip(&mut self) {
         if !available(self) {
@@ -67,35 +37,15 @@ impl Window {
         let at = (self.showing == Showing::Arrangement).then(|| self.studio.start());
         self.act(Command::Edit(Edit::FirstClip { at }));
         if self.studio.project().clips.len() == 1 {
-            self.open_clip(0);
+            if let Some(placed) = self.studio.project().tracks[0].placements.first().copied() {
+                self.open_placement((0, placed));
+            } else {
+                self.open_clip(0);
+                self.keep_slot(0, 0, true);
+            }
             if let Some(open) = &mut self.open {
-                open.unseen = false;
-                open.writing = Some(super::entry::Writing::default());
+                open.expanded = true;
             }
-        }
-    }
-
-    /// The regular Launcher and Arrangement take the space back on a view switch.
-    pub(crate) fn leave_first_clip(&mut self) {
-        self.open.take_if(|open| open.writing.is_some());
-    }
-
-    /// A source can go away while the clip itself survives. Never show
-    /// controls for a different slot or leave the roll without a way out.
-    pub(crate) fn check_first_clip(&mut self) {
-        if !self.writing_first_clip() {
-            return;
-        }
-        let song = self.studio.project();
-        let present = song.tracks.get(0).is_some_and(|track| match self.showing {
-            Showing::Launcher => {
-                song.scenes.get(0).and_then(|scene| scene.slots.first())
-                    == Some(&project::Slot::Clip(0))
-            }
-            Showing::Arrangement => track.placements.iter().any(|placed| placed.clip == 0),
-        });
-        if !present || self.open.as_ref().is_some_and(|open| open.clip != 0) {
-            self.leave_first_clip();
         }
     }
 }
@@ -215,13 +165,7 @@ pub(crate) fn start(window: &Window, (width, height): (f32, f32), theme: &Theme)
             if !tx.key_repeat() {
                 window.first_clip();
                 if window.open.is_some() {
-                    let room = height - transport::HEIGHT;
-                    let size = if inspector::fits(width, room) {
-                        [width - inspector::WIDTH, room - STRIP]
-                    } else {
-                        [width, room - STRIP - super::TOP]
-                    };
-                    super::entry::resize(window, size, tx);
+                    super::layout::prepare(window, tx);
                     tx.focus("notes", true);
                 }
             }
@@ -245,19 +189,29 @@ pub(crate) fn start(window: &Window, (width, height): (f32, f32), theme: &Theme)
 }
 
 pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -> Option<El> {
-    open.writing.as_ref()?;
-    let track = window.studio.project().tracks.get(0)?;
-    let paint = window.paint(Some(0), theme);
-    let instrument = window
-        .studio
-        .names()
-        .first()
-        .and_then(|devices| devices.first())
+    if !open.expanded {
+        return None;
+    }
+    let song = window.studio.project();
+    let origin = open.track(window);
+    let track = origin.and_then(|t| song.tracks.get(t));
+    let paint = open.paint(window, theme);
+    let instrument = origin
+        .and_then(|i| window.studio.names().get(i))
+        .and_then(|d| d.first())
         .map_or("", |(name, _)| name.as_str());
-    let name = match window.showing {
-        Showing::Launcher => window.studio.project().scenes.get(0)?.name.as_str(),
-        Showing::Arrangement => "Arrangement",
-    };
+    let launcher = open.slot(window);
+    let name = launcher.map_or_else(
+        || {
+            if origin.is_some() {
+                "Arrangement"
+            } else {
+                "Clip time"
+            }
+        },
+        |(_, row)| song.scenes[row].name.as_str(),
+    );
+    let title = track.map_or(song.clips[open.clip].name.as_str(), |t| t.name.as_str());
     let margin = beside && theme.look == Look::Folio;
     let title = row()
         .key("first-title")
@@ -277,15 +231,10 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
         .child(motif(theme, paint.drawn))
         .child(
             col()
-                .w(92.0)
+                .grow(1.)
                 .min_w(56.0)
                 .shrink()
-                .child(
-                    text(&track.name)
-                        .font(theme.title())
-                        .truncate()
-                        .color(theme.text),
-                )
+                .child(text(title).font(theme.title()).truncate().color(theme.text))
                 .child(
                     text(instrument)
                         .font(theme::small())
@@ -293,7 +242,6 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
                         .color(theme.quiet),
                 ),
         )
-        .child(el().grow(1.0))
         .child(
             text(name)
                 .font(theme.label())
@@ -301,27 +249,10 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
                 .color(theme.quiet)
                 .max_w(90.0),
         );
-    let launcher = window.showing == Showing::Launcher;
-    let controls = if beside {
-        row()
-            .items_center()
-            .gap(6.0)
-            .children(super::groove::shortcut(window, theme))
-            .child(crate::zoom::clip_keys(theme))
-            .children(super::entry::fit(open, true, theme))
-            .child(el().w(1.0).h(20.0).fill(theme.line))
-            .child(
-                super::tools::close_button(window, theme)
-                    .h(32.0)
-                    .radius(theme.edge(5.0))
-                    .fill(theme.panel),
-            )
-    } else {
-        inspector::controls(window, open, false, theme)
-    };
+    let controls = strip_controls(window, open, beside, theme);
     let scope = window
         .scopes
-        .strip(Some(track.id.get()), window.beats(), paint, theme)
+        .strip(track.map(|t| t.id.get()), window.beats(), paint, theme)
         .key("first-scope")
         .h(30.0)
         .grow(1.0)
@@ -339,9 +270,30 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
             .gap(10.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
             .children(if margin { None } else { title.take() })
-            .children(launcher.then(|| grid::first_slot(window, theme)))
+            .children(launcher.map(|(track, scene)| grid::editor_slot(window, track, scene, theme)))
             .child(scope)
             .child(controls.key(if beside { "first-zoom" } else { "first-fields" }))
             .children(title),
     )
+}
+
+fn strip_controls(window: &Window, open: &Open, beside: bool, theme: &Theme) -> El {
+    if beside {
+        row()
+            .items_center()
+            .gap(6.0)
+            .children(super::groove::shortcut(window, theme))
+            .child(crate::zoom::clip_keys(theme))
+            .child(super::entry::fit(open, true, theme))
+            .child(super::layout::switch(open, true, theme))
+            .child(el().w(1.0).h(20.0).fill(theme.line))
+            .child(
+                super::tools::close_button(window, theme)
+                    .h(32.0)
+                    .radius(theme.edge(5.0))
+                    .fill(theme.panel),
+            )
+    } else {
+        inspector::controls(window, open, false, theme)
+    }
 }

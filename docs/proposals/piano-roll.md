@@ -4,6 +4,34 @@ A phrase on several tracks can contain a chord. Each of its notes may
 belong to a different clip. To hear how the chord changes, the musician
 should be able to change the notes with a single gesture.
 
+## One roll, two sizes (LIV-119)
+
+Double-click a Launcher clip body or open an Arrangement placement.
+The roll docks under the tracks. The first bar of a new song opens
+expanded. **Expand** and **Dock** change how much room the roll has.
+Press ⌘Option+E on Mac or Ctrl+Alt+E elsewhere. Keep the same selection,
+clip, cursor, lane and manual zoom. Close returns focus to the source.
+Only a Launcher slot brings its own launch triangle into the expanded roll.
+
+**Fit** uses the longest source, within the zoom limits. More than eight
+bars of 4/4 starts at the working zoom. Pinching or using the zoom buttons
+leaves Fit. Frame the selected pitches together where they fit. Show the
+pitch range, a shared position or length, and **Mixed** for different
+positions or lengths. The value lane lines up with the attacks in either
+layout. At a low height the inspector becomes a strip above the notes.
+
+For a check, start at New, press Return for the bar and again for a note.
+Draw three more, select all and duplicate. Soften two hits in the copy,
+dock, then Option-drag the last hit a little late. Expand, close and
+reopen the same slot. Transpose just that hit. Undo should leave it late
+and soft. Now open two clips of different lengths together and change
+the active clip. Try each size without touching the pointer.
+
+The expansion shortcut follows [Live](https://www.ableton.com/en/manual/editing-midi/).
+[Bitwig](https://www.bitwig.com/userguide/latest/the_edit_view/) shows the
+same editor in more space. [FL Studio](https://www.image-line.com/fl-studio-learning-content/fl-studio-online-manual/html/pianoroll.htm)
+keeps a value lane close to the notes and makes zoom part of editing.
+
 ## Open the clips
 
 1. On the Arrangement select several placements. Choose **Edit notes

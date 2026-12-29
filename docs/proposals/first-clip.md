@@ -62,17 +62,17 @@ throws the sound away and has no recovery on quit.
 - Start again in the Arrangement. The bar goes at Start. There is
   no scene to launch here. Play runs the Arrangement.
 
-This is one way into the existing editor. Opening an existing clip
-still gives the usual split view. Changing view or entering Edit or
+This is one way into the [shared piano roll](piano-roll.md). A new
+first clip starts expanded. Other clips start docked. Changing view or entering Edit or
 Map leaves the full-height editor. New keeps the choice of Launcher
 or Arrangement and clears the previous song's Edit or Map state.
 An unsuccessful New must leave the player where they were.
 
 ## What the window decides
 
-At 1280 by 760 the same new bar uses 352 points in the split view
-and 1003 in the fitted view. A sixteenth grows from 22 points to
-just under 63. The playhead has to move with the scale, including
+At 1280 by 760 the same fitted bar uses 1003 points both docked and
+expanded when the inspector is beside the notes. A sixteenth takes
+just under 63 points. The playhead has to move with the scale, including
 between two reports from the engine. At 1064 by 320 the controls
 move above the notes. The roll stays mounted so the keys stay on
 the selection. A manual zoom leaves Fit until the player asks for

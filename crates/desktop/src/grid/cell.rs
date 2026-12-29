@@ -55,7 +55,7 @@ impl Cell {
         place: bool,
         does: Does,
     ) -> (Self, f32) {
-        let (width, height) = if window.writing_first_clip() {
+        let (width, height) = if window.roll_expanded() {
             (146., 34.)
         } else if place {
             (super::TRACK - ROW, ROW)

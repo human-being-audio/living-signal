@@ -123,9 +123,10 @@ impl Pattern {
     fn signal(&self, window: &Window, theme: &Theme) -> El {
         let mut signal = Shape::new();
         let floor = HEIGHT - 8.0;
-        let ink = window.open.as_ref().map_or(theme.progress, |open| {
-            window.paint_of(open.clip, theme).drawn
-        });
+        let ink = window
+            .open
+            .as_ref()
+            .map_or(theme.progress, |open| open.paint(window, theme).drawn);
         let gap = f32::from(WIDTH) / f32::from(self.divisions);
         if gap >= 3.0 {
             for i in 0..self.divisions {

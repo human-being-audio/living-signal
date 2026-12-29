@@ -88,6 +88,7 @@ fn the_focused_note_is_selected_with_enter() {
 #[test]
 fn alt_moves_and_shortens_a_note_between_steps() {
     let mut desk = fours();
+    desk.set_note_scale(4.);
     // A sixteenth is 22 points. Move by half of that.
     desk.hold(Mods::ALT);
     desk.pull(desk.spot(NOTES[0], 4.0), (11.0, 0.0));
@@ -149,12 +150,16 @@ fn shift_toggles_one_note_at_a_time() {
 #[test]
 fn drawing_free_keeps_the_chosen_grid_and_undo_recovers_the_previous_selection() {
     let mut desk = fours();
+    desk.set_note_scale(4.);
     desk.click("Clip grid");
     desk.click("1/8 triplet");
     desk.click(NOTES[2]);
     let first = desk.spot(NOTES[0], 11.0);
     desk.hold(Mods::ALT);
-    desk.pull((first.0, first.1 - 14.0), (11.0, 0.0));
+    desk.pull(
+        (first.0, first.1 - desk.get(NOTES[0]).bounds[3]),
+        (11.0, 0.0),
+    );
     desk.hold(Mods::NONE);
     let drawn = desk.screen.state.studio.project().clips[4]
         .notes
@@ -205,10 +210,11 @@ fn assistive_technology_can_choose_a_note_by_name() {
 #[test]
 fn notes_on_the_finest_grid_can_be_moved_and_stretched() {
     let mut desk = fours();
+    desk.set_note_scale(4.);
     desk.click("Clip grid");
     desk.click("1/64");
     let (x, y) = desk.spot(NOTES[0], 1.0);
-    desk.pull((x, y - 14.0), (0.0, 0.0));
+    desk.pull((x, y - desk.get(NOTES[0]).bounds[3]), (0.0, 0.0));
     let note = "C#1 at 1, 1/16 beat";
     desk.pull(desk.spot(note, 1.0), (5.5, 0.0));
     let moved = &desk.notes()[1];
@@ -227,6 +233,7 @@ fn selected_notes_stop_stretching_together_at_the_edge_of_the_clip() {
     let mut desk = Desk::with(jam(), (1_100.0, 640.0));
     desk.click("Edit");
     desk.click("Bass, Reese");
+    desk.set_note_scale(4.);
     let before = desk.notes();
     // The third ends at the bar. The first has plenty of space left.
     desk.click(&before[0]);

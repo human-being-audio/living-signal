@@ -505,16 +505,28 @@ A take that went round a loop has a second line: `3 passes`, `Capture means pass
 
 New waits for the same things as Open and says so in the same words. A new song has no tracks, scenes or devices. It goes at 120 BPM in 4/4, is called `Untitled`, and Save asks where to put it. It holds nothing that somebody would have to delete first. `Edit` shows how to add a track. The jam opens only when the program starts with nothing to recover.
 
-In the [first clip prototype](proposals/first-clip.md) a fresh empty
-song leaves Edit or Map, stays stopped and gives the keys to **New
-clip**. Return makes one empty bar on a new Bass track in the current
-view. The manual steps in `Edit` stay available.
+In the [piano roll](proposals/piano-roll.md) every clip uses the same keys,
+ruler, grid, note handles and value lanes. Existing clips open docked under
+the Launcher or Arrangement. **Expand** fills the workspace. **Dock** brings
+the tracks back. Use ⌘Option+E on Mac or Ctrl+Alt+E elsewhere. Changing the
+layout keeps the open sources, note selection, cursor and chosen lane. Neither
+the song, transport nor Undo changes. **Fit** uses the longest open source.
+Zooming by hand leaves Fit until it is chosen again. Keep the entry pitch in
+view on resize. At the smallest height the editor may take the available
+space. Keep the way out in sight.
 
-In this editor the outlined step shows where Return adds a note.
-The arrows move it in time and pitch. Shift with Left or Right changes
-its length. On an existing note Return selects it. The same keys now
-edit the selection. Escape leaves the selection, then returns to the
-slot or placement. Review this path before extending it to other clips.
+A fresh empty song leaves Edit or Map, stays stopped and gives the keys
+to **New clip**. Return makes one empty bar on a new Bass track in the
+current view and opens it expanded. The manual steps in Edit stay available.
+An expanded Launcher clip can launch only its own slot. Moving that
+slot carries the open roll with it, including through Undo. Removing
+the slot closes the roll even if a link survives. An Arrangement
+placement has no launch button.
+
+The outlined step shows where Return adds a note. The arrows move it
+in time and pitch. Shift with Left or Right changes its length. On an
+existing note Return selects it. The same keys now edit the selection.
+Escape leaves the selection, then returns to the slot or placement.
 
 Quitting never asks whether to save. The work is kept and there again the next time, as unsaved as it was.
 

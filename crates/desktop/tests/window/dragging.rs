@@ -145,3 +145,31 @@ fn opening_a_copy_cannot_carry_over_the_source_for_a_move() {
     assert!(d.find("New clip").is_some());
     assert!(d.find("Move selected clip here").is_none());
 }
+
+#[test]
+fn a_docked_roll_follows_the_dragged_cell_through_undo_even_when_linked() {
+    let mut song = jam();
+    song.scenes[1].slots[0] = Slot::Clip(2);
+    let mut d = Desk::with(song, (1280., 760.));
+    let first = "Select Drums, Rolling in Drop";
+    d.press(first, 30., 2);
+    d.get("Notes of Rolling");
+    d.click("Show Chance");
+    let from = centre(&d, first);
+    let to = centre(&d, EMPTY);
+    carry(&mut d, from, to);
+    release(&mut d, to);
+    assert_eq!(d.screen.state.studio.slot(0, 2), Slot::Clip(2));
+    for (action, row) in [(None, 2), (Some("Undo"), 0), (Some("Redo"), 2)] {
+        if let Some(name) = action {
+            d.click(name);
+        }
+        assert_eq!(d.screen.state.studio.slot(0, row), Slot::Clip(2));
+        d.get("Notes of Rolling");
+        assert!(d.get("Show Chance").checked);
+    }
+    d.click("Expand piano roll");
+    d.click("Close notes");
+    assert!(d.get("Select Drums, Rolling in Break").focused);
+    assert!(!d.screen.state.studio.is_playing());
+}

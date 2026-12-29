@@ -114,6 +114,13 @@ pub(crate) fn press_first(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> b
         }
         return true;
     }
+    if crate::notes::layout::shortcut(window, key, tx) {
+        return true;
+    }
+    commands(window, key, tx)
+}
+
+fn commands(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
     let typing = window.naming.is_on() || window.is_searching();
     if key.is_command('k') && !key.mods.shift && !typing && !window.typing_units() {
         if !tx.key_repeat() {

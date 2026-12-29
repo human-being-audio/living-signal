@@ -386,7 +386,7 @@ fn empty_lane(paper: &El, track: usize, id: Id, width: f32) -> El {
         .on_secondary_press_local(move |w: &mut Window, event, tx| {
             select::context(w, track, event, tx);
         })
-        .on_drag(move |window: &mut Window, drag, _| select::paper(window, track, drag));
+        .on_drag(move |window: &mut Window, drag, tx| select::paper(window, track, drag, tx));
     el().key(format!("lane-{id}")).size(width, ROW).child(empty)
 }
 
@@ -509,7 +509,7 @@ fn block(
             true
         })
         .on_secondary_press(move |w: &mut Window, at, tx| actions::context(w, placed, at, tx))
-        .on_drag(move |window: &mut Window, drag, _| take(window, placed, drag));
+        .on_drag(move |window: &mut Window, drag, tx| take(window, placed, drag, tx));
     let block = describe(block, &clip.name, uses, &caption.help);
     // A split will go exactly here. The small caps distinguish
     // the edit point from the playhead that moves through the whole song.

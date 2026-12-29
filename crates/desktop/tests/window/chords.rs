@@ -92,15 +92,17 @@ fn moving_across_tracks_while_playing_has_one_undo_and_preserves_selection() {
 fn pulling_two_notes_shows_a_preview_then_makes_one_edit() {
     let mut desk = roll(pair(false));
     select_both(&mut desk);
+    desk.set_note_scale(8.);
+    let semitone = desk.get(UP).bounds[3];
     let (x, y) = desk.spot(UP, 6.0);
     let before = desk.screen.state.studio.project().clone();
     desk.screen.pointer_down(x, y);
-    desk.screen.pointer_move(x + 44.0, y + 14.0);
+    desk.screen.pointer_move(x + 44.0, y + semitone);
     desk.screen.frame(0.0);
     assert_eq!(desk.screen.state.studio.project(), &before);
     assert!(desk.get("Drums · Two step, B2 at 1.1.3, 1/2 beat").selected);
     assert!(desk.get("Bass · Long, C#3 at 1.1.3, 1/2 beat").selected);
-    desk.screen.pointer_up(x + 44.0, y + 14.0);
+    desk.screen.pointer_up(x + 44.0, y + semitone);
     desk.screen.frame(0.0);
     let half = Quarters::new(1, 2).unwrap();
     both(&desk, [59, 61], half, half);
@@ -214,6 +216,7 @@ fn a_chord_that_fits_opens_fully_in_sight() {
 #[test]
 fn drawing_stays_in_the_active_clip_even_where_only_the_longer_one_can_play() {
     let mut desk = roll(pair(false));
+    desk.set_note_scale(8.);
     let (x, y) = desk.spot(UP, 6.0);
     let put = |desk: &mut Desk| desk.pull((x + 88.0 * 5.0, y), (0.0, 0.0));
     let step = desk.screen.state.studio.undo_step();

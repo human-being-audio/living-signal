@@ -45,9 +45,8 @@ impl Desk {
     }
 }
 
-/// A sixteenth and a semitone on the sheet.
+/// A sixteenth at 88 points per beat.
 const STEP: f32 = 22.0;
-const KEY: f32 = 14.0;
 
 #[test]
 fn notes_are_drawn_moved_and_stretched() {
@@ -55,6 +54,7 @@ fn notes_are_drawn_moved_and_stretched() {
     desk.click("Edit");
     desk.click("New clip on Drums in Break");
     assert_eq!(desk.notes(), [""; 0]);
+    desk.set_note_scale(4.);
     let sheet = desk.get("Notes of Clip 1").bounds;
     // The key column is 44 wide, and this is inside the third sixteenth.
     let spot = (sheet[0] + 44.0 + 2.5 * STEP, sheet[1] + 100.0);
@@ -63,7 +63,8 @@ fn notes_are_drawn_moved_and_stretched() {
     assert_eq!(drawn.len(), 1);
     assert!(drawn[0].ends_with(" at 1.1.3, 1/4 beat"), "{drawn:?}");
 
-    desk.pull(desk.spot(&drawn[0], 5.0), (2.2 * STEP, -2.0 * KEY));
+    let key = desk.get(&drawn[0]).bounds[3];
+    desk.pull(desk.spot(&drawn[0], 5.0), (2.2 * STEP, -2.0 * key));
     let moved = desk.notes();
     assert!(moved[0].ends_with(" at 1.2, 1/4 beat"), "{moved:?}");
     assert_ne!(moved[0].split(' ').next(), drawn[0].split(' ').next());
@@ -401,6 +402,7 @@ fn a_new_note_is_as_hard_as_the_last_one() {
     let mut desk = Desk::with(jam(), (1_100.0, 640.0));
     desk.click("Edit");
     desk.click("New clip on Drums in Break");
+    desk.set_note_scale(4.);
     let sheet = desk.get("Notes of Clip 1").bounds;
     let spot = |step: f32| (sheet[0] + 44.0 + (step + 0.5) * STEP, sheet[1] + 40.0);
     // Nothing is selected, so this is about the next one, and nothing to undo.

@@ -102,6 +102,20 @@ pub(crate) fn fit(ink: Color) -> El {
     )
 }
 
+pub(crate) fn roll_size(expanded: bool, ink: Color) -> El {
+    if expanded {
+        line(
+            "M2 5.5H5.5V2 M10.5 2V5.5H14 M2 10.5H5.5V14 M10.5 14V10.5H14",
+            ink,
+        )
+    } else {
+        line(
+            "M2 5.5V2H5.5 M10.5 2H14V5.5 M2 10.5V14H5.5 M10.5 14H14V10.5",
+            ink,
+        )
+    }
+}
+
 pub(crate) fn close(ink: Color) -> El {
     line("M3.5 3.5L12.5 12.5 M3.5 12.5L12.5 3.5", ink)
 }

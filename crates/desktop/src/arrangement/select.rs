@@ -103,13 +103,13 @@ pub(super) fn choose(window: &mut Window, placed: Placed, more: bool) {
 
 /// Double-clicking the empty part of a row creates a clip. Dragging
 /// instead makes a box. A cancelled drag never changes the selection.
-pub(super) fn paper(window: &mut Window, track: usize, drag: &Drag) {
+pub(super) fn paper(window: &mut Window, track: usize, drag: &Drag, tx: &mut rune::Tx) {
     match drag.phase {
         Phase::Down if drag.clicks == 2 && !drag.press_mods.shift => {
             let beat = window.arranged.beat();
             let snap = window.edit_grid.pointer(Snap::Bar, drag.press_mods.alt);
             let at = snap.before(window.studio.meters(), drag.x / beat);
-            new_clip(window, track, at);
+            new_clip(window, track, at, tx);
         }
         Phase::Down => {
             let original = window.arranged.selected.clone();
@@ -172,12 +172,20 @@ impl Window {
     }
 }
 
-fn new_clip(window: &mut Window, track: usize, at: Quarters) {
+fn new_clip(window: &mut Window, track: usize, at: Quarters, tx: &mut rune::Tx) {
     let count = window.studio.project().clips.len();
     window.act(Command::Edit(Edit::NewClipAt { track, at }));
     if window.studio.project().clips.len() > count {
         window.arranged.selected.clear();
-        window.open_clip(count);
+        if let Some(p) = window.studio.project().tracks[track]
+            .placements
+            .iter()
+            .find(|p| p.clip as usize == count)
+            .copied()
+        {
+            window.open_placement((track, p));
+            tx.focus("notes", true);
+        }
     }
 }
 
@@ -209,7 +217,9 @@ pub(super) fn blank(window: &Window, track: usize, theme: &Theme) -> Option<El> 
                     .font(super::theme::title())
                     .color(theme.text),
             )
-            .on_press(move |window: &mut Window| new_clip(window, track, at)),
+            .on_press(move |window: &mut Window, tx: &mut rune::Tx| {
+                new_clip(window, track, at, tx);
+            }),
     )
 }
 
@@ -229,7 +239,9 @@ pub(super) fn context(w: &mut Window, track: usize, event: rune::PointerEvent, t
         format!("{} · {}", w.labels.tracks[track], exact_point(at, meters)),
         format!("track-{}", row.id),
     );
-    p.item("New clip", "", fits, move |w, _| new_clip(w, track, at));
+    p.item("New clip", "", fits, move |w, tx| {
+        new_clip(w, track, at, tx);
+    });
     p.add("Set Start here", move |w, _| w.act(Command::StartAt(at)));
     p.add("Grid…", |w, _| w.show_grid(false));
     p.open(w, event.window(), tx);

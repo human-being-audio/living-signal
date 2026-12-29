@@ -16,6 +16,7 @@ fn selected() -> Desk {
     desk.screen.state.act(Command::StartAt(Quarters::whole(12)));
     desk.screen.state.show_notes(0, true);
     desk.screen.frame(0.0);
+    desk.set_note_scale(4.);
     desk
 }
 
@@ -34,7 +35,7 @@ fn a_double_click_and_a_drag_change_only_the_note_cursor() {
     let song = desk.screen.state.studio.project().clone();
     assert!(desk.get(NOTE).selected);
     assert_eq!(desk.get(CURSOR).value, "1");
-    // At the opening zoom one quarter is 88 points, a sixteenth is 22.
+    // At the chosen zoom one quarter is 88 points, a sixteenth is 22.
     desk.press(CURSOR, 11.0, 2);
     assert_eq!(desk.get(CURSOR).value, "1.1.2");
     assert!(!desk.screen.state.studio.is_playing());
@@ -125,6 +126,7 @@ fn end_reaches_the_longest_source_in_the_first_meter_and_preserves_pitch_scroll(
     desk.key(Key::Enter, Mods::NONE);
     desk.click("Clip grid");
     desk.click("Bar");
+    desk.set_note_scale(17.);
     action(&mut desk, Action::Focus);
     let opener = desk.get("Note actions").bounds;
     let pitch = desk.screen.scroll_offset_f64("notes").unwrap().1;
@@ -151,6 +153,7 @@ fn changing_the_active_clip_keeps_the_cursor_and_transport_running() {
     desk.wait(4_096);
     desk.key(Key::Command('a'), Mods::CMD);
     desk.key(Key::Enter, Mods::NONE);
+    desk.set_note_scale(8.);
     desk.press(CURSOR, 6.0 * 88.0, 2);
     assert_eq!(desk.get(CURSOR).value, "2.3");
     desk.click("Active clip");

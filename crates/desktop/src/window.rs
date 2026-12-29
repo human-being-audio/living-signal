@@ -101,6 +101,7 @@ pub(crate) enum Showing {
 /// What is on screen.
 pub struct Window {
     pub studio: Studio,
+    pub(crate) roll_room: std::cell::Cell<(f32, f32)>,
     pub(crate) gestures: crate::context::Gestures,
     pub(crate) comparison: Option<Box<crate::comparison::Comparison>>,
     /// Part identities at the last command or update from the studio.
@@ -184,6 +185,7 @@ impl Window {
     pub fn new(studio: Studio) -> Self {
         let mut window = Self {
             comparison: None,
+            roll_room: std::cell::Cell::default(),
             gestures: crate::context::Gestures::default(),
             parts: Parts::of(studio.project(), studio.opened()),
             parts_at: studio.news(),
@@ -258,7 +260,11 @@ impl Window {
             _ => None,
         };
         self.takes.hear(&command, &self.studio);
+        let cells = notes::layout::Cells::before(self, &command);
         self.studio.act(command);
+        if let Some(before) = cells {
+            before.follow(self);
+        }
         self.hear();
         if let Some((id, forward)) = step {
             self.restore_selection(id, forward);
@@ -280,7 +286,7 @@ impl Window {
             self.follow(&before, &after);
             self.parts = after;
             self.tidy_clips();
-            self.check_first_clip();
+            self.check_roll_source();
             self.tidy_notes();
         }
         self.takes.look(&self.studio);
@@ -310,7 +316,7 @@ impl Window {
     }
 
     pub(crate) fn set_stage(&mut self, stage: Stage) {
-        self.leave_first_clip();
+        self.leave_expanded();
         self.clear_previews();
         self.stage = stage;
         self.act(Command::Learn(None));
@@ -340,7 +346,7 @@ impl Window {
     }
 
     pub(crate) fn show(&mut self, showing: Showing) {
-        self.leave_first_clip();
+        self.leave_expanded();
         self.clear_previews();
         if self.showing != showing {
             self.arranged.forget_rows();
@@ -542,12 +548,8 @@ pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     }
     window.tidy();
     window.arranged.release_rows(tx);
-    if let Some(open) = &mut window.open
-        && let Some(clip) = window.studio.project().clips.get(open.clip)
-        && std::mem::take(&mut open.unseen)
-    {
-        open.prepare_scroll(0.0);
-        tx.scroll_to_instant("notes", 0.0, open.top(window.studio.project(), clip));
+    if window.open.as_ref().is_some_and(|o| o.unseen) {
+        notes::layout::prepare(window, tx);
     }
     if let Some(pause) = window.looks_again() {
         tx.wake_at(tx.clock() + pause);
@@ -561,6 +563,7 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     window.waves.turn();
     window.mix_paints(&theme);
     let room = size.1 - transport::HEIGHT - devices::height(window, size.1);
+    window.roll_room.set((size.0, room));
     let mut editor = notes::height(window, room);
     if theme.look != crate::theme::Look::Original {
         editor = editor.min(room.max(0.));
@@ -584,11 +587,7 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     let clips = &window.studio.project().clips;
     let whole = whole.children(window.open.as_ref().and_then(|open| {
         let clip = clips.get(open.clip)?;
-        let theme = if window.writing_first_clip() {
-            theme.instrument()
-        } else {
-            theme
-        };
+        let theme = theme.instrument();
         Some(notes::view(window, open, clip, (size.0, editor), &theme))
     }));
     let whole = whole.children(devices::view(window, size, &theme));

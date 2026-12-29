@@ -13,9 +13,7 @@ const fn sharp(key: u8) -> bool {
 }
 
 pub(super) fn keys(window: &Window, open: &Open, theme: &Theme) -> El {
-    let Some(writing) = &open.writing else {
-        return super::piano(theme);
-    };
+    let writing = &open.writing;
     let row = open.row_height();
     let height = f32::from(COUNT) * row;
     let (bed, dark, cap) = theme.piano();
@@ -23,7 +21,7 @@ pub(super) fn keys(window: &Window, open: &Open, theme: &Theme) -> El {
         .selected
         .first()
         .map_or(writing.pitch, |hit| hit.note.key);
-    let paint = window.paint_of(open.clip, theme);
+    let paint = open.paint(window, theme);
     if theme.look != Look::Original {
         return register(pitch, row, paint, theme);
     }
@@ -150,20 +148,18 @@ fn register(pitch: u8, row: f32, paint: Paint, t: &Theme) -> El {
 
 /// The cursor row stays visible all the way to the keyboard, even
 /// when the next empty step and the name of its key are far apart.
-pub(super) fn highlight(window: &Window, open: &Open, width: f32, theme: &Theme) -> Option<El> {
-    let writing = open.writing.as_ref()?;
+pub(super) fn highlight(window: &Window, open: &Open, width: f32, theme: &Theme) -> El {
+    let writing = &open.writing;
     let pitch = open
         .selected
         .first()
         .map_or(writing.pitch, |hit| hit.note.key);
     let row = open.row_height();
-    let paint = window.paint_of(open.clip, theme);
-    Some(
-        el().absolute(0.0, row_of(f32::from(pitch), row))
-            .size(width, row)
-            .fill(paint.signal.alpha(0.085))
-            .a11y_hidden(),
-    )
+    let paint = open.paint(window, theme);
+    el().absolute(0.0, row_of(f32::from(pitch), row))
+        .size(width, row)
+        .fill(paint.signal.alpha(0.085))
+        .a11y_hidden()
 }
 
 /// Separate adjacent beats before drawing the finer divisions. The
@@ -227,18 +223,14 @@ pub(super) fn grid(width: f32, open: &Open, meter: Meter, step: Quarters, theme:
 
 /// The preview belongs to the pointer alone. It never moves the note
 /// cursor, changes a selection or sends anything to an instrument.
-pub(super) fn guide(paper: El, open: &Open) -> El {
-    if open.writing.is_none() {
-        return paper;
-    }
+pub(super) fn guide(paper: El) -> El {
     paper
         .cursor(Cursor::Crosshair)
         .on_pointer_move_local(|window: &mut Window, p, tx| {
             if !p.pressing {
                 let step = window.note_step();
-                if let Some(open) = &window.open
-                    && let Some(writing) = &open.writing
-                {
+                if let Some(open) = &window.open {
+                    let writing = &open.writing;
                     if tx.mods().shift {
                         writing.hover.set([0.0, -open.row_height() * 2.0]);
                         tx.live_only();
@@ -266,18 +258,15 @@ pub(super) fn guide(paper: El, open: &Open) -> El {
             tx.live_only();
         })
         .on_hover_change(|window: &mut Window, entered, tx| {
-            if !entered
-                && let Some(open) = &window.open
-                && let Some(writing) = &open.writing
-            {
-                writing.hover.set([0.0, -open.row_height() * 2.0]);
+            if !entered && let Some(open) = &window.open {
+                open.writing.hover.set([0.0, -open.row_height() * 2.0]);
             }
             tx.live_only();
         })
 }
 
 pub(super) fn preview(window: &Window, open: &Open, theme: &Theme) -> Option<El> {
-    let writing = open.writing.as_ref()?;
+    let writing = &open.writing;
     if open.held.is_some() {
         return None;
     }

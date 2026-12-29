@@ -287,9 +287,9 @@ impl Window {
                     open.select(vec![]);
                 }
                 if let Some(id) = follow
-                    && let Some((_, p)) = self.arranged.selected.iter().find(|(_, p)| p.id == *id)
+                    && let Some(placed) = self.arranged.selected.iter().find(|(_, p)| p.id == *id)
                 {
-                    self.open_clip(p.clip as usize);
+                    self.open_placement(*placed);
                 }
             }
             Selection::Clips(..) => {}

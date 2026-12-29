@@ -26,6 +26,7 @@ mod note_tools;
 mod notes;
 mod outputs;
 mod phrase;
+mod piano_roll;
 mod plugins;
 mod ports;
 mod racks;

@@ -130,14 +130,22 @@ pub(super) fn controls(window: &Window, open: &Open, beside: bool, theme: &Theme
     let Some((key, point, duration)) = open.entry(window) else {
         return el();
     };
-    let (at, pitch, duration) = if open.selected.len() > 1 {
-        ("–".into(), "–".into(), "–".into())
+    let notes = || open.selected.iter().map(|s| &s.note);
+    let at = if notes().all(|n| n.at == point) {
+        exact_point(point, &meters)
     } else {
-        (
-            exact_point(point, &meters),
-            key_name(key),
-            length(duration, meter),
-        )
+        "Mixed".into()
+    };
+    let (low, high) = notes().fold((key, key), |(lo, hi), n| (lo.min(n.key), hi.max(n.key)));
+    let pitch = if low == high {
+        key_name(key)
+    } else {
+        format!("{}–{}", key_name(low), key_name(high))
+    };
+    let duration = if notes().all(|n| n.length == duration) {
+        length(duration, meter)
+    } else {
+        "Mixed".into()
     };
     let action = entry::action(window, open, theme);
     let fields = if beside { col() } else { row().items_center() };
@@ -247,7 +255,7 @@ pub(super) fn panel(
 ) -> El {
     let [name, length, shorter, longer, grid, sound] =
         super::tools::clip_buttons(window, open, clip, true, true, theme);
-    let paint = window.paint_of(open.clip, theme);
+    let paint = open.paint(window, theme);
     let dial = (height >= 562.0).then_some(paint.signal);
     let size = if dial.is_some() { 30.0 } else { 26.0 };
     let key = |button: El| {
@@ -258,7 +266,8 @@ pub(super) fn panel(
             .px(0.0)
             .press_fill(theme.on)
     };
-    let name = if window.naming.is_on() {
+    let multiple = open.sources.len() > 1;
+    let name = if window.naming.is_on() || multiple {
         name.shrink()
     } else {
         name.px(0.0)
@@ -302,33 +311,15 @@ pub(super) fn panel(
             },
             theme.line,
         )
-        .child(
-            section(theme)
-                .child(
-                    row()
-                        .items_center()
-                        .gap(6.0)
-                        .child(name.grow(1.0).min_w(0.0))
-                        .child(
-                            sound
-                                .h(size)
-                                .radius(theme.edge(5.0))
-                                .gap(6.0)
-                                .child(glyph::sound(theme.text)),
-                        ),
-                )
-                .children(preview)
-                .child(field("Clip length", bars, theme))
-                .child(
-                    grid.w_full()
-                        .h(size)
-                        .radius(theme.edge(5.0))
-                        .gap(10.0)
-                        .px(9.0)
-                        .press_fill(theme.on)
-                        .child(crate::shape::unfolded(theme.quiet)),
-                ),
-        )
+        .child(clip_fields(
+            name,
+            sound,
+            preview,
+            bars,
+            grid,
+            (size, multiple),
+            theme,
+        ))
         .child(
             section(theme)
                 .child(text(title).font(theme.legend()).color(theme.quiet))
@@ -342,5 +333,88 @@ pub(super) fn panel(
                 .py(12.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
                 .child(lanes(open, span, dial, theme)),
+        )
+}
+pub(super) fn docked(window: &Window, open: &Open, span: (i32, i32), height: f32, t: &Theme) -> El {
+    let dial = (height >= 368.).then(|| open.paint(window, t).signal);
+    let title = match open.selected.len() {
+        0 => "NOTE CURSOR".into(),
+        1 => "SELECTED NOTE".into(),
+        n => format!("{n} NOTES"),
+    };
+    col()
+        .key("clip-toolbar")
+        .w(WIDTH)
+        .h_full()
+        .fill(t.panel)
+        .border_sides(
+            if t.look == Look::Folio {
+                [0., 0., 0., 1.]
+            } else {
+                [0., 1., 0., 0.]
+            },
+            t.line,
+        )
+        .child(
+            col()
+                .px(12.)
+                .py(8.)
+                .gap(6.)
+                .child(text(title).font(t.legend()).color(t.quiet))
+                .child(controls(window, open, true, t)),
+        )
+        .child(el().grow(1.))
+        .child(
+            col()
+                .key("lane-tools")
+                .px(12.)
+                .py(10.)
+                .border_sides([1., 0., 0., 0.], t.line)
+                .child(lanes(open, span, dial, t)),
+        )
+}
+
+fn clip_fields(
+    name: El,
+    sound: El,
+    preview: Option<El>,
+    bars: El,
+    grid: El,
+    (size, multiple): (f32, bool),
+    theme: &Theme,
+) -> El {
+    let sound = sound
+        .h(size)
+        .radius(theme.edge(5.))
+        .gap(6.)
+        .child(glyph::sound(theme.text));
+    let grid = grid
+        .grow(1.)
+        .min_w(0.)
+        .h(size)
+        .radius(theme.edge(5.))
+        .gap(6.)
+        .px(7.)
+        .press_fill(theme.on)
+        .child(crate::shape::unfolded(theme.quiet));
+    let mut sound = Some(sound);
+    section(theme)
+        .child(
+            row()
+                .h(size)
+                .items_center()
+                .gap(6.)
+                .child(name.grow(1.).min_w(0.))
+                .children(if multiple { None } else { sound.take() }),
+        )
+        .children(preview)
+        .child(field("Clip length", bars, theme))
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .gap(6.)
+                .child(grid)
+                .children(sound),
         )
 }

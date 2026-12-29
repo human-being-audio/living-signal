@@ -17,6 +17,20 @@ pub(super) fn pinch(desk: &mut Desk, around: (f32, f32), factor: f32) {
     }
 }
 
+impl Desk {
+    /// At 88 points a quarter, an eighth of a beat is exactly eleven
+    /// points. Set that scale with a real pinch for precision gestures.
+    pub(super) fn set_note_scale(&mut self, quarters: f32) {
+        let cursor = "Note cursor";
+        let [left, top, width, height] = self.get(cursor).bounds;
+        assert!(self.get("Fit clip").checked);
+        let wanted = quarters * 88.;
+        pinch(self, (left, top + height / 2.), wanted / width);
+        close(self.get(cursor).bounds[2], wanted);
+        close(self.get(cursor).bounds[0], left);
+    }
+}
+
 fn close(a: f32, b: f32) {
     assert!((a - b).abs() < 0.1, "expected {b} points, got {a}");
 }
@@ -70,6 +84,7 @@ fn the_sheet_zooms_around_its_own_origin_and_the_pins_follow() {
     let mut desk = Desk::arrangement();
     desk.click(BASS);
     desk.key(Key::Enter, Mods::NONE);
+    desk.set_note_scale(8.);
     let note = "G#0 at 1.2.3, 2 beats";
     let pin = format!("Velocity of {note}");
     let spot = desk.spot(note, 0.0);
@@ -99,6 +114,7 @@ fn the_zoom_buttons_keep_the_selected_start_in_view() {
     close(desk.get(BASS).bounds[0], spot.0);
     desk.click(BASS);
     desk.key(Key::Enter, Mods::NONE);
+    desk.set_note_scale(8.);
     let note = "G#0 at 1.2.3, 2 beats";
     desk.click(note);
     let note_x = desk.get(note).bounds[0];
@@ -116,6 +132,7 @@ fn the_vertical_scroll_and_a_box_survive_horizontal_zoom() {
     let mut desk = Desk::arrangement();
     desk.click(BASS);
     desk.key(Key::Enter, Mods::NONE);
+    desk.set_note_scale(8.);
     let note = "G#0 at 1.2.3, 2 beats";
     let before = desk.screen.scroll_offset_f64("notes").unwrap().1;
     let (x, y) = desk.spot(note, 12.0);

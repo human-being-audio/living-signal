@@ -409,11 +409,11 @@ pub(crate) fn slot_key(window: &Window, track: usize, scene: usize) -> String {
     format!("slot-{track}-{scene}")
 }
 
-/// Use the actual slot in the first clip editor. Its launch time, keyboard
+/// Use the actual slot in the expanded editor. Its launch time, keyboard
 /// mapping and progress must stay the same as on the full stage.
-pub(crate) fn first_slot(window: &Window, theme: &Theme) -> El {
-    let called = title(&window.studio, 0, 0);
-    slot(window, 0, 0, None, theme)
+pub(crate) fn editor_slot(window: &Window, track: usize, scene: usize, theme: &Theme) -> El {
+    let called = title(&window.studio, track, scene);
+    slot(window, track, scene, None, theme)
         .help(format!("Launch {called}"))
         .description(format!("Launch {called}"))
 }
@@ -427,7 +427,7 @@ fn slot_mark(
     theme: &Theme,
 ) -> (El, String, String) {
     let studio = &window.studio;
-    let play = if window.writing_first_clip() {
+    let play = if window.roll_expanded() {
         crate::glyph::play
     } else {
         shape::play
@@ -493,7 +493,7 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     let place = places
         .filter(|_| has_clip)
         .map(|p| p.clip(window, index, track, called, theme));
-    let writing = window.writing_first_clip();
+    let writing = window.roll_expanded();
     let (cell, height) = Cell::slot(window, track, index, called, place.is_some(), does);
     let width = cell.width;
     // A clip has the color of its track, and in full only while it is heard.
@@ -548,10 +548,12 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     slot = with_note(slot, window, does, (&lands, ink));
     if has_clip {
         slot = gestures::actions(slot, track, index);
-        if window.stage == Stage::Edit {
+        if window.stage == Stage::Edit && !writing {
             slot = slot
                 .press_on_return()
-                .on_press(move |window: &mut Window| window.open_slot(track, index));
+                .on_press(move |window: &mut Window, tx: &mut Tx| {
+                    window.open_slot(track, index, tx);
+                });
         }
     }
     if clip.is_some_and(|clip| waves::is_missing(studio, clip)) {
@@ -603,7 +605,7 @@ fn empty(
     cell.view(window, theme)
         .fill(theme.ground)
         .child(shape::add(theme.quiet))
-        .on_press(move |window: &mut Window| window.open_slot(track, index))
+        .on_press(move |window: &mut Window, tx: &mut Tx| window.open_slot(track, index, tx))
 }
 
 fn title(studio: &Studio, track: usize, index: usize) -> &str {

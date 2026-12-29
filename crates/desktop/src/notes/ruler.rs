@@ -1,7 +1,5 @@
 //! Where to paste notes, in clip time. Neither Start nor the playhead moves.
 
-use std::fmt::Write;
-
 use rune::{Cursor, El, LineCap, Phase, Shape, StrokeStyle, Tx, canvas, el, row, text};
 use studio::exact_point;
 use timing::{MeterMap, Quarters};
@@ -91,41 +89,6 @@ fn rail(window: &Window, open: &Open, width: f32, theme: &Theme) -> El {
         .a11y_hidden()
 }
 
-fn ticks(window: &Window, open: &Open, width: f32, theme: &Theme) -> El {
-    if open.writing.is_some() {
-        return rail(window, open, width, theme);
-    }
-    let meter = window.clip_meter();
-    let mut marks = String::new();
-    // Light marks for the grid. Beats are taller, bars tallest.
-    for (every, y) in [
-        (window.note_step(), 21),
-        (meter.beat(), 18),
-        (meter.bar(), 11),
-    ] {
-        let gap = beats(every) * open.beat;
-        if gap < 5.0 || width / gap > 16_384.0 {
-            continue;
-        }
-        for i in 1..=16_384_u16 {
-            let x = f32::from(i) * gap;
-            if x >= width {
-                break;
-            }
-            let _always = write!(marks, "M{x} {y} V{HEIGHT} ");
-        }
-    }
-    let x = beats(open.cursor) * open.beat;
-    let pointer = [[x - 5.0, 16.0], [x + 5.0, 16.0], [x, HEIGHT]];
-    let shape = Shape::new()
-        .stroke_svg(&marks, 1.0, LineCap::Butt, theme.quiet)
-        .fill(pointer, theme.text);
-    canvas(shape)
-        .absolute(0.0, 0.0)
-        .size(width, HEIGHT)
-        .a11y_hidden()
-}
-
 pub(crate) fn ruler(window: &Window, open: &Open, width: f32, theme: &Theme) -> El {
     let meters = MeterMap::from(window.clip_meter());
     let beat = open.beat;
@@ -170,24 +133,13 @@ pub(crate) fn ruler(window: &Window, open: &Open, width: f32, theme: &Theme) -> 
         .on_step_limit(move |window: &mut Window, last, tx| {
             move_to(window, if last { end } else { Quarters::ZERO }, end, tx);
         });
-    if open.writing.is_some() || theme.look != theme::Look::Original {
-        strip = beats_between(strip, &meters, width, beat, theme);
-    }
-    let inset = if open.writing.is_some() { 4.0 } else { 3.0 };
+    strip = beats_between(strip, &meters, width, beat, theme);
     for (x, words) in bars::numbers(&meters, width, beat) {
         strip = strip.child(
             text(words)
-                .absolute(x + inset, 1.0)
-                .font(if open.writing.is_some() {
-                    theme.number()
-                } else {
-                    theme::small()
-                })
-                .color(if open.writing.is_some() {
-                    theme.text
-                } else {
-                    theme.quiet
-                })
+                .absolute(x + 4., 1.)
+                .font(theme.number())
+                .color(theme.text)
                 .a11y_hidden(),
         );
     }
@@ -201,17 +153,17 @@ pub(crate) fn ruler(window: &Window, open: &Open, width: f32, theme: &Theme) -> 
         .size(1.5, HEIGHT - 16.0)
         .fill(theme.progress)
         .live_offset(&open.head)
-        .children(open.writing.as_ref().map(|_| {
+        .child({
             let tab = Shape::new().fill_svg("M0 0H10V4L5 9L0 4Z", theme.progress);
             canvas(tab).absolute(-4.0, -1.0).size(10.0, 9.0)
-        }))
+        })
         .a11y_hidden();
     row()
         .h(HEIGHT)
         .sticky_top(0.0)
         .fill(theme.ground)
         .child(corner)
-        .child(strip.child(ticks(window, open, width, theme)).child(head))
+        .child(strip.child(rail(window, open, width, theme)).child(head))
 }
 
 /// Count the beats as well as the bars when they have room for a name.

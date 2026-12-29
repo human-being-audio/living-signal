@@ -40,7 +40,7 @@ pub(super) fn shown(
     let meters = MeterMap::from(meter);
     let song = window.studio.project();
     let multiple = open.sources.len() > 1;
-    let sounding = open.writing.is_some() && window.studio.inside(open.clip).is_some();
+    let sounding = window.studio.inside(open.clip).is_some();
     let is_new = matches!(open.held, Some(Held::New { .. }));
     let preview = open.timing.is_some() || !matches!(open.held, None | Some(Held::Marquee(_)));
     let selected: HashSet<_> = open.selected.iter().map(key).collect();
@@ -63,7 +63,7 @@ pub(super) fn shown(
                 let paint = track.map_or_else(|| theme.hushed(), |i| window.paint(Some(i), theme));
                 (paint, format!("{}, ", open.sources.title(song, hit.clip)))
             } else {
-                (window.paint_of(open.clip, theme), String::new())
+                (open.paint(window, theme), String::new())
             }
         });
         let mut name = format!(
@@ -158,15 +158,9 @@ pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &
         beats(note.at) * scale,
         (beats(note.length) * scale).max(3.0),
     );
-    let handle = handle(open, shown, width, height, theme);
-    let study = open.writing.is_some() && theme.look != Look::Original && width >= 12.;
-    let radius = if study {
-        theme.edge(5.)
-    } else if open.writing.is_some() {
-        4.
-    } else {
-        2.
-    };
+    let handle = handle(shown, width, height, theme);
+    let study = theme.look != Look::Original && width >= 12.;
+    let radius = if study { theme.edge(5.) } else { 4. };
     el().key(format!("pitch-{key}"))
         .role("option")
         .label(name.as_str())
@@ -189,10 +183,28 @@ pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &
         } else {
             theme.well
         })
-        .border(1.0, if shown.active { theme.ground } else { outline })
+        .border(
+            1.0,
+            if shown.active || study {
+                theme.ground
+            } else {
+                outline
+            },
+        )
+        .hover_border(if *selected { paint.signal } else { theme.text })
         .cursor(Cursor::Pointer)
+        .children((!shown.active && study).then(|| {
+            super::marks::behind(
+                &key_name(note.key),
+                width - 2.,
+                height - 2.,
+                outline,
+                *selected,
+                theme,
+            )
+        }))
         .children(shown.active.then(|| {
-            if study || (open.writing.is_some() && width >= 42.0) {
+            if study || width >= 42.0 {
                 face(shown, width - 2.0, height - 2.0, theme)
             } else {
                 pins::inside(note, *selected, height - 2.0, (paint, theme))
@@ -283,11 +295,11 @@ fn face(shown: &Shown, width: f32, height: f32, theme: &Theme) -> El {
         .a11y_hidden()
 }
 
-fn handle(open: &Open, shown: &Shown, width: f32, height: f32, theme: &Theme) -> El {
+fn handle(shown: &Shown, width: f32, height: f32, theme: &Theme) -> El {
     let Shown {
         paint, selected, ..
     } = shown;
-    let grip = (*selected && (open.writing.is_none() || width < 42.0)).then(|| {
+    let grip = (*selected && width < 42.0).then(|| {
         el().absolute((edge(width) - 3.0).max(0.0) / 2.0, 2.0)
             .size(3.0, height - 6.0)
             .fill(theme.ground)
@@ -299,7 +311,7 @@ fn handle(open: &Open, shown: &Shown, width: f32, height: f32, theme: &Theme) ->
         .size(edge(width), height)
         .children(grip)
         .cursor(Cursor::ResizeEw);
-    if open.writing.is_some() && width >= 42.0 {
+    if width >= 42.0 {
         let ink = if *selected {
             theme.well
         } else if shown.sounding {

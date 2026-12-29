@@ -20,6 +20,7 @@ use crate::{
 
 #[derive(Clone, Copy)]
 struct Site {
+    placement: Id,
     track: usize,
     id: Id,
     at: Quarters,
@@ -86,6 +87,7 @@ impl Sources {
             all.entries[index].link(Site {
                 track,
                 id: on.id,
+                placement: piece.id,
                 at: piece.at,
                 order,
             });
@@ -124,6 +126,10 @@ impl Sources {
 
     pub(crate) fn track(&self, project: &Project, id: Id) -> Option<usize> {
         self.get(id)?.track(project)
+    }
+
+    pub(super) fn placement(&self, id: Id) -> Option<Id> {
+        Some(self.get(id)?.first?.placement)
     }
 
     pub(crate) fn hue(&self, project: &Project, id: Id) -> Option<u16> {
@@ -190,6 +196,7 @@ impl Sources {
                 source.link(Site {
                     track,
                     id: on.id,
+                    placement: piece.id,
                     at: piece.at,
                     order,
                 });
@@ -212,6 +219,7 @@ impl Sources {
                     let site = Site {
                         track,
                         id: on.id,
+                        placement: piece.id,
                         at: piece.at,
                         order,
                     };
@@ -325,14 +333,18 @@ pub(crate) fn chooser(window: &Window, open: &Open, compact: bool, theme: &Theme
         .help(&title)
         .shrink()
         .min_w(142.0)
-        .child(text("Clip time").font(theme::small()).color(theme.quiet))
+        .children((!compact).then(|| text("Clip time").font(theme::small()).color(theme.quiet)))
         .children(dot)
         .child(
-            text(title)
-                .font(theme::label())
-                .color(theme.text)
-                .truncate()
-                .grow(1.0),
+            text(if compact && open.expanded {
+                project.clips[open.clip].name.clone()
+            } else {
+                title
+            })
+            .font(theme::label())
+            .color(theme.text)
+            .truncate()
+            .grow(1.0),
         )
         .child(
             text(format!("{at}/{total}"))

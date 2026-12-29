@@ -117,7 +117,7 @@ fn select(window: &mut Window, index: usize, tx: &mut Tx) {
         let old = c.current.replace(index);
         c.recall(old, index, tx);
         c.pages[old].window = Some(std::mem::replace(window, next));
-        if window.writing_first_clip() {
+        if window.roll_expanded() {
             tx.focus("notes", true);
         } else {
             crate::notes::first::focus(window, tx);

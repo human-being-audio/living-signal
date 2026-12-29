@@ -60,7 +60,7 @@ fn slot_actions(
     );
     if w.studio.clip(track, scene).is_some() {
         select(w, track, scene);
-        p.add("Edit clip", move |w, _| w.open_slot(track, scene));
+        p.add("Edit clip", move |w, tx| w.open_slot(track, scene, tx));
         p.add("Launch clip", move |w, _| {
             w.act(
                 Does::LaunchSlot {
@@ -81,7 +81,7 @@ fn slot_actions(
                 crate::dragging::apply(w, edit, tx);
             });
         }
-        p.add("New clip", move |w, _| w.open_slot(track, scene));
+        p.add("New clip", move |w, tx| w.open_slot(track, scene, tx));
     }
     p.section();
     devices(&mut p, track);
@@ -136,7 +136,7 @@ pub(super) fn split(
         .hover_fill(t.text.alpha(0.08))
         .child(words)
         .on_press(move |w: &mut Window| select(w, track, scene))
-        .on_double_press(move |w: &mut Window| w.open_slot(track, scene))
+        .on_double_press(move |w: &mut Window, tx: &mut Tx| w.open_slot(track, scene, tx))
         .on_secondary_press(move |w: &mut Window, at, tx| {
             slot_actions(w, track, scene, key.clone(), at, tx);
         });
@@ -230,7 +230,7 @@ pub(super) fn empty(view: El, w: &Window, track: usize, scene: usize, t: &Theme)
             w.labels.tracks[track], w.labels.scenes[scene]
         ))
         .description("Use Shift+F10 for clip actions")
-        .on_double_press(move |w: &mut Window| w.open_slot(track, scene));
+        .on_double_press(move |w: &mut Window, tx: &mut Tx| w.open_slot(track, scene, tx));
     crate::dragging::target(
         view,
         w,

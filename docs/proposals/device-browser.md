@@ -1,0 +1,62 @@
+# Start with a device (LIV-113, LIV-114)
+
+In a new song, press **Choose an instrument**. In an existing song
+use the button left of Play or Option-Command-B (Ctrl-Alt-B on
+Windows or Linux). **New device** also offers **Browse instruments
+and effects** with the current search. Choose **Instruments**, then
+**VST3** or **CLAP**, or **Plugins** for both. Type part of a name
+or maker. A result shows its maker, format and role. The buttons below
+the list name the destination.
+**Sounds** opens the existing file search. It keeps its own query
+and audition controls.
+
+## Destination
+
+A click selects a result. Enter or a double-click uses the named
+destination. With no track selected an instrument makes a track
+with that instrument first. The track takes its name and opens
+its devices. In a Launcher with no scenes, include Scene 1. All
+of this is one step to undo. Leave the playhead, played track,
+recording controls and input devices alone. The editor is a
+separate action on the device. **New clip** opens the piano roll
+on that new track in the first scene or at the Arrangement start.
+This is another edit, so Undo can remove the clip alone.
+
+Keep **New track** available with a chain open. On an existing
+track an effect goes after the last device unless a gap is chosen.
+An instrument goes into an empty instrument position. A replacement
+needs an explicit target and names what will go. Never replace
+the entire rack or silently remove the next effect. A drop on a
+device uses the marked edge. Instruments cannot feed the mix or an
+effects-only layer. Recheck the song, layer and device on release.
+
+## Finding a plugin
+
+Match every word across name, maker, role and format. Group the
+results by maker, with our own devices first. Keep both formats
+visible for a shared name. If an entry disappears during a scan,
+nothing else should take its place under the pointer or Enter.
+An empty rehearsal has no plugin host. A running scan, a failed
+file and a filter that found nothing call for different next steps.
+Only offer to scan on a host that can do it.
+
+The silent `library` scene in the desktop stills example uses a
+test catalog. Search for `north day vst3 inst`. The first result
+is Daybreak, VST3. Load it and press **Open**. The test host records the editor
+title without opening a plugin. **New clip** takes focus to the piano
+roll. The recording and monitoring controls stay as they
+were. The real plugin window and a physical controller need their
+own check.
+
+## Check by hand
+
+From New song, use a VST3 instrument and a CLAP effect from the
+same maker. Repeat from the Arrangement using only the keyboard.
+Try a valid drop, a rejected drop and Escape. Reorder two effects,
+undo the move, change the instrument and reopen the song. Check
+the name, order, automation and first phrase. No sound should
+start on its own.
+
+See [Live's Browser](https://www.ableton.com/en/manual/working-with-the-browser/),
+[creating tracks](https://www.ableton.com/en/manual/mixing/) and
+[Bitwig's browser](https://www.bitwig.com/userguide/latest/working_with_devices/).

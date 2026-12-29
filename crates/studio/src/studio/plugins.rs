@@ -53,6 +53,18 @@ impl Studio {
         self.rack.plugins()
     }
 
+    /// A rehearsal without a host cannot scan installed plugins.
+    #[must_use]
+    pub fn hosts_plugins(&self) -> bool {
+        self.rack.hosts_plugins()
+    }
+
+    /// True until the current scan ends, even if some results are ready.
+    #[must_use]
+    pub fn finding_plugins(&self) -> bool {
+        self.rack.is_looking()
+    }
+
     /// What looks like a plugin and could not be used.
     #[must_use]
     pub fn given_up(&self) -> Vec<GivenUp> {

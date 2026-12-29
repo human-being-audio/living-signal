@@ -17,6 +17,7 @@ mod editing;
 mod follow;
 mod groove;
 mod inputs;
+mod library;
 mod metronome;
 mod mix_lanes;
 mod mixing;

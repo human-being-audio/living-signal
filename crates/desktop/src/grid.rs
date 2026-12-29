@@ -256,11 +256,11 @@ fn names(window: &Window, room: Room, places: Option<&Places>, theme: &Theme) ->
             window,
             Some(index),
             (TRACK, room),
-            gestures::track(header, index),
+            crate::library::track(gestures::track(header, index), window, index, theme),
             theme,
         ));
     }
-    names
+    names.children(crate::library::new_track(window, theme))
 }
 
 /// The color of a track, to choose another one.

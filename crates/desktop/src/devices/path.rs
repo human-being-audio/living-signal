@@ -29,11 +29,15 @@ pub(super) struct Path {
 }
 
 impl Window {
-    pub(super) fn device_name(&self, track: usize, at: usize, d: &Device) -> String {
+    pub(crate) fn device_name(&self, track: usize, at: usize, d: &Device) -> String {
         let names = self.studio.names().get(track);
         let name = names.and_then(|names| names.get(at));
         let name = name.map_or(d.kind.as_str(), |(name, _)| name.as_str());
         format!("{name} {}", at + 1)
+    }
+
+    pub(crate) fn visible_instrument(&self, track: usize) -> Option<usize> {
+        self.path(track).instrument
     }
 
     pub(super) fn path(&self, track: usize) -> Path {

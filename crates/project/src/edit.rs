@@ -125,6 +125,13 @@ pub enum Edit {
     },
     AddScene,
     AddTrack,
+    /// An instrument or effect picked in the browser, as one undo step.
+    DeviceTrack {
+        name: String,
+        device: Box<Device>,
+        control: Option<String>,
+        launcher: bool,
+    },
     RemoveScene(usize),
     RemoveBank(Id),
     /// It goes with its part of the Arrangement, its slots, its controls and the
@@ -299,7 +306,7 @@ impl Edit {
             Self::Slot { .. } => "Slot",
             Self::MoveSlot { .. } => "Move clip",
             Self::AddScene => "Add scene",
-            Self::AddTrack => "Add track",
+            Self::AddTrack | Self::DeviceTrack { .. } => "Add track",
             Self::RemoveScene(_) => "Delete scene",
             Self::RemoveBank(_) => "Delete slice bank",
             Self::RemoveTrack(_) => "Delete track",
@@ -375,7 +382,7 @@ impl Project {
                     || self.has_racks()
             }
             Edit::Chain { .. } => self.has_racks(),
-            Edit::Rack(_) | Edit::Macro(_) | Edit::Sample { .. } => true,
+            Edit::Rack(_) | Edit::Macro(_) | Edit::Sample { .. } | Edit::DeviceTrack { .. } => true,
             Edit::Set { at, .. } => matches!(&at.what, What::Name(name) if name == Device::BY),
             _ => false,
         };
@@ -449,6 +456,17 @@ impl Project {
         let name = one_line(name);
         if let Some(old) = old.filter(|_| !name.is_empty()) {
             *old = name;
+        }
+    }
+
+    fn set_loop(&mut self, region: Region) {
+        let region = Region {
+            at: region.at.max(Quarters::ZERO),
+            length: region.length.max(Region::SHORTEST),
+            on: region.on,
+        };
+        if region.whole().is_some() {
+            self.region = region;
         }
     }
 
@@ -529,22 +547,19 @@ impl Project {
                 }
             }
             Edit::Name { what, name } => self.rename(*what, name),
-            Edit::Loop(region) => {
-                let region = Region {
-                    at: region.at.max(Quarters::ZERO),
-                    length: region.length.max(Region::SHORTEST),
-                    on: region.on,
-                };
-                if region.whole().is_some() {
-                    self.region = region;
-                }
-            }
+            Edit::Loop(region) => self.set_loop(*region),
             Edit::Tempo(edit) => self.edit_tempo(edit),
             Edit::Meter { bar, meter } => self.edit_meter(*bar, *meter),
             Edit::AddScene => self.scenes.push(Row {
                 name: format!("Scene {}", self.scenes.len() + 1),
                 ..Row::default()
             }),
+            Edit::DeviceTrack {
+                name,
+                device,
+                control,
+                launcher,
+            } => self.device_track(name, device, control.as_deref(), *launcher)?,
             Edit::AddTrack => self.instrument_track(
                 format!("Track {}", self.tracks.len() + 1),
                 Device::new("bass", Settings::new()),

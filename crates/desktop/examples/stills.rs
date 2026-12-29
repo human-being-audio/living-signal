@@ -14,6 +14,8 @@ mod first;
 mod groove;
 #[path = "stills/joins.rs"]
 mod joins;
+#[path = "stills/library.rs"]
+mod library;
 #[path = "stills/lost.rs"]
 mod lost;
 #[path = "stills/outputs.rs"]
@@ -548,6 +550,7 @@ fn without_sound(name: &str) -> Window {
         "routing" => window = routed(false),
         "routes" => window = routed(true),
         "plugins" => window = plugged(),
+        "library" => window = library::open(),
         "choosing" => window = choosing(),
         "mapping" => map(&mut window),
         "signal" => window = signal(),

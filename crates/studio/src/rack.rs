@@ -9,6 +9,11 @@ use project::{Device, Format, Memory};
 /// Each plugin that runs has a number, which belongs to one device for as long as
 /// the program runs.
 pub trait Rack {
+    /// Whether there is a plugin host here, even with no results yet.
+    fn hosts_plugins(&self) -> bool {
+        true
+    }
+
     /// The plugins that this computer has, sorted by [`Listed::sort`]. There can be
     /// thousands, and this is asked all the time.
     fn plugins(&self) -> Arc<[Listed]>;
@@ -273,6 +278,10 @@ pub(crate) struct NoRack {
 }
 
 impl Rack for NoRack {
+    fn hosts_plugins(&self) -> bool {
+        false
+    }
+
     fn plugins(&self) -> Arc<[Listed]> {
         Arc::default()
     }

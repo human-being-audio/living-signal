@@ -10,6 +10,12 @@ type Cell = (usize, usize);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Destination {
+    NewTrack,
+    Track(usize),
+    Chain(usize),
+    Instrument(usize),
+    Replacement(usize, usize),
+    After(usize, usize),
     Slot(Cell),
     Device {
         track: usize,
@@ -20,6 +26,7 @@ pub(crate) enum Destination {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Source {
+    Browser { version: u64, at: usize },
     Slot(Cell),
     Device { track: usize, index: usize },
 }
@@ -46,6 +53,14 @@ impl Lift {
             return None;
         }
         match (self.source, to) {
+            (Source::Browser { version, at }, destination) => {
+                crate::library::plan(w, version, at, destination)
+            }
+            (Source::Device { track, index: from }, Destination::After(on, index))
+                if track == on && w.chain == Some(track) =>
+            {
+                w.reorder(track, from, index, true)
+            }
             (Source::Slot(from), Destination::Slot(to)) => move_slot(w, from, to),
             (
                 Source::Device { track, index: from },
@@ -103,8 +118,13 @@ pub(crate) fn source(view: El, source: Source) -> El {
 impl Destination {
     fn side(self, after: bool) -> Self {
         match self {
-            Self::Slot(_) => self,
-            Self::Device { track, index, .. } => Self::Device {
+            Self::Slot(_)
+            | Self::Track(_)
+            | Self::NewTrack
+            | Self::Chain(_)
+            | Self::Instrument(_)
+            | Self::After(_, _) => self,
+            Self::Replacement(track, index) | Self::Device { track, index, .. } => Self::Device {
                 track,
                 index,
                 after,
@@ -116,7 +136,13 @@ impl Destination {
 pub(crate) fn target(view: El, w: &Window, target: Destination, t: &Theme) -> El {
     let view = match w.gestures.destination {
         Some(d) if d.side(false) == target => match d {
-            Destination::Slot(_) => view.border(2., t.text),
+            Destination::Slot(_)
+            | Destination::Track(_)
+            | Destination::NewTrack
+            | Destination::Instrument(_)
+            | Destination::Replacement(_, _)
+            | Destination::Chain(_) => view.border(2., t.text),
+            Destination::After(_, _) => view.fill(t.on).border(1., t.text),
             Destination::Device { after: true, .. } => view.border_sides([0., 3., 0., 0.], t.text),
             Destination::Device { after: false, .. } => view.border_sides([0., 0., 0., 3.], t.text),
         },
@@ -134,12 +160,25 @@ pub(crate) fn target(view: El, w: &Window, target: Destination, t: &Theme) -> El
                 .payload()
                 .downcast_ref::<Lift>()?
                 .plan(w, d)
-                .map(|_| d)
+                .map(|edit| match (d, edit) {
+                    (
+                        Destination::Device { track, index, .. },
+                        Edit::Chain {
+                            change: project::Chain::Replace { .. },
+                            ..
+                        },
+                    ) => Destination::Replacement(track, index),
+                    _ => d,
+                })
         });
     })
     .on_payload_drop_as(move |w: &mut Window, lift: &Lift, point, tx| {
         if let Some(edit) = lift.plan(w, target.side(point.x >= point.w / 2.)) {
-            apply(w, edit, tx);
+            if matches!(lift.source, Source::Browser { .. }) {
+                crate::library::apply(w, edit, tx);
+            } else {
+                apply(w, edit, tx);
+            }
         }
     })
 }

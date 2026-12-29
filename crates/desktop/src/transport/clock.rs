@@ -32,7 +32,7 @@ pub(super) fn place(window: &Window, cx: &Cx<Window>, theme: &Theme) -> [El; 5] 
         None => ("Latency", latency(studio.latency(), studio.sample_rate())),
     };
     let slow = button("latency", &format!("{kind} {whole}"), theme)
-        .px(6.0)
+        .px(4.0)
         .h(36.0)
         .radius(theme.edge(5.0))
         .fill(theme.panel)

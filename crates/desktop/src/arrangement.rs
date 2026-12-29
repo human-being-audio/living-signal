@@ -19,6 +19,7 @@ use std::{cell::Cell, collections::HashSet};
 
 use edit::{moved, stretched, take};
 use select::Marquee;
+pub(crate) use select::new_clip;
 pub(crate) use thumbnail::clip_overview;
 use thumbnail::small_notes;
 
@@ -213,7 +214,12 @@ pub(crate) fn view(window: &Window, theme: &Theme) -> El {
                 .key(format!("row-{id}"))
                 .h(ROW)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
-                .child(header(window, index, away, theme))
+                .child(crate::library::track(
+                    header(window, index, away, theme),
+                    window,
+                    index,
+                    theme,
+                ))
                 .child(lane),
         );
         let turned = window.lanes_of(index).into_iter();
@@ -278,7 +284,10 @@ pub(crate) fn view(window: &Window, theme: &Theme) -> El {
         })
         .scroll_xy()
         .on_scroll_offset_state(seen::scroll)
-        .child(rows.child(head))
+        .child(
+            rows.children(crate::library::new_track(window, theme))
+                .child(head),
+        )
 }
 
 #[expect(clippy::cast_precision_loss, reason = "a place on screen")]

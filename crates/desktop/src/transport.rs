@@ -59,12 +59,17 @@ pub(crate) fn view(window: &Window, cx: &Cx<Window>, theme: &Theme) -> El {
         .on_secondary_press(transport_actions)
         .w_full()
         .h(HEIGHT)
-        .pl(inset + 8.0)
+        .pl(inset + 5.0)
         .pr(8.0)
-        .gap(4.0)
+        .gap(2.5)
         .items_center()
         .fill(theme.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
+        .child(crate::library::opener(
+            window,
+            cx.window_size().0 >= 1520.,
+            theme,
+        ))
         .children(clock::place(window, cx, theme))
         .child(
             row()
@@ -175,7 +180,7 @@ fn views(window: &Window, wide: bool, theme: &Theme) -> [El; 2] {
         };
         button(&format!("show-{name}"), &format!("Show {name}"), theme)
             .h(30.0)
-            .px(if wide { 10.0 } else { 6.0 })
+            .px(if wide { 8.0 } else { 4.0 })
             .gap(7.0)
             .radius(theme.edge(5.0))
             .checked(on)

@@ -284,6 +284,7 @@ pub(crate) fn apply(w: &mut Window, edit: Edit, tx: &mut Tx) {
         w.layer = layer;
         w.library.gap = None;
         w.library.at = None;
+        w.library.restore = None;
         let id = format!("device-{at}");
         tx.focus(id.clone(), true);
         tx.scroll_into_view(&id);

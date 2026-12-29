@@ -36,7 +36,8 @@ fn new_target(w: &Window, t: &Theme) -> Option<El> {
         return None;
     }
     let (version, selected) = (w.library.version, w.library.at);
-    let face = button("library-drop-track", "Drop device on a new track", t)
+    let id = format!("library-drop-track-{version}-{selected:?}");
+    let face = button(&id, "Drop device on a new track", t)
         .press_on_return()
         .on_press(move |w: &mut Window, tx: &mut Tx| {
             if w.library.at != selected || w.library.version != version {
@@ -112,7 +113,8 @@ pub(crate) fn marker(w: &Window, track: usize, at: usize, t: &Theme) -> Option<E
         return None;
     }
     let name = format!("Insert after {}", w.device_name(track, at, before));
-    let gap = button(&format!("library-after-{at}"), &name, t)
+    let version = w.library.version;
+    let gap = button(&format!("library-after-{version}-{track}-{at}"), &name, t)
         .press_on_return()
         .w(18.)
         .h_full()
@@ -124,7 +126,11 @@ pub(crate) fn marker(w: &Window, track: usize, at: usize, t: &Theme) -> Option<E
         })
         .help(name.as_str())
         .child(shape::add(t.quiet))
-        .on_press(move |w: &mut Window, tx: &mut Tx| place::open_at(w, track, at, tx));
+        .on_press(move |w: &mut Window, tx: &mut Tx| {
+            if w.library.version == version {
+                place::open_at(w, track, at, tx);
+            }
+        });
     Some(dragging::target(gap, w, Destination::After(track, at), t))
 }
 
@@ -171,7 +177,8 @@ pub(crate) fn end(w: &Window, track: usize, t: &Theme) -> Option<El> {
     let name = chosen.map_or("Effects", super::Item::name);
     let (version, at) = (b.version, b.at);
     let load = chosen.is_some();
-    let end = button("append-device", &label, t)
+    let id = format!("append-device-{version}-{track}-{at:?}");
+    let end = button(&id, &label, t)
         .press_on_return()
         .help(label.as_str())
         .w(112.)

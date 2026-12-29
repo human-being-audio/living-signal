@@ -14,7 +14,34 @@ pub(crate) use place::{apply, plan};
 pub(crate) use targets::{clip, end, first, instrument, marker, new_track, track};
 const TOGGLE: &str = "device-browser";
 const SEARCH: &str = "library-search";
-const PREFIX: &str = "library-row-";
+/// A footer action can move between buttons. Follow its meaning, not its position.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    Row,
+    Insert,
+    New,
+    Replace,
+}
+
+impl Choice {
+    fn action(place: place::Place) -> Self {
+        match place {
+            place::Place::New => Self::New,
+            place::Place::Insert { .. } => Self::Insert,
+            place::Place::Replace { .. } => Self::Replace,
+        }
+    }
+
+    fn id(self, version: u64, at: usize) -> String {
+        let control = match self {
+            Self::Row => "row",
+            Self::Insert => "insert",
+            Self::New => "new",
+            Self::Replace => "replace",
+        };
+        format!("library-{control}-{version}-{at}")
+    }
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Role {
@@ -81,6 +108,7 @@ pub(crate) struct Library {
     // An explicitly chosen gap in a chain belongs to this exact edit.
     gap: Option<crate::dragging::Destination>,
     context: place::Context,
+    restore: Option<(u64, usize)>,
 }
 
 impl Library {
@@ -91,25 +119,6 @@ impl Library {
     fn current(&self, studio: &Studio) -> bool {
         let plugins = studio.plugins();
         Arc::ptr_eq(&plugins, &self.plugins) || (plugins.is_empty() && self.plugins.is_empty())
-    }
-
-    /// A new button key cancels a held press. Return keyboard focus to
-    /// the selected result if that row has survived the change.
-    pub(crate) fn keep_focus(&self, tx: &mut Tx) {
-        if self.open
-            && let Some(at) = self.at
-            && let Some(version) = tx
-                .focused()
-                .and_then(|id| id.strip_prefix(PREFIX))
-                .and_then(|row| row.split_once('-'))
-                .and_then(|(v, _)| v.parse::<u64>().ok())
-            && version != self.version
-            && self.visible(at)
-        {
-            let id = key(self, at);
-            tx.focus(id.clone(), tx.focus_visible());
-            tx.scroll_into_view(&id);
-        }
     }
 
     fn visible(&self, at: usize) -> bool {
@@ -124,12 +133,19 @@ impl Library {
 }
 
 impl Window {
-    pub(crate) fn observe_library(&mut self) {
+    pub(crate) fn observe_library(&mut self) -> bool {
         if !self.library.open {
-            return;
+            return false;
         }
         let context = place::Context::of(self);
         let b = &mut self.library;
+        let rescan = !b.current(&self.studio);
+        if !rescan && context == b.context {
+            return false;
+        }
+        if b.restore.is_none() {
+            b.restore = b.at.map(|at| (b.version, at));
+        }
         if context != b.context {
             // Keep the search and selection. Retire both the insertion point
             // and any unfinished press or drag that named the old destination.
@@ -137,10 +153,44 @@ impl Window {
             b.gap = None;
             b.version = b.version.wrapping_add(1);
         }
-        if !b.current(&self.studio) {
+        if rescan {
             b.load(self.studio.plugins());
             b.filter(true);
         }
+        true
+    }
+
+    /// New keys cancel a held press. Only restore focus if the player
+    /// has not moved it off the original result or its footer actions.
+    pub(crate) fn keep_library_focus(&mut self, tx: &mut Tx) {
+        let Some((version, previous)) = self.library.restore.take() else {
+            return;
+        };
+        let b = &self.library;
+        if !b.open {
+            return;
+        }
+        let Some(focus) = tx.focused() else { return };
+        let Some(control) = [Choice::Row, Choice::Insert, Choice::New, Choice::Replace]
+            .into_iter()
+            .find(|which| which.id(version, previous) == focus)
+        else {
+            return;
+        };
+        let Some(at) = b.at.filter(|&i| b.visible(i)) else {
+            tx.focus(SEARCH, true);
+            return;
+        };
+        let (primary, other) = place::actions(self, &b.rows[at].item);
+        let choice = [primary, other]
+            .into_iter()
+            .flatten()
+            .map(Choice::action)
+            .find(|which| *which == control)
+            .unwrap_or(Choice::Row);
+        let id = choice.id(b.version, at);
+        tx.focus(id.clone(), tx.focus_visible());
+        tx.scroll_into_view(&id);
     }
 
     /// Open the browser without selecting a different track or starting a scan.
@@ -148,6 +198,7 @@ impl Window {
         self.library.context = place::Context::of(self);
         let b = &mut self.library;
         b.open = true;
+        b.restore = None;
         b.gap = None;
         b.load(self.studio.plugins());
         b.filter(false);
@@ -218,7 +269,7 @@ fn row_key(w: &mut Window, at: usize, key: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn key(b: &Library, at: usize) -> String {
-    format!("{PREFIX}{}-{at}", b.version)
+    Choice::Row.id(b.version, at)
 }
 
 /// Library search owns its text. The sound finder retains Command-F

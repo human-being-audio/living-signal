@@ -202,3 +202,109 @@ fn a_result_keeps_keyboard_focus_when_an_edit_changes_its_destination() {
     d.key(Key::Enter, Mods::NONE);
     assert_eq!(d.get("Devices of Bass").value, format!("{bass}, Echo"));
 }
+
+#[test]
+fn a_held_chain_target_cannot_add_an_effect_to_the_next_chain() {
+    let mut d = gap();
+    d.click("Devices of Drums");
+    let [left, top, width, height] = d.get("Add Echo to Drums").bounds;
+    // Both targets cover this point, so leaving the old bounds cannot save us.
+    let (x, y) = (left + 0.15 * width, top + height / 2.);
+    let before = d.screen.state.studio.project().clone();
+    d.screen.pointer_down(x, y);
+    d.screen.state.show_devices(2);
+    d.screen.frame(0.);
+    let [left, top, width, height] = d.get("Add Echo to Mix").bounds;
+    assert!((left..left + width).contains(&x) && (top..top + height).contains(&y));
+    d.screen.pointer_up(x, y);
+    d.screen.frame(0.);
+    assert_eq!(d.get("Devices of Mix").value, "Soft clipper");
+    assert_eq!(d.screen.state.studio.project(), &before);
+}
+
+#[test]
+fn an_edit_cancels_a_press_on_the_new_track_target() {
+    let mut d = gap();
+    let target = "Drop device on a new track";
+    let (x, y) = centre(&d, target);
+    d.screen.pointer_down(x, y);
+    change(&mut d);
+    let before = d.screen.state.studio.project().clone();
+    d.screen.pointer_up(x, y);
+    d.screen.frame(0.);
+    assert_eq!(d.screen.state.studio.project().tracks.len(), 2);
+    assert_eq!(d.screen.state.studio.project(), &before);
+    d.click(target);
+    assert_eq!(d.get("Devices of Echo").value, "Echo");
+}
+
+#[test]
+fn undo_keeps_return_on_the_same_footer_action() {
+    use rune::a11y::Action;
+    for (from, to) in [
+        (INSERT, "Add to Bass"),
+        ("New track with Echo", "New track with Echo"),
+    ] {
+        let mut d = gap();
+        change(&mut d);
+        d.click("Insert after Bass 1");
+        d.letters("echo");
+        let bass = d.get("Devices of Bass").value;
+        assert!(
+            d.screen
+                .accessibility_action_by_role("button", from, Action::Focus, None)
+                .unwrap()
+        );
+        d.screen.frame(0.);
+        assert!(d.get(from).focused);
+        d.key(Key::Command('z'), Mods::CMD);
+        assert!(d.get(to).focused, "{to}");
+        d.key(Key::Enter, Mods::NONE);
+        if from == INSERT {
+            assert_eq!(d.get("Devices of Bass").value, format!("{bass}, Echo"));
+        } else {
+            assert_eq!(d.get("Devices of Echo").value, "Echo");
+            assert_eq!(d.get("Devices of Bass").value, bass);
+        }
+    }
+}
+
+#[test]
+fn a_change_of_chain_refreshes_the_view_without_a_click() {
+    let mut d = gap();
+    d.screen.state.show_devices(2);
+    d.screen.frame(0.);
+    assert!(d.find(INSERT).is_none());
+    d.get("Add to Mix");
+    assert!(!d.screen.state.look(), "one change needs only one redraw");
+}
+
+#[test]
+fn an_edit_cancels_a_press_on_an_insertion_point() {
+    let mut d = gap();
+    let (x, y) = centre(&d, "Insert after Bass 1");
+    d.screen.pointer_down(x, y);
+    change(&mut d);
+    d.screen.pointer_up(x, y);
+    d.screen.frame(0.);
+    assert_eq!(d.get(SEARCH).value, "echo");
+    d.get("Add to Bass");
+}
+
+#[test]
+fn new_track_keeps_focus_when_it_becomes_the_only_action() {
+    use rune::a11y::Action;
+    let mut d = gap();
+    assert!(
+        d.screen
+            .accessibility_action_by_role("button", "New track with Echo", Action::Focus, None)
+            .unwrap()
+    );
+    d.screen.frame(0.);
+    assert!(d.get("New track with Echo").focused);
+    d.screen.state.act(Command::Edit(Edit::RemoveTrack(1)));
+    d.screen.frame(0.);
+    assert!(d.get("New track with Echo").focused);
+    d.key(Key::Enter, Mods::NONE);
+    assert_eq!(d.get("Devices of Echo").value, "Echo");
+}

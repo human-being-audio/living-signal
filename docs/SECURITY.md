@@ -251,6 +251,31 @@ that exchange needs a lock.
 - Record through bounded buffers to an independent writer with a recovery journal. When the disk fills, warn early, stop cleanly and keep what was captured.
 - What a microphone hears is nobody else's business. A recording can only be read by its user, under a name that nobody can put something else in the way of. It is [kept until the player discards its take](proposals/takes.md) or closes the song that has it, and the program shows how much is kept. Undo of a Capture discards nothing. It is never deleted while it is the last copy of something in the song.
 - Aim to keep unsaved work within half a second. The keeper groups edits for 300 ms. The show sends a take after each four quarter notes of progress. Both can take longer to reach disk. Report write failures. Keep recovery files private. Publish a captured song before removing the raw tape or an earlier WAV. A missing recording stays in the take for another try. A live Capture can be undone. Keep earlier tapes from the same run until its final take is known.
+- Set up recovery before the first recording. If the studio attaches
+  or replaces a vault later, both the current performance and later
+  runs send their checkpoints there. Pass the new destination on the
+  existing show channel. The audio callback has no part in the change.
+  Leave earlier records intact.
+- Switching on recovery must not remove a temporary recording folder
+  in use. Keep existing tapes, timing files and original waves by their
+  original private paths. Write new files beside the recovery record.
+  Only a directory created here for this session can become an earlier
+  recording folder. Never infer permission to delete a file from a path
+  found in a recovery record.
+- Restore one record into a fresh studio, before attaching a keeper.
+  Reject a second attempt before reading the record. It must never
+  change which song a running keeper writes, even if the incoming
+  record is damaged. Return a refused in-memory copy to the caller.
+  Attaching a keeper later still protects the current song.
+- Two recovery records in one folder can name the same recording,
+  even after restarting. Before retiring a private WAV, tape with its
+  timing file, or take, exclude files still named by another record.
+  Include records in use. On a read error or unknown record, leave
+  the files alone. Inspect references on the recovery worker only
+  when there are files to retire. Never take a name from another
+  record as a request to delete it. Warn in Problems when cleanup
+  is unsafe or fails. Retry only with names this session already
+  owned. A later session cannot infer ownership from old paths.
 - A loop owns every recording of that run, even when the list of
   [passes](proposals/takes.md#passes-of-a-loop) fills up or the
   worker fails. On recovery, the checkpoint of a run owns every
@@ -282,6 +307,16 @@ that exchange needs a lock.
 - Validate the complete recovery record before replacing the previous copy. Each project in it has the same JSON nesting limit as a standalone song. Reject repeated keys in the wrapper. Leave an existing damaged record on disk if it cannot be read.
 - If a take overlaps a later edit, keep the current song, the newest take and the alternative for Undo in one private record. Older takes have private files of their own beside it, each with the song that it was played on. So has one with the passes of a loop, which are in that file. Check the song that a pass gives like any other before using it. If the passes don't fit or can't be read again, keep the take without them. A record names such a file by the take's id only, never by a path. Check each like a record. Check their track, control and source identities. Only the take can append clips. The take and the alternative must agree on the ids of tracks and controls. For a [removal](proposals/recording.md#removing-a-track-or-device), the current song can omit ids only if at least one missing line changed in the take. It cannot introduce another id. Each part must fit the project limits and the whole record must fit the existing size limit. Open only the current song.
 - A [refused take](proposals/recording.md#when-capture-cannot-write-the-take) cannot stand in for an empty one. Keep its tapes and the previous usable record. After a failed Stop, give later work a separate record and keep the earlier one locked until this session ends.
+- A normal Save checks the contents of the existing song against
+  the version this window opened or last wrote. A different or
+  absent file must stop Save before replacing either it or the
+  backup. Dates and lengths cannot establish a match. Save As is
+  an explicit destination choice and still checks file type and
+  readability. This protects against an intervening completed save.
+  Another process can still race the check and the rename.
+- On recovery a missing, unreadable, unknown or changed original
+  leaves an editable copy. Keep the old location for its sounds.
+  Treat a missing or invalid revision in a recovery record as unknown.
 - Save to a temporary file, flush it, then rename it into place and keep the previous version. Never write over a project that is unreadable or from another version, and never over a sound file, whatever is in it. A recovery record or a take of another version stays on the disk and isn't opened. Until the [first release](ARCHITECTURE.md) only the newest version of the format opens.
 
 - Bounce in place uses a worker like export, with one output open

@@ -37,6 +37,50 @@ A tape of one channel takes about 11.5 MB a minute at 48 kHz with 32-bit samples
 
 [Security](../SECURITY.md#6-recording-and-saving-are-durable) used to say that a recording is deleted once no take needs it. Now it is kept until the player discards its take.
 
+**Starting recovery later (LIV-155).** The desktop sets it up on
+startup. A studio without a vault can already have a recording in
+progress or a private wave made by Capture. When a vault arrives,
+leave those files in place. Moving an open tape can separate its
+timing file from its samples or break the next read by the recorder.
+Subsequent recordings use the new folder. If another record takes
+over, keep even an empty original directory until the studio closes.
+A recorder can already have a name there and still be about to
+create the file. The second record cannot retire it.
+If recovery was never set
+up, the temporary folder still goes when the session ends.
+
+There is no copy across disks. Keep the original path available
+until the song and its sounds have been saved. Clearing temporary
+storage can still remove those earlier files. Some private files can
+outlive the record that used them. A later session must not treat a
+path in a record as authority to remove the file.
+
+**Two records in one folder (LIV-159).** A second session can
+use a recording still named by the first. After replacing its own
+record the keeper checks the names in the other records, even ones
+held open. Only the private files it was already about to remove can
+be removed. It skips their songs and does not follow any of their
+paths. If a record cannot be checked it leaves the files behind.
+This protects references within one recovery folder. It does not
+search other disks or folders.
+
+**When Discard cannot finish (LIV-161).** Check for an unreadable
+neighbour on Discard while Undo still keeps the actual files. Report
+the risk in Problems. Check again at removal. The keeper can retry
+the same private names when asked to settle and on close. If a
+record cannot be read on the next start, say that private files
+may have stayed behind. A subsequent session has no list of
+leftovers to erase. Keep the recovery folder for manual review.
+Do not guess from a name inside a damaged record.
+
+**Measured** on a Mac in an optimised test build. Checking the
+references in one 9,901,775-byte record took a median of 32 ms
+over nine tries. This was the 64-track, 870-bar set below, with
+one source per track. The worker reads one record at a time under
+the [usual file bound](../SECURITY.md). The cost grows with the
+total size of the other records. An ordinary checkpoint with no
+files to retire skips the folder check entirely.
+
 ## The decision
 
 | | For | Against |

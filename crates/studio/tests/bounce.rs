@@ -227,7 +227,7 @@ fn a_bounce_survives_recovery_then_save_as_and_reopening_without_the_vault() {
     let here = Vault::open(&vault.0).unwrap();
     let lost = here.lost().into_iter().next().unwrap().read().unwrap();
     let (mut second, _) = desk(Project::default());
-    second.recover(lost);
+    second.recover(lost).expect("fresh studio");
     wait(&mut second, |s| s.reads() == 0);
     assert_eq!(second.problem(), None);
     same(printed(&second, 1), &pcm);

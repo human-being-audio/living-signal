@@ -7,10 +7,10 @@ use std::{
     time::Duration,
 };
 
-use project::{History, Id, Lost, Opened, Project, Taken, Unsaved, Vault, open};
+use project::{History, Id, Lost, Opened, Project, Taken, Unsaved, Vault, open_revision};
 use timing::Quarters;
 
-use super::{Studio, inputs::Folder, lost::Looking, shelf::Shelf};
+use super::{Studio, lost::Looking, shelf::Shelf};
 use crate::{
     keeper::{Keep, Keeper, refused},
     problems::About,
@@ -24,20 +24,31 @@ const REFUSED: &str = "refused";
 /// How many files are named that have to be found again.
 const MOST_FILES: usize = 20;
 
+/// Keep the revision paired with the file while a previous run stops.
+pub(super) type Original = (PathBuf, project::SongRevision);
+
 impl Studio {
     /// Keep whatever is not saved in a vault, in case the program stops without
     /// warning.
     pub fn keep_in(&mut self, vault: Vault) {
-        self.inputs.folder = Some(Folder::Kept(vault.folder().to_owned()));
-        self.keeper = Some(Keeper::new(vault));
+        self.inputs.keep_in(vault.folder());
+        let keeper = Keeper::new(vault);
+        let line = keeper.line();
+        self.keeper = Some(keeper);
         self.tell_tapes();
         self.news += 1;
         self.guard();
+        // The show can be ready before the first vault, or still playing
+        // when it is replaced. Send the song and the tapes first.
+        self.ask(Ask::KeepIn(line));
     }
 
-    /// Carry yesterday's work into this vault. The old copy stays until the new
-    /// one is safely on disk.
+    /// Carry yesterday's work into a fresh studio before attaching its vault.
+    /// The old copy stays until the new one is safely on disk.
     pub fn resume(&mut self, lost: Lost, vault: Vault) {
+        if !self.check_recovery() {
+            return;
+        }
         match lost.read() {
             Ok(mut unsaved) => {
                 // One that was written for a Capture doesn't say when it was played.
@@ -50,31 +61,78 @@ impl Studio {
                         ran: None,
                     })
                 });
-                self.recover(unsaved);
+                self.restore(unsaved);
                 self.keep_in(vault);
                 if self.settle() {
                     lost.discard();
                 }
             }
             Err(error) => {
-                let why = format!("Unsaved work can't be read: {error}");
+                let why = format!(
+                    "Unsaved work can't be read: {error}. Private files may still be on disk."
+                );
                 self.problems.say_of(About::Keeping, "read", why);
                 self.keep_in(vault);
             }
         }
     }
 
+    // Even reading can fail. Don't send either the incoming project or a
+    // replacement vault to a keeper still responsible for this song.
+    fn check_recovery(&mut self) -> bool {
+        if self.keeper.is_none()
+            && self.path.is_none()
+            && !self.is_playing()
+            && self.on.as_ref().is_none_or(|line| line.stopping.is_none())
+            && self.why_not_open().is_none()
+        {
+            return true;
+        }
+        self.problems.say_of(
+            About::Keeping,
+            "resume",
+            "Unsaved work wasn't opened. Recover it at startup, before working on a song.",
+        );
+        self.news += 1;
+        false
+    }
+
     /// Carry on with work that was not saved. Undoing goes back to the song as it
     /// was saved, if it still is.
-    pub fn recover(&mut self, mut unsaved: Unsaved) {
+    ///
+    /// # Errors
+    /// If the studio is already in use, return the work intact for a fresh one.
+    pub fn recover(&mut self, unsaved: Unsaved) -> Result<(), Box<Unsaved>> {
+        if !self.check_recovery() {
+            return Err(Box::new(unsaved));
+        }
+        self.restore(unsaved);
+        Ok(())
+    }
+
+    fn restore(&mut self, mut unsaved: Unsaved) {
         self.cancel_rack_load();
         self.stop();
         self.hang_up();
-        let saved = unsaved.path.as_deref().and_then(|path| open(path).ok());
-        let saved = saved.map(|opened| opened.project);
+        let saved = unsaved
+            .path
+            .as_deref()
+            .zip(unsaved.revision.as_ref())
+            .and_then(|(path, known)| {
+                let (opened, found) = open_revision(path).ok()?;
+                (&found == known).then_some(opened.project)
+            });
         self.library = self.library.fresh();
         self.library.came_from(unsaved.sounds);
-        self.path = unsaved.path.filter(|_| saved.is_some());
+        self.path = unsaved.path;
+        self.revision = unsaved.revision.filter(|_| saved.is_some());
+        if self.path.is_some() && self.revision.is_none() {
+            self.problems.say_of(
+                About::Saving,
+                "copy",
+                "Recovered a copy. The original can't be verified. Use Save As to keep this song.",
+            );
+        }
         let memories = unsaved.project.plug_in(&mut self.next);
         self.modes.clear();
         self.memories = memories.into_iter().collect();
@@ -208,8 +266,14 @@ impl Studio {
         self.has_opened = true;
         self.news += 1;
         self.guard();
-        // It writes everything down before it goes.
-        self.keeper = None;
+        // Undo has just released the last discarded takes. Hear about
+        // any private files that could not be removed in the last write.
+        if let Some(mut keeper) = self.keeper.take() {
+            keeper.finish();
+            if let Some(report) = keeper.ended() {
+                self.hear_keeper(report);
+            }
+        }
     }
 
     /// Tell it where the recordings are that belong to that.
@@ -237,18 +301,31 @@ impl Studio {
         self.news += 1;
     }
 
+    fn hear_keeper(&mut self, report: crate::keeper::Report) {
+        if self.said_cleanup != report.cleanup {
+            self.said_cleanup = report.cleanup;
+            if let Some(why) = report.cleanup {
+                self.problems.say_of(About::Keeping, "cleanup", why);
+            } else {
+                self.problems.forget_of(About::Keeping, "cleanup");
+            }
+            self.news += 1;
+        }
+        self.take_limit(report.warning);
+        match report.result {
+            Err(why) => self.keeps_nothing(&why),
+            Ok(()) if self.problems.of(About::Keeping, "").is_some() => {
+                self.problems.forget_of(About::Keeping, "");
+                self.news += 1;
+            }
+            Ok(()) => {}
+        }
+    }
+
     /// Tell the keeper what has changed.
     pub(super) fn guard(&mut self) {
         if let Some(report) = self.keeper.as_ref().and_then(Keeper::ended) {
-            self.take_limit(report.warning);
-            match report.result {
-                Err(why) => self.keeps_nothing(&why),
-                Ok(()) if self.problems.of(About::Keeping, "").is_some() => {
-                    self.problems.forget_of(About::Keeping, "");
-                    self.news += 1;
-                }
-                Ok(()) => {}
-            }
+            self.hear_keeper(report);
         }
         let Some(keeper) = &self.keeper else { return };
         if self.kept == self.news && self.inputs.retired.is_empty() {
@@ -259,6 +336,7 @@ impl Studio {
             project: Box::new(self.whole()),
             base: self.take_base.clone(),
             path: self.path.clone(),
+            revision: self.revision.clone(),
             unsaved: self.is_unsaved(),
             sounds: self.library.origins().clone(),
             takes: self.takes.told(),
@@ -326,8 +404,8 @@ impl Studio {
         if !self.check_open() {
             return;
         }
-        match open(&path) {
-            Ok(opened) => self.leave_for(Some(path), opened),
+        match open_revision(&path) {
+            Ok((opened, revision)) => self.leave_for(Some((path, revision)), opened),
             Err(error) => self.problems.say(About::Opening, about(&path, &error)),
         }
     }
@@ -346,7 +424,7 @@ impl Studio {
     }
 
     /// Stop, and switch as soon as the run has handed back what was played.
-    fn leave_for(&mut self, path: Option<PathBuf>, opened: Opened) {
+    fn leave_for(&mut self, path: Option<Original>, opened: Opened) {
         // Apply cannot arrive while an accepted Open waits for the
         // last callback. A refused Open leaves the editor alone.
         self.finder.leave_sample();
@@ -363,7 +441,8 @@ impl Studio {
         }
     }
 
-    pub(super) fn switch_to(&mut self, path: Option<PathBuf>, opened: Opened) {
+    pub(super) fn switch_to(&mut self, original: Option<Original>, opened: Opened) {
+        let (path, revision) = original.unzip();
         let Opened {
             mut project,
             mended,
@@ -398,6 +477,7 @@ impl Studio {
         self.history = History::new(project);
         self.take_base = None;
         self.path = path;
+        self.revision = revision;
         if !mended.is_empty() {
             let what = "Damaged and left out or set back";
             self.problems.say(About::Damage, some_of(what, &mended));

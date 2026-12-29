@@ -314,6 +314,16 @@ record and report the failure. The example
 old boundaries and the full set. See the
 [checkpoint measurements](proposals/takes.md#keeping-a-long-performance-with-chance).
 
+A running show sends a performance to the current recovery folder
+after four quarter notes of progress and every four thereafter. A
+change of folder starts the count again from the start of this run.
+If four beats have passed already, send at the next update. Do not
+restart the transport or create a take for plain playback. For
+example, attach recovery five beats into a performed scene. After
+the next whole block and a completed write, the scene must be there
+even before Stop. [Recovery tests](../crates/studio/tests/recovery/late.rs)
+check the idle and running cases.
+
 The warning belongs to the run whose checkpoint was verified. Include
 the work of unpacking fields on notes and sound cuts, including both
 sides of a crossfade. Count the fields that actually reach the captured

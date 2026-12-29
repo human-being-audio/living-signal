@@ -16,8 +16,10 @@ impl Studio {
         self.history.now()
     }
 
+    /// The destination of a plain Save. Without one, ask for a name.
     #[must_use]
     pub fn path(&self) -> Option<&Path> {
+        self.revision.as_ref()?;
         self.path.as_deref()
     }
 
@@ -26,6 +28,9 @@ impl Studio {
     pub fn name(&self) -> String {
         let file = self.path.as_ref().and_then(|path| path.file_stem());
         match (file, self.project().name.as_str()) {
+            (Some(file), _) if self.revision.is_none() => {
+                format!("{} (copy)", file.to_string_lossy())
+            }
             (Some(file), _) => file.to_string_lossy().into_owned(),
             (None, "") => "Untitled".into(),
             (None, name) => name.into(),
@@ -132,7 +137,10 @@ impl Studio {
 
     #[must_use]
     pub fn is_unsaved(&self) -> bool {
-        self.history.is_unsaved() || self.is_turned || self.saving.is_some()
+        self.history.is_unsaved()
+            || self.is_turned
+            || self.saving.is_some()
+            || (self.path.is_some() && self.revision.is_none())
     }
 
     /// Which step an undo would take back.

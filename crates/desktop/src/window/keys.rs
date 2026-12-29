@@ -191,8 +191,8 @@ pub(crate) fn press(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
     used
 }
 
-fn song_key(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if window.gestures.popup.is_some()
+fn covered(window: &Window) -> bool {
+    window.gestures.popup.is_some()
         || window.comp.is_some()
         || window.sampler.is_some()
         || window.browser.open
@@ -215,7 +215,40 @@ fn song_key(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
             .open
             .as_ref()
             .is_some_and(|open| open.timing.is_some())
+}
+
+/// A key declined by another window cannot stand in for typing, a
+/// menu choice or a general command. The browser can keep its focus.
+pub(super) fn from_editor(window: &mut Window, key: &studio::Press) -> bool {
+    if !key.command && key.text == " " {
+        if let Some(menu) = &mut window.gestures.popup {
+            menu.transport = Some((window.studio.undo_step(), window.studio.redo_step()));
+        }
+        window.act(Command::PlayOrStop);
+        return true;
+    }
+    if key.shift
+        || window.menu.is_some()
+        || covered(window)
+        || window.stage != Stage::Play
+        || window.naming.is_on()
+        || window.typing_units()
     {
+        return false;
+    }
+    match (key.command, key.text.as_bytes()) {
+        (true, b"1") => window.show(Showing::Launcher),
+        (true, b"2") => window.show(Showing::Arrangement),
+        (false, [b'0'..=b'9' | b'a' | b'b' | b'l' | b'm']) => {
+            return perform(window, &key.text, true);
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn song_key(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
+    if covered(window) {
         return false;
     }
     // Let the focused control and global transport have the first turn.
@@ -260,23 +293,32 @@ fn song_key(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape if window.studio.problem().is_some() || window.studio.exported().is_some() => {
             window.act(Command::Dismiss);
         }
-        Key::Text(text) => match text.as_str() {
-            "0" => window.act(Command::Perform(Gesture::StopAll)),
-            "a" if !window.typing_units() && !window.naming.is_on() && !window.is_searching() => {
-                window.act(Command::Return(None));
-            }
-            "b" => window.act(Command::Perform(Gesture::BackToArrangement(None))),
-            "l" => window.switch_loop(),
-            "m" => window.switch_metronome(),
-            digit => {
-                let row = digit.parse::<usize>().ok();
-                let Some(row) = row.and_then(|row| row.checked_sub(1)) else {
-                    return false;
-                };
-                window.act(Command::Perform(Gesture::LaunchScene(row)));
-            }
-        },
+        Key::Text(text) => {
+            let return_control =
+                !window.typing_units() && !window.naming.is_on() && !window.is_searching();
+            return perform(window, text, return_control);
+        }
         _ => return false,
+    }
+    true
+}
+
+fn perform(window: &mut Window, text: &str, return_control: bool) -> bool {
+    match text {
+        "0" => window.act(Command::Perform(Gesture::StopAll)),
+        "a" if return_control => {
+            window.act(Command::Return(None));
+        }
+        "b" => window.act(Command::Perform(Gesture::BackToArrangement(None))),
+        "l" => window.switch_loop(),
+        "m" => window.switch_metronome(),
+        digit => {
+            let row = digit.parse::<usize>().ok();
+            let Some(row) = row.and_then(|row| row.checked_sub(1)) else {
+                return false;
+            };
+            window.act(Command::Perform(Gesture::LaunchScene(row)));
+        }
     }
     true
 }

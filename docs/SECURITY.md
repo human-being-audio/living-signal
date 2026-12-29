@@ -171,6 +171,13 @@ child into a device on the main signal path. Bound the number of note
 paths, including the product of successive splits.
 
 ### 3. Plugins are contained for reliability
+- Treat a returned editor key as a request for a specific shortcut.
+  Only accept one character while that editor is open. The window
+  accepts Space, unmodified scene and transport keys and the two view
+  shortcuts listed in [Design](DESIGN.md#12-the-keyboard-belongs-to-the-music).
+  Never replay a worker message as typing or a general window command.
+  In particular, a plugin cannot start a new song, open or save files,
+  undo, or make a choice on behalf of the focused control this way.
 - Check the version of a plugin device before looking it up,
   assigning a worker or sending state. Even a recognised id in a
   newer description cannot ask for a worker. A plugin's running

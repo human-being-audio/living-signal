@@ -618,7 +618,13 @@ A new name is kept by `Return` or by going on with anything else, and `Esc` drop
 - `⌘D` puts what is selected in again right after itself, and selects that, so that pressing it again goes on.
   - How long notes are together is rounded up to the step that they snap to. If they would run into the next bar that way, and are all that there is in their bars, those whole bars come again. So a bar stays in time, even if its last note is over before the bar is.
   - If a clip has no room for them, it grows by whole bars or the last short bar, in one undo step with the notes. With sound, finish the last turn of the old clip too. This keeps the sound on its old cycle through every repeat. On the Arrangement the placement stays where it is and as long as it is.
-- A focused plugin editor gets keys first, and any it doesn't use come back to us. No key press acts twice.
+- A focused plugin editor gets keys first. An unused Space controls the
+  song even if the last thing touched here was Search devices. The same
+  goes for scene keys 1 to 9, 0, A, B, L and M, and for switching views
+  with ⌘1 and ⌘2. Keep the insertion point and any highlighted browser
+  result. Typing in Search itself still edits the query. Never type into
+  another field, choose a result or edit notes by way of a plugin. The
+  editor keeps its other chords. No key press acts twice.
 - Primary shortcuts use `⌘` on macOS and `Ctrl` on Windows and Linux.
 
 ### 13. Plugin editors are guests

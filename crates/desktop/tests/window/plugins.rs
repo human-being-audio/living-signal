@@ -7,6 +7,8 @@ use studio::{Condition, Listed, Rehearsal, Studio, Understudies};
 
 use crate::Desk;
 
+mod returned;
+
 /// A window on the jam, with some plugins that stand in for real ones.
 fn plugged() -> (Desk, Understudies) {
     let plugins = [

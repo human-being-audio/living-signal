@@ -251,6 +251,11 @@ that exchange needs a lock.
 - Record through bounded buffers to an independent writer with a recovery journal. When the disk fills, warn early, stop cleanly and keep what was captured.
 - What a microphone hears is nobody else's business. A recording can only be read by its user, under a name that nobody can put something else in the way of. It is [kept until the player discards its take](proposals/takes.md) or closes the song that has it, and the program shows how much is kept. Undo of a Capture discards nothing. It is never deleted while it is the last copy of something in the song.
 - Aim to keep unsaved work within half a second. The keeper groups edits for 300 ms. The show sends a take after each four quarter notes of progress. Both can take longer to reach disk. Report write failures. Keep recovery files private. Publish a captured song before removing the raw tape or an earlier WAV. A missing recording stays in the take for another try. A live Capture can be undone. Keep earlier tapes from the same run until its final take is known.
+- Set up recovery before the first recording. If the studio attaches
+  or replaces a vault later, both the current performance and later
+  runs send their checkpoints there. Pass the new destination on the
+  existing show channel. The audio callback has no part in the change.
+  Leave earlier records intact.
 - A loop owns every recording of that run, even when the list of
   [passes](proposals/takes.md#passes-of-a-loop) fills up or the
   worker fails. On recovery, the checkpoint of a run owns every

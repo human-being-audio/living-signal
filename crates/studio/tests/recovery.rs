@@ -467,6 +467,9 @@ mod removed;
 #[path = "recovery/long.rs"]
 mod long;
 
+#[path = "recovery/late.rs"]
+mod late;
+
 #[test]
 fn a_stopped_take_keeps_the_draws_through_an_edit_and_a_restart() {
     let folder = Folder::new("chance");

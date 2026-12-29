@@ -29,10 +29,15 @@ impl Studio {
     /// warning.
     pub fn keep_in(&mut self, vault: Vault) {
         self.inputs.folder = Some(Folder::Kept(vault.folder().to_owned()));
-        self.keeper = Some(Keeper::new(vault));
+        let keeper = Keeper::new(vault);
+        let line = keeper.line();
+        self.keeper = Some(keeper);
         self.tell_tapes();
         self.news += 1;
         self.guard();
+        // The show can be ready before the first vault, or still playing
+        // when it is replaced. Send the song and the tapes first.
+        self.ask(Ask::KeepIn(line));
     }
 
     /// Carry yesterday's work into this vault. The old copy stays until the new

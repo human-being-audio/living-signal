@@ -322,7 +322,7 @@ fn a_replacement_plays_after_recovery_and_undo_restores_the_first_file() {
     let vault = Vault::open(&vault.0).unwrap();
     let saved = vault.lost().into_iter().next().unwrap().read().unwrap();
     let (mut s, room) = studio(Project::default());
-    s.recover(saved);
+    s.recover(saved).expect("fresh studio");
     read(&mut s);
     assert_eq!(s.project().tracks[0].devices[0].id, id);
     plays(&mut s, &room, expected);

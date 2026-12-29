@@ -130,19 +130,19 @@ We say how each result was established, and what we don't know.
 |---|---|
 | Devices get the time of the sound that reaches them | The core rules are **proven** with a solver for two paths. **Tested** on 2,000 random graphs, and against two references that share no code with the engine. |
 | The example jam replays to the same samples after Capture | **Tested** with our own devices. [Limits on looped performances](docs/reviews/2026-12-26d.md) |
-| Playback and export are the same, and stems add up to what the mix was given | **Tested** with our own devices, to the last bit |
+| Playback and export agree for the design jam | **Tested** [bit for bit for 32 beats](docs/reviews/2026-12-29.md#an-entire-performance) with our devices. The separate [stem sum test](crates/headless/tests/routing.rs) accepts either sign of zero. |
 | A crashing plugin costs only its own sound | **Tested** on macOS |
 | Live playback keeps up | **Measured** for 30 seconds on one Mac mini: 5,683 buffers, none missed |
 | Edits to a large song are heard quickly | **Measured** on an M2 Pro: deleting one of 200 tracks takes 60 to 70 ms |
 | [Long recordings](docs/proposals/long-sounds.md) need little memory | **Measured** on an M4 Max: 16 tracks, each playing another place in a file of 20 minutes, took 287 MB with nothing missed |
-| A song sounds the same on every computer | **Tested** between Apple Silicon and WebAssembly. **Unknown** on Intel, Windows and Linux. |
+| The frozen songs match their saved sound | **Tested** on [macOS, Windows, Linux and WebAssembly](docs/reviews/2026-12-29.md#an-entire-performance) for the linked revision. Other machines and songs remain open. |
 
 The details, and what is still open, are in the [obligations](docs/timing.md#obligations).
 
 ### Not there yet
 
 - Modulation.
-- Plugins on Windows and Linux.
+- Plugin processes on Windows. On Linux only our own CLAP test plugin has been checked. VST3 loading and plugin windows require macOS.
 - A large set of devices. The first eight are Kick, Bass, Sampler, Drive, Gate, Echo, Ducker and Soft clipper.
 
 Some things we [don't plan to do](docs/PRODUCT.md#non-goals), such as cloud accounts, a plugin store or an AI assistant in the app.

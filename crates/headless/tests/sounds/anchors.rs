@@ -499,3 +499,69 @@ fn a_crossfade_from_a_beat_clock_keeps_its_fixed_incoming_side_at_capture() {
         check_return(true, false, launch);
     }
 }
+
+#[test]
+fn chance_repeats_a_mapped_crossfade_across_loop_returns_without_changing_a_sample() {
+    let file = Dice(422).noise(120_000);
+    let mut track = band(file, RATE, 48_000);
+    join(&mut track, true, false);
+    let clip = &mut track.project.clips[0];
+    clip.id = Id::numbered(41);
+    clip.notes.push(project::Note {
+        key: 60,
+        number: 17,
+        chance: 500,
+        length: q(1, 2),
+        ..project::Note::default()
+    });
+    clip.numbers = 17;
+    track.project.tracks[0].placements.clear();
+    track.project.scenes.push(Row {
+        slots: vec![Slot::Clip(0)],
+        ..Row::default()
+    });
+    track.project.tempos.push(TempoPoint {
+        at: q(2, 1),
+        speed: q(60, 1),
+        ramp: false,
+    });
+    track.project.region = Region {
+        at: q(1, 1),
+        length: q(2, 1),
+        on: true,
+    };
+
+    // Launch at beat two. Every four-beat turn crosses the loop twice,
+    // with an outgoing mapped file and an incoming reversed window.
+    let (player, heard) = ages::play(&track, 3000, true);
+    let end = q(22, 1);
+    assert_eq!(heard.len(), 768_000);
+    let first = &heard[48_000..192_000];
+    assert!(first.iter().filter(|f| f[0] != 0.).count() > 70_000);
+    let full = player.capture(end).unwrap();
+    let saved = track
+        .project
+        .try_with_recorded(&full, &std::collections::HashMap::new())
+        .unwrap();
+    let after = Project::from_text(&saved.to_text()).unwrap();
+    assert_eq!(after.maps, track.project.maps);
+    let out = export(&after.song(RATE).unwrap(), track.rig(), end).unwrap();
+    assert_same(&out.mix, &heard);
+    assert_same(&out.stems[0], &heard);
+    let placements = &after.tracks[0].placements;
+    // Source 41 launched at 2, note 17, with two returns per turn.
+    // The specified draws are 606, 301, 180, 873 and 296.
+    assert_eq!(placements.len(), 5);
+    for (i, hits) in [0, 1, 1, 0, 1].into_iter().enumerate() {
+        let p = &placements[i];
+        assert_eq!(p.at, q(2 + 4 * i64::try_from(i).unwrap(), 1));
+        assert_eq!(p.length, q(4, 1));
+        let c = &after.clips[p.clip as usize];
+        assert_eq!(c.notes.len(), hits);
+        assert!(c.notes.iter().all(|n| n.chance == 1000));
+        assert_eq!(c.sounds.len(), 2);
+        assert_eq!(c.sounds[0].reading.map, Some(track.project.maps[0].id));
+        assert!(c.sounds[1].reading.backwards);
+        assert!(c.sounds[1].crossfade.is_some());
+    }
+}

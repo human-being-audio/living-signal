@@ -10,6 +10,8 @@ use crate::{
     wav::Layout,
 };
 
+const _: () = assert!(PAGE.is_multiple_of(STEP));
+
 /// At the rate of the file.
 pub(crate) struct Overview {
     /// The lowest and the highest of every step.
@@ -24,18 +26,31 @@ struct Scan<'a, File: ?Sized> {
     file: RefCell<&'a mut File>,
     layout: &'a Layout,
     pages: RefCell<[(usize, Vec<Frame>); 2]>,
+    peaks: RefCell<Vec<[f32; 2]>>,
     trouble: Cell<Option<SoundError>>,
 }
 
 impl<File: Source + ?Sized> Scan<'_, File> {
-    fn page(&self, page: usize) -> Vec<Frame> {
+    fn page(&self, page: usize) -> Option<Vec<Frame>> {
         let from = page as u64 * PAGE as u64;
         let to = (from + PAGE as u64).min(self.layout.frames);
         let read = self.layout.read(&mut *self.file.borrow_mut(), from..to);
-        read.unwrap_or_else(|why| {
-            self.trouble.set(Some(why));
-            vec![]
-        })
+        let frames = read.inspect_err(|why| self.trouble.set(Some(*why))).ok()?;
+        // The forward search visits every frame and can look ahead. Put
+        // each page in its own place, even if it is read more than once.
+        let mut peaks = self.peaks.borrow_mut();
+        if !peaks.is_empty() {
+            let first = page * (PAGE / STEP);
+            for (into, step) in peaks[first..].iter_mut().zip(frames.chunks(STEP)) {
+                *into = peak(step);
+            }
+        }
+        Some(frames)
+    }
+
+    fn attacks(&self, reverse: bool) -> Result<Box<[usize]>, SoundError> {
+        let hits = attacks::find(self.layout.rate(), self, reverse);
+        self.trouble.get().map_or(Ok(hits), Err)
     }
 }
 
@@ -45,16 +60,15 @@ impl<File: Source + ?Sized> Frames for Scan<'_, File> {
     }
 
     fn get(&self, index: usize) -> Option<Frame> {
-        if index >= self.count() {
+        if index >= self.count() || self.trouble.get().is_some() {
             return None;
         }
         let page = index / PAGE;
         let (is, frames) = &mut self.pages.borrow_mut()[page % 2];
         if *is != page {
-            (*is, *frames) = (page, self.page(page));
+            (*is, *frames) = (page, self.page(page)?);
         }
-        // It goes on in silence after a failure, which is said at the end.
-        Some(frames.get(index % PAGE).copied().unwrap_or_default())
+        frames.get(index % PAGE).copied()
     }
 }
 
@@ -63,30 +77,25 @@ impl Overview {
         file: &mut (impl Source + ?Sized),
         layout: &Layout,
     ) -> Result<Self, SoundError> {
+        let count = usize::try_from(layout.frames).map_err(|_| SoundError::TooLong)?;
         let scan = Scan {
             file: RefCell::new(file),
             layout,
             pages: RefCell::new([(usize::MAX, vec![]), (usize::MAX, vec![])]),
+            peaks: RefCell::new(vec![[0.0; 2]; count.div_ceil(STEP)]),
             trouble: Cell::new(None),
         };
-        let count = usize::try_from(layout.frames).map_err(|_| SoundError::TooLong)?;
-        let mut peaks = Vec::with_capacity(count.div_ceil(STEP));
-        let mut has_headroom = true;
-        for page in 0..count.div_ceil(PAGE) {
-            for step in scan.page(page).chunks(STEP) {
-                let ends = peak(step);
-                has_headroom &= ends.iter().all(|end| end.abs() <= f32::MAX / 16.0);
-                peaks.push(ends);
-            }
-            if let Some(why) = scan.trouble.get() {
-                return Err(why);
-            }
-        }
-        let attacks = [false, true].map(|reverse| attacks::find(layout.rate(), &scan, reverse));
-        scan.trouble.get().map_or(Ok(()), Err)?;
+        let forward = scan.attacks(false)?;
+        // Keep both cached pages for the return trip. The peaks are done.
+        let peaks = scan.peaks.take();
+        let reverse = scan.attacks(true)?;
+        let has_headroom = peaks
+            .iter()
+            .flatten()
+            .all(|end| end.abs() <= f32::MAX / 16.0);
         Ok(Self {
             peaks: peaks.into(),
-            attacks,
+            attacks: [forward, reverse],
             has_headroom,
         })
     }
@@ -105,3 +114,6 @@ impl Overview {
             .fold([0.0; 2], ends)
     }
 }
+
+#[cfg(test)]
+mod tests;

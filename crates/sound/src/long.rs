@@ -34,7 +34,7 @@ pub(crate) struct Held {
 }
 
 impl Held {
-    /// Look through all of it once.
+    /// Find the waveform and the attacks in both directions before playback.
     pub(crate) fn new(
         (mut file, claim): (Box<dyn Source + Send>, pages::Claim),
         layout: Layout,

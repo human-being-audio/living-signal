@@ -82,9 +82,16 @@ was there before the launch.
 
 ### What is checked
 
-A file is read once as a whole before it can be played, to find its hash and its overview. After that it stays open. Each page is only taken if the file still has the size and the time of change that it had. A file that has changed since is missing, and the song says so.
+Before a file can play, check its hash and prepare its overview. The hash covers the whole file. The file stays open. Each page is only taken if the file still has the size and the time of change that it had. A file that has changed since is missing, and the song says so.
 
 The overview and the [likely attacks](transients.md) of a long sound are worked out at the rate of its file. So it needn't be converted once only for that. With a short sound they are worked out at the song's rate, as before.
+
+The forward search for attacks also finds the waveform peaks and checks
+the headroom for changing speed. The backward search starts with the last
+two pages still in memory. A failed read stops either search. In the
+[five-page test](../../crates/sound/src/long/scan/tests.rs) the searches
+read five pages forward and three on the way back. The last page has
+only 77 frames. The peaks used to need another five reads.
 
 If a long file is played at another rate, its overview and what is heard don't share the same steps. Far out, the last column of a cut can then show up to 6 ms of what comes after it in the file. Close up it can't. At another [speed](sound-clips.md) a hit can be drawn one column early or late, for the same reason.
 
@@ -100,7 +107,7 @@ Measured on 26 December 2026 with a release build, on the same busy M4 Max and i
 | A jump to another place, all 16 tracks | 4 to 7 ms | 28 to 45 ms |
 | Processor time for a block of 256 frames, at most | 2.2 ms | 0.7 ms |
 
-Each of the 16 tracks played another place in the file for 24 seconds, as fast as it would be heard, with a jump every two seconds (`cargo run --release -p studio --example long -- FILE`). At the song's rate it takes a little longer than before until a file can be played, because it is read twice, once for its hash and once for its overview.
+Each of the 16 tracks played another place in the file for 24 seconds, as fast as it would be heard, with a jump every two seconds (`cargo run --release -p studio --example long -- FILE`). These times include the hash and the overview. They predate the change that combines the waveform and forward attack search.
 
 A block of 256 frames has to be ready within 5.3 ms. In these runs up to 13 of 7,400 weren't, and one took 137 ms. That points to the computer: they ran on a thread without priority, next to other programs. In three of the runs somebody looked at such blocks while they were late. Their thread could have run and got no processor. It never waited for a lock or a disk. A thread beside it that shares nothing with the program was held up as often, once for 173 ms. Nobody looked at the one of 137 ms.
 

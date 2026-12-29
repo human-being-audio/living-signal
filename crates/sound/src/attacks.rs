@@ -136,11 +136,14 @@ pub(super) fn find(rate: u32, frames: &(impl Frames + ?Sized), reverse: bool) ->
     if rate == 0 || frames.count() == 0 {
         return Box::default();
     }
-    let order = (0..frames.count()).filter_map(|index| Some((index, frames.get(index)?)));
+    // A missing frame inside the file means the page read failed.
+    // Stop there, even on a recording with hours left to visit.
+    let order = 0..frames.count();
+    let sample = |index| Some((index, frames.get(index)?));
     let mut hits = if reverse {
-        listen(rate, frames, reverse, order.rev())
+        listen(rate, frames, reverse, order.rev().map_while(sample))
     } else {
-        listen(rate, frames, reverse, order)
+        listen(rate, frames, reverse, order.map_while(sample))
     };
     if reverse {
         hits.reverse();

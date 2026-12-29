@@ -305,8 +305,9 @@ impl Sound {
         Self(Body::Whole(Arc::new(inside)), Original::OwnRate)
     }
 
-    /// A sound that stays in its file, which is so many bytes long. All of it is read once,
-    /// and then the file stays open. Parts of it are in `pages` when somebody needs them.
+    /// A sound that stays in its file, which is so many bytes long. Read the
+    /// sound in both directions and keep the file open. Parts of it are in
+    /// `pages` when somebody needs them.
     /// It has its original as well.
     ///
     /// # Errors

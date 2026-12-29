@@ -119,7 +119,8 @@ pub(crate) fn press_first(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> b
         }
         return true;
     }
-    if crate::library::shortcut(window, key, tx)
+    if crate::notes::detail::shortcut(window, key, tx)
+        || crate::library::shortcut(window, key, tx)
         || (!crate::library::focused(window, tx) && crate::notes::layout::shortcut(window, key, tx))
     {
         return true;
@@ -169,9 +170,9 @@ fn commands(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
             window.edit_grid.toggle();
         }
     } else if key.is_command('1') {
-        window.show(Showing::Launcher);
+        window.change_view(Showing::Launcher, tx);
     } else if key.is_command('2') {
-        window.show(Showing::Arrangement);
+        window.change_view(Showing::Arrangement, tx);
     } else if key.key == Key::Text(" ".into()) && !key.mods.cmd && !typing && !window.typing_units()
     {
         // It would press whatever has the focus otherwise.
@@ -256,7 +257,7 @@ fn song_key(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         Key::Home => window.act(Command::StartAt(Quarters::ZERO)),
-        Key::Escape if window.chain.is_some() => window.chain = None,
+        Key::Escape if window.chain.is_some() => window.close_chain(tx),
         Key::Escape if window.studio.problem().is_some() || window.studio.exported().is_some() => {
             window.act(Command::Dismiss);
         }

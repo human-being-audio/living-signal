@@ -19,6 +19,7 @@ use studio::Command;
 pub(super) struct Context {
     song: u64,
     track: Option<usize>,
+    clip_track: Option<usize>,
     layer: Option<Id>,
     step: Option<Id>,
 }
@@ -28,6 +29,7 @@ impl Context {
         Self {
             song: w.studio.opened(),
             track: w.chain,
+            clip_track: w.clip_track(),
             layer: w.layer,
             step: w.studio.undo_step(),
         }
@@ -208,7 +210,15 @@ pub(super) fn actions(w: &Window, item: &Item) -> (Option<Place>, Option<Place>)
         return (locate(w, item, gap), new);
     }
     let Some(track) = w.chain else {
-        return (new, None);
+        // An open clip names a track, never a hidden device or rack layer.
+        let add = w
+            .clip_track()
+            .and_then(|i| locate(w, item, Destination::Track(i)));
+        return if add.is_some() {
+            (add, new)
+        } else {
+            (new, None)
+        };
     };
     if let Some(add) = locate(w, item, Destination::Chain(track)) {
         return (Some(add), new);

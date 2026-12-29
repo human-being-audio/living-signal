@@ -72,6 +72,7 @@ fn label(id: Id) -> Label {
 fn unsaved(project: Project, takes: Vec<KeptTake>) -> Unsaved {
     Unsaved {
         path: None,
+        revision: None,
         project,
         before: None,
         take: None,

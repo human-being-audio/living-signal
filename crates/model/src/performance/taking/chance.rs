@@ -160,18 +160,20 @@ impl Draws<'_> {
             };
             if let Some(turn) = stable
                 && turn.offset == Quarters::ZERO
-                && turn.clip.cuts().is_empty()
                 && turn.clip.notes().len() <= 64
             {
                 let notes = turn.clip.notes();
-                self.budget.inspect(notes.len().saturating_add(1))?;
+                // The draw changes only notes. Cuts and their file positions
+                // stay paired until Ages corrects each loop return separately.
+                let candidates = notes.len().saturating_add(turn.clip.cuts().len());
+                self.budget.inspect(candidates.saturating_add(1))?;
                 self.budget.keep(1)?;
                 let mask = turn.survivors(self.route)?;
                 let key = (edits.len(), mask);
                 if let Some(copy) = heard.get(&key) {
                     return Ok(copy.clone());
                 }
-                self.budget.keep(notes.len())?;
+                self.budget.keep(candidates)?;
                 let kept = notes
                     .iter()
                     .enumerate()

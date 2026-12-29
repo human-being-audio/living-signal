@@ -104,6 +104,8 @@ pub struct Window {
     pub(crate) stage: Stage,
     /// The clip whose notes are shown.
     pub(crate) open: Option<Open>,
+    /// The same editor while its devices have the floor.
+    pub(crate) behind: Option<Box<Open>>,
     pub(crate) showing: Showing,
     pub(crate) arranged: Arranged,
     pub(crate) edit_grid: crate::edit_grid::EditGrid,
@@ -175,6 +177,7 @@ impl Window {
             layer: None,
             stage: Stage::Play,
             open: None,
+            behind: None,
             showing: Showing::default(),
             arranged: Arranged::default(),
             edit_grid: crate::edit_grid::EditGrid::default(),
@@ -309,9 +312,11 @@ impl Window {
     }
 
     pub(crate) fn show(&mut self, showing: Showing) {
-        self.leave_expanded();
         self.clear_previews();
         if self.showing != showing {
+            if let Some(o) = self.open.as_mut().or(self.behind.as_deref_mut()) {
+                o.expanded = false;
+            }
             self.arranged.forget_rows();
         }
         self.showing = showing;
@@ -561,16 +566,14 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     let inset = crate::library::width(window, size.0);
     let content_size = ((size.0 - inset).max(0.), size.1);
     let content = workspace(window, content_size, &theme);
-    let body = if inset > 0. {
-        rune::row()
-            .w_full()
-            .grow(1.)
-            .min_h(0.)
-            .child(crate::library::dock(window, inset, &theme))
-            .child(content)
-    } else {
-        content
-    };
+    // Keep the same parent for the workspace so a browser toggle
+    // preserves each scroll position, including the one in the roll.
+    let body = rune::row()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .children((inset > 0.).then(|| crate::library::dock(window, inset, &theme)))
+        .child(content);
     let whole = col()
         .instant_changes()
         .instant_entrances()

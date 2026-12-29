@@ -1,3 +1,4 @@
+mod shared;
 mod takes;
 
 use std::{
@@ -32,6 +33,8 @@ const HELD: &str = "held";
 pub struct Unsaved {
     /// Where the song was last saved, if it was.
     pub path: Option<PathBuf>,
+    /// Which version the player worked from. A path alone only locates sounds.
+    pub revision: Option<crate::SongRevision>,
     pub project: Project,
     /// The song with what was played by hand, if that is not in it yet.
     pub take: Option<Project>,
@@ -178,16 +181,26 @@ impl Vault {
     /// # Errors
     /// It was not kept. What was kept before still is.
     pub fn keep(&self, unsaved: &Unsaved) -> io::Result<()> {
+        self.keep_and_check_size(unsaved).map(|_| ())
+    }
+
+    /// Keep the whole record and say whether it filled at least three
+    /// quarters of its byte allowance. Use the bytes actually written.
+    ///
+    /// # Errors
+    /// As for [`Self::keep`]. A failed replacement gives no size report.
+    pub fn keep_and_check_size(&self, unsaved: &Unsaved) -> io::Result<bool> {
         self.keep_within(unsaved, self.most)
     }
 
-    fn keep_within(&self, unsaved: &Unsaved, most: u64) -> io::Result<()> {
+    fn keep_within(&self, unsaved: &Unsaved, most: u64) -> io::Result<bool> {
         // A path may not be text. Keep the work even when we cannot keep the path.
         let fields = Record {
             format: FORMAT,
             version: VERSION,
             before: unsaved.before.as_ref().map(Document),
             path: unsaved.path.as_deref().and_then(Path::to_str),
+            revision: unsaved.revision.as_ref().map(crate::SongRevision::text),
             project: Document(&unsaved.project),
             take: unsaved.take.as_ref().map(Document),
             taken: unsaved.taken,
@@ -211,7 +224,8 @@ impl Vault {
         // Never replace the old record with work that needs repairs.
         Lost::decode(&contents, &self.folder, Project::from_text)
             .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
-        replace_private(&self.place.kept, contents.as_bytes())
+        replace_private(&self.place.kept, contents.as_bytes())?;
+        Ok(contents.len() as u64 >= most - most / 4)
     }
 
     /// There is nothing unsaved any more.
@@ -287,6 +301,8 @@ struct Record<'a> {
     before: Option<Document<'a>>,
     format: &'static str,
     path: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<&'a str>,
     project: Document<'a>,
     sounds: BTreeMap<&'a str, &'a str>,
     take: Option<Document<'a>>,
@@ -416,6 +432,10 @@ impl Lost {
         };
         let tapes = tapes.into_iter().flatten().filter_map(recording);
         Ok(Unsaved {
+            revision: fields
+                .get("revision")
+                .and_then(Value::as_str)
+                .and_then(crate::SongRevision::read),
             path: fields
                 .get("path")
                 .and_then(Value::as_str)
@@ -568,6 +588,7 @@ mod tests {
         let vault = Vault::open(&folder).unwrap();
         let before = Unsaved {
             path: None,
+            revision: None,
             project: Project::default(),
             sounds: BTreeMap::new(),
             tapes: BTreeMap::new(),
@@ -578,6 +599,11 @@ mod tests {
         };
         vault.keep(&before).unwrap();
         let most = fs::metadata(&vault.place.kept).unwrap().len();
+        // The exact bytes on disk determine the warning. An allowance
+        // one byte higher than the last warning point must clear it.
+        let threshold = most * 4 / 3;
+        assert!(vault.keep_within(&before, threshold).unwrap());
+        assert!(!vault.keep_within(&before, threshold + 1).unwrap());
         let after = Unsaved {
             take: Some(Project::default()),
             ..before.clone()

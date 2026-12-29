@@ -211,7 +211,7 @@ fn what_was_kept_of_the_last_song_does_not_come_back_in_a_new_one() {
     assert!(lost.take.is_none() && lost.before.is_none());
     assert!(lost.sounds.is_empty() && lost.tapes.is_empty());
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(lost);
+    next.recover(lost).expect("fresh studio");
     assert_eq!((next.path(), next.name()), (None, "Untitled".into()));
     assert_eq!(next.project().tracks.len(), 1);
     assert!(next.is_unsaved() && !next.can_capture());

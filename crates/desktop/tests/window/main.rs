@@ -10,6 +10,7 @@ mod clips;
 mod comping;
 mod context;
 mod controls;
+mod detail;
 mod device_view;
 mod devices_reorder;
 mod directions;

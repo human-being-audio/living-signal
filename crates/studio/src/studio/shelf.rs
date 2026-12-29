@@ -176,6 +176,11 @@ impl Shelf {
         };
         Waiting {
             all: self.all.iter().map(told).collect(),
+            discarded: self
+                .all
+                .iter()
+                .filter(|s| s.place == Place::Discarded)
+                .count(),
             newest: self.newest,
             failed: self.failed.clone(),
         }

@@ -73,7 +73,7 @@ const SPECTRUM: f32 = 260.0;
 impl Window {
     /// Show what a track plays through.
     pub fn show_devices(&mut self, track: usize) {
-        self.open = None;
+        self.keep_clip();
         self.chain = Some(track);
         self.layer = None;
     }
@@ -108,21 +108,18 @@ pub(crate) fn height(window: &Window, whole: f32) -> f32 {
 /// The chain of one track.
 pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -> Option<El> {
     let (track, devices) = window.shown()?;
-    let tracks = &window.studio.project().tracks;
-    let is_mix = track == tracks.len();
-    let called = if is_mix { "Mix" } else { &tracks[track].name };
     let path = window.path(track);
     let (inset, strip) = crate::grid::routing::strip(window, track, theme);
     let width = (width - inset).max(0.);
     let (chain, across) = cards(window, (width, whole), track, devices, &path, theme);
     let spectrum = spectrum(window, (width, whole), track, across, theme);
     let add = racks::add_button(&path, theme);
-    let name = path.names.last().map_or(called, String::as_str);
     let label = window
         .labels
         .tracks
         .get(track)
         .map_or("Mix", String::as_str);
+    let name = path.names.last().map_or(label, String::as_str);
     let context = if path.names.is_empty() {
         format!("{label} chain")
     } else {
@@ -145,13 +142,14 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
                 .truncate()
                 .shrink(),
         )
+        .children(crate::notes::detail::back(window, theme))
         .children(racks::parent(&path, theme))
         .children(crate::library::clip(window, track, theme))
         .child(add)
         .child(racks::button_for(window, theme))
         .child(opens(
             "automate-mix",
-            &format!("Automate mix on {called}"),
+            &format!("Automate mix on {label}"),
             "Automate mix",
             Menu::Mixer,
             theme,
@@ -162,7 +160,7 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
             button("close-devices", "Close devices", theme)
                 .press_on_return()
                 .child(shape::close(theme.text))
-                .on_press(|window: &mut Window| window.chain = None),
+                .on_press(Window::close_chain),
         );
     let panel = col()
         .key("devices")
@@ -651,10 +649,11 @@ fn setting(window: &Window, at: usize, device: &Device, called: &str, theme: &Th
             )
         }
         "ducker" => {
-            let by = device.listens_to();
-            let place = by.map(|by| by as usize);
-            let by = place.and_then(|by| window.studio.project().tracks.get(by));
-            let words = by.map_or("Nothing", |track| track.name.as_str());
+            let place = device
+                .listens_to()
+                .map(|by| by as usize)
+                .filter(|&i| i < window.studio.project().tracks.len());
+            let short = place.and_then(|i| window.numbered_source(i));
             let said = place
                 .and_then(|by| window.labels.tracks.get(by))
                 .map_or("Nothing", String::as_str);
@@ -666,12 +665,13 @@ fn setting(window: &Window, at: usize, device: &Device, called: &str, theme: &Th
                 opens(
                     &format!("listen-{at}"),
                     &name,
-                    words,
+                    short.as_deref().unwrap_or(said),
                     Menu::Listen(at),
                     theme,
                 )
                 .gap(6.0)
-                .children(by.is_some().then_some(color))
+                .children(place.is_some().then_some(color))
+                .help(said)
                 .a11y_value(said),
             )
         }

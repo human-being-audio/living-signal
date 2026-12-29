@@ -619,6 +619,7 @@ fn the_deepest_rack_can_be_saved_and_recovered_beside_an_ordinary_track() {
     project::save(&at, &song).unwrap();
     let mut kept = project::Unsaved {
         path: Some(at.clone()),
+        revision: None,
         project: song.clone(),
         before: None,
         take: None,

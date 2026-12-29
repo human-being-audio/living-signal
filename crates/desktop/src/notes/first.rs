@@ -170,8 +170,10 @@ pub(crate) fn start(window: &Window, (width, height): (f32, f32), theme: &Theme)
                 }
             }
         });
+    let left = left + crate::library::width(window, width);
     let w = width - left;
     let h = height - top;
+    let action = crate::library::first(window, action, theme);
     if window.showing == Showing::Launcher {
         Some(
             el().absolute(left, top)

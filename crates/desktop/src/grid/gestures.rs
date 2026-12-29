@@ -13,7 +13,7 @@ pub(super) fn live(w: &Window, t: &Theme) -> Option<El> {
     Some(
         crate::transport::button("live", "Live", t)
             .h(ROW)
-            .px(9.)
+            .px(5.)
             .checked(on)
             .help("Live · launch from the whole slot")
             .description("Launch clips from the whole slot")
@@ -188,6 +188,11 @@ pub(crate) fn track(header: El, index: usize) -> El {
             format!("track-{}", w.track_id(index)),
         );
         devices(&mut p, index);
+        if w.stage == Stage::Play {
+            p.add("Show inputs and sends", move |w, tx| {
+                super::routing::reveal(w, index, tx);
+            });
+        }
         p.add("Mixer controls…", move |w, tx| {
             w.show_devices(index);
             w.open_menu(Menu::Mixer, tx);

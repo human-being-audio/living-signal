@@ -60,6 +60,7 @@ pub struct Window {
     pub studio: Studio,
     pub(crate) roll_room: std::cell::Cell<(f32, f32)>,
     pub(crate) gestures: crate::context::Gestures,
+    pub(crate) routing: grid::routing::Routing,
     pub(crate) comparison: Option<Box<crate::comparison::Comparison>>,
     /// Part identities at the last command or update from the studio.
     pub(crate) parts: Parts,
@@ -85,6 +86,7 @@ pub struct Window {
     pub(crate) outputs: Option<Vec<studio::Output>>,
     pub(crate) takes: crate::takes::List,
     pub(crate) browser: crate::finding::Browser,
+    pub(crate) library: crate::library::Library,
     pub(crate) comp: Option<Box<crate::comping::Editor>>,
     pub(crate) sampler: Option<Box<crate::sampler::Editor>>,
     /// All of what has gone wrong is shown.
@@ -144,6 +146,7 @@ impl Window {
             comparison: None,
             roll_room: std::cell::Cell::default(),
             gestures: crate::context::Gestures::default(),
+            routing: grid::routing::Routing::default(),
             parts: Parts::of(studio.project(), studio.opened()),
             parts_at: studio.news(),
             labels: grid::Labels::of(&studio),
@@ -160,6 +163,7 @@ impl Window {
             outputs: None,
             takes: crate::takes::List::default(),
             browser: crate::finding::Browser::default(),
+            library: crate::library::Library::default(),
             comp: None,
             sampler: None,
             problem_open: false,
@@ -230,7 +234,7 @@ impl Window {
     }
 
     /// A song can change between commands, for example when Stop finishes an Open.
-    fn hear(&mut self) {
+    fn hear(&mut self) -> bool {
         self.studio.look();
         self.follow_bounce();
         if self.parts_at != self.studio.news() {
@@ -256,6 +260,7 @@ impl Window {
         self.tidy_transients();
         self.tidy_slices();
         self.tidy_crossfade();
+        self.observe_library()
     }
 
     pub(crate) fn switch_loop(&mut self) {
@@ -356,7 +361,7 @@ impl Window {
     /// See what has happened. `true` if the view needs rebuilding.
     pub fn look(&mut self) -> bool {
         let measuring = self.measuring_pitch();
-        self.hear();
+        let browser_changed = self.hear();
         self.scopes.look(&self.studio, self.chain);
         self.spectra.look(&self.studio, self.chain);
         self.progress.resize_with(self.size().0, || Live::new(0.0));
@@ -392,7 +397,8 @@ impl Window {
         let exporting = [self.studio.exporting(), self.studio.bouncing()];
         self.sounding = self.heard_clips();
         let seen = (still, bar, news, exporting, self.sounding.clone());
-        let mut changed = seen != self.seen || measuring != self.measuring_pitch();
+        let mut changed =
+            browser_changed || seen != self.seen || measuring != self.measuring_pitch();
         self.seen = seen;
         if let Some(before) = &mut self.buffers {
             let now = transport::Buffers::of(&self.studio);
@@ -488,6 +494,7 @@ pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     changed |= window.show_added_clip(tx);
     changed |= window.takes.look_again(&window.studio, tx.clock());
     window.takes.keep_focus(tx);
+    window.keep_library_focus(tx);
     // A plugin had no use for these. They do here what they always do.
     for Press {
         text,
@@ -515,11 +522,7 @@ pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-#[must_use]
-pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
-    let (theme, size) = crate::comparison::surface(window, cx);
-    window.waves.turn();
-    window.mix_paints(&theme);
+fn workspace(window: &Window, size: (f32, f32), theme: &Theme) -> El {
     let room = size.1 - transport::HEIGHT - devices::height(window, size.1);
     window.roll_room.set((size.0, room));
     let mut editor = notes::height(window, room);
@@ -527,7 +530,46 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
         editor = editor.min(room.max(0.));
     }
     let height = room - editor;
-    // Only sound moves.
+    let timeline = match window.showing {
+        Showing::Launcher if height < 1.0 => None,
+        Showing::Launcher => Some(grid::view(window, height, theme)),
+        Showing::Arrangement if height < crate::ruler::RULER + 1. => None,
+        Showing::Arrangement => Some(arrangement::view(window, theme)),
+    };
+    let piano = window.open.as_ref().and_then(|open| {
+        let clip = window.studio.project().clips.get(open.clip)?;
+        let theme = theme.instrument();
+        Some(notes::view(window, open, clip, (size.0, editor), &theme))
+    });
+    col()
+        .key("workspace")
+        .w(size.0)
+        .grow(1.)
+        .min_h(0.)
+        .min_w(0.)
+        .children(timeline)
+        .children(piano)
+        .children(devices::view(window, size, theme))
+}
+
+#[must_use]
+pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
+    let (theme, size) = crate::comparison::surface(window, cx);
+    window.waves.turn();
+    window.mix_paints(&theme);
+    let inset = crate::library::width(window, size.0);
+    let content_size = ((size.0 - inset).max(0.), size.1);
+    let content = workspace(window, content_size, &theme);
+    let body = if inset > 0. {
+        rune::row()
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .child(crate::library::dock(window, inset, &theme))
+            .child(content)
+    } else {
+        content
+    };
     let whole = col()
         .instant_changes()
         .instant_entrances()
@@ -535,20 +577,8 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
         .h_full()
         .fill(theme.ground)
         .child(transport::view(window, cx, &theme))
-        .children(match window.showing {
-            Showing::Launcher if height < 1.0 => None,
-            Showing::Launcher => Some(grid::view(window, height, &theme)),
-            Showing::Arrangement if height < crate::ruler::RULER + 1.0 => None,
-            Showing::Arrangement => Some(arrangement::view(window, &theme)),
-        })
+        .child(body)
         .children(notes::first::start(window, size, &theme));
-    let clips = &window.studio.project().clips;
-    let whole = whole.children(window.open.as_ref().and_then(|open| {
-        let clip = clips.get(open.clip)?;
-        let theme = theme.instrument();
-        Some(notes::view(window, open, clip, (size.0, editor), &theme))
-    }));
-    let whole = whole.children(devices::view(window, size, &theme));
     let latencies = |buffers| transport::latencies(window, buffers, size.1, &theme);
     let whole = whole
         .children(window.buffers.map(latencies))

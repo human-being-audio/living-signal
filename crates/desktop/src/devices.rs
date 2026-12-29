@@ -25,7 +25,7 @@ use crate::{
 };
 use path::Place;
 
-pub(crate) use choices::menu;
+pub(crate) use choices::{ROWS, Search, menu};
 
 const WIDTH: f32 = 164.0;
 
@@ -109,6 +109,8 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
     let is_mix = track == tracks.len();
     let called = if is_mix { "Mix" } else { &tracks[track].name };
     let path = window.path(track);
+    let (inset, strip) = crate::grid::routing::strip(window, track, theme);
+    let width = (width - inset).max(0.);
     let (chain, across) = cards(window, (width, whole), track, devices, &path, theme);
     let spectrum = spectrum(window, (width, whole), track, across, theme);
     let add = racks::add_button(&path, theme);
@@ -141,6 +143,7 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
                 .shrink(),
         )
         .children(racks::parent(&path, theme))
+        .children(crate::library::clip(window, track, theme))
         .child(add)
         .child(racks::button_for(window, theme))
         .child(opens(
@@ -175,6 +178,7 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
+                .children(strip)
                 .child(chain)
                 .children(spectrum),
         );
@@ -192,13 +196,14 @@ fn cards(
     let mut chain = row().h_full().px(8.0).gap(3.0);
     let inputs = ports::Sidechains::new(window, track, body(whole) == CONTROLS);
     if path.can_play && path.instrument.is_none() {
-        chain = chain.child(opens(
+        let pick = opens(
             "instrument",
             "Instrument",
             "Instrument",
             Menu::Instrument,
             theme,
-        ));
+        );
+        chain = chain.child(crate::library::instrument(pick, window, track, theme));
     }
     let full: f32 = path
         .places
@@ -211,12 +216,17 @@ fn cards(
         let one = &devices[place.at];
         let size = Size::of(one, whole, tight);
         across += size.width + 3.;
-        chain = chain.child(device(window, place, one, size, &inputs, theme));
+        chain = chain
+            .child(device(window, place, one, size, &inputs, theme))
+            .children(crate::library::marker(window, track, place.at, theme));
     }
     if path.places.is_empty()
         && let Some(id) = path.layer
     {
         chain = chain.child(racks::empty(id, path.notes_only, theme));
+    }
+    if !path.notes_only {
+        chain = chain.children(crate::library::end(window, track, theme));
     }
     let chain = chain_scroll(chain, track);
     (chain, across)

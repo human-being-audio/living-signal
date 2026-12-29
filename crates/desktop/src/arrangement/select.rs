@@ -172,7 +172,7 @@ impl Window {
     }
 }
 
-fn new_clip(window: &mut Window, track: usize, at: Quarters, tx: &mut rune::Tx) {
+pub(crate) fn new_clip(window: &mut Window, track: usize, at: Quarters, tx: &mut rune::Tx) {
     let count = window.studio.project().clips.len();
     window.act(Command::Edit(Edit::NewClipAt { track, at }));
     if window.studio.project().clips.len() > count {

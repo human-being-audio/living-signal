@@ -19,6 +19,7 @@ use std::{cell::Cell, collections::HashSet};
 
 use edit::{moved, stretched, take};
 use select::Marquee;
+pub(crate) use select::new_clip;
 pub(crate) use thumbnail::clip_overview;
 use thumbnail::small_notes;
 
@@ -213,7 +214,12 @@ pub(crate) fn view(window: &Window, theme: &Theme) -> El {
                 .key(format!("row-{id}"))
                 .h(ROW)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
-                .child(header(window, index, away, theme))
+                .child(crate::library::track(
+                    header(window, index, away, theme),
+                    window,
+                    index,
+                    theme,
+                ))
                 .child(lane),
         );
         let turned = window.lanes_of(index).into_iter();
@@ -278,7 +284,10 @@ pub(crate) fn view(window: &Window, theme: &Theme) -> El {
         })
         .scroll_xy()
         .on_scroll_offset_state(seen::scroll)
-        .child(rows.child(head))
+        .child(
+            rows.children(crate::library::new_track(window, theme))
+                .child(head),
+        )
 }
 
 #[expect(clippy::cast_precision_loss, reason = "a place on screen")]
@@ -324,7 +333,7 @@ fn header(window: &Window, index: usize, away: bool, theme: &Theme) -> El {
         .grow(1.0);
     let paint = window.paint(Some(index), theme);
     let is_shown = window.stage == Stage::Edit || window.studio.listens_to(index).is_some();
-    let listens = is_shown.then(|| inputs::button(window, index, 24.0, theme));
+    let listens = is_shown.then(|| inputs::button(window, index, 24., theme));
     let line = row()
         .w_full()
         .h(ROW - SCOPE - 1.0)
@@ -339,12 +348,20 @@ fn header(window: &Window, index: usize, away: bool, theme: &Theme) -> El {
         .child(switch(window, Some(index), false, 24.0, theme))
         .child(switch(window, Some(index), true, 24.0, theme));
     let inside = HEADER - BAND - METER * 2.0 - 1.0;
+    let routing = (window.stage == Stage::Play)
+        .then(|| crate::grid::routing::strip_button(window, index, theme));
+    let scope_width = if routing.is_some() {
+        inside - crate::grid::routing::TOGGLE
+    } else {
+        inside
+    };
     let scope = window.scopes.view(
         Some(id.get()),
-        (inside, SCOPE),
+        (scope_width, SCOPE),
         (window.beats(), paint),
         theme,
     );
+    let scope = row().w(inside).h(SCOPE).children(routing).child(scope);
     crate::grid::gestures::track(
         row()
             .key(format!("track-{id}"))

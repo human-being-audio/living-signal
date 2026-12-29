@@ -16,6 +16,41 @@ impl Project {
         self.insert_track(self.tracks.len(), new);
     }
 
+    /// Use the same admission and identity rules as a drop on a
+    /// track. The plugin name comes from outside the song.
+    pub(super) fn device_track(
+        &mut self,
+        name: &str,
+        device: &crate::Device,
+        control: Option<&str>,
+        launcher: bool,
+    ) -> Result<(), &'static str> {
+        let at = self.tracks.len();
+        let mut name = super::one_line(name);
+        if name.is_empty() {
+            name = format!("Track {}", at + 1);
+        }
+        self.insert_track(
+            at,
+            Track {
+                name,
+                ..Track::default()
+            },
+        );
+        self.change_chain(
+            at,
+            &crate::Chain::Add {
+                at: 0,
+                device: device.clone(),
+                control: control.map(str::to_owned),
+            },
+        );
+        if launcher && self.scenes.is_empty() {
+            self.make(&super::Edit::AddScene)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn remove_scene(&mut self, row: usize) {
         if row >= self.scenes.len() {
             return;

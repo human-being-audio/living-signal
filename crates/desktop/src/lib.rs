@@ -22,6 +22,7 @@ mod glyph;
 mod grid;
 mod inputs;
 mod lane;
+mod library;
 mod meters;
 mod mixer;
 mod naming;

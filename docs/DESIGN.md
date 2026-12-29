@@ -174,7 +174,18 @@ a send in place if it has a lane or another send to the same return.
 If a track name includes the word `to`, give a screen reader the
 numbers of both tracks as well as their names for each send.
 
-Every return has a row of faders under the mixer, one for each track that could give it something. At the bottom, which is where they start, they give nothing and say nothing. Under those stands where each track goes, `Mix` or a group, as soon as any goes somewhere else, and always while editing. Pressing it lists what it can go into, and `New group`, which comes in front of the track. What would send a track round in a circle isn't in the list. Count sends, groups, sidechains and additional plugin outputs together, even while a plugin is missing. If the bass ducker listens to Drums, let Drums receive the bass only after that sidechain is disconnected. Groups and returns are tracks like any other, with devices, volume, mute and solo.
+Open `I/O` beside Mix for `MIDI From`, `Audio From`, `Monitor` and `Audio To`.
+The keys play one track, from all MIDI inputs and channels, as when
+pressing its name. Opening the controls leaves the keys where they were.
+`Sends` shows or hides the returns. With none yet it offers `New return`.
+Then the plus beside the first return adds another. In a short window
+bring the requested rows into view. Right-click a track and choose
+`Show inputs and sends` for both. On the Arrangement the same command,
+or `I/O` under the name, shows that track's path beside its devices.
+Use the same names, delay, faders and feedback exclusions in both views.
+Give tracks with the same name their numbers in destination lists.
+
+Every visible return has a row of faders under the mixer, one for each track that could give it something. At the bottom, which is where they start, they give nothing and say nothing. Above the volume faders stands where each track goes, `Mix` or a group, as soon as any goes somewhere else, and always while editing. Pressing it lists what it can go into, and `New group`, which comes in front of the track. What would send a track round in a circle isn't in the list. Count sends, groups, sidechains and additional plugin outputs together, even while a plugin is missing. If the bass ducker listens to Drums, let Drums receive the bass only after that sidechain is disconnected. Groups and returns are tracks like any other, with devices, volume, mute and solo.
 
 **Take lanes** belongs to the source clip in both views. Show the
 current comp and a row per pass, numbered from 1 in playing order.
@@ -219,10 +230,10 @@ The interval controls count from the start of the source.
 
 [How a comp works](proposals/comping.md).
 
-Under where a track goes stands what it listens to, `No input` or `Scarlett 1`, while editing or as soon as any track listens. On the Arrangement it is a microphone beside the name. Pressing it lists every channel that there is, alone and in pairs. There is no button to record: while the song plays, whatever comes in is recorded, and `Capture` keeps it like everything else that was played. Someone who has just sung something good doesn't have to have known it before.
+Above where a track goes stands what it listens to, `No input` or `Scarlett 1`, while editing or as soon as any track listens. On the Arrangement it is a microphone beside the name. Pressing it lists every channel that there is, alone and in pairs. There is no button to record: while the song plays, whatever comes in is recorded, and `Capture` keeps it like everything else that was played. Someone who has just sung something good doesn't have to have known it before.
 
 - **What listens can always be seen.** The transport says `Listening`, or shows a red dot and how long it has been recording, in every view. A line above the input of a track is as long as what comes in is loud, also while the song is stopped.
-- **Monitor** is a check box in the input menu once a track has an input. It starts off. When on, headphones appear beside the microphone or recording dot in either view. The menu gives the delay in milliseconds once both clocks are known. Clips play on and the player hears both through the track. The meter above the input still shows what comes in.
+- **Monitor** is a switch in the strip and a check box in the input menu once a track has an input. It starts off. Opening the controls leaves the current inputs alone. An audio input opens only when somebody chooses it. When on, headphones appear beside the microphone or recording dot in either view. The menu gives the delay in milliseconds once both clocks are known. Clips play on and the player hears both through the track. The meter above the input still shows what comes in.
 - **A recording grows where its clip will be**, in the color of its track and in time with the song, also if that track is muted. In a loop each pass begins a new one.
 
 The names of a track's devices stand under its mixer strip, and those of the whole mix under its own. Pressing them opens the chain at the bottom of the window, in the order the sound goes through it, each device with what it delays. An instrument is always first, and a track can do without one. Controls and pads stay with their device when it moves, and go when it goes. A change that can't be played, such as two tracks listening to each other in a circle, doesn't happen, and the transport says why.
@@ -266,7 +277,33 @@ on the receiving track would have the same label, give each its
 place in the list. Two missing plugins can have the same output.
 
 
-Plugins are in the same lists as our own devices, which come first. Each has its maker beside its name, and its format only if the same plugin is there as CLAP and as VST3: `Pro-Q 4` by `FabFilter CLAP` and by `FabFilter VST3`. Any that still read the same are numbered. Typing narrows the list down, by format too, and `Return` takes the first that fits. Of a long list only the first 200 are drawn, and the line after them says how many more fit: `1804 more`. A plugin says `Starting`, `Missing` or `Start again` where others say what they delay. While it doesn't run, an effect lets the sound through and an instrument is silent. It keeps its name and everything that it remembers either way. If the ports in the song don't match the plugin, use the same rule as for a missing device. Say which connections cannot be heard, on export as well as in the window. A change to the active ports waits for the current settings. If a plugin doesn't answer, say so and leave the song and its Undo where they were. Files that turned out to be no working plugin are at the end of the list by their whole file name, with the reason, above `Find plugins again`. They have to fit what was typed as well.
+The **Device browser** sits beside the Launcher or Arrangement.
+Use the panel button left of Play, Option-Command-B (Ctrl-Alt-B
+on Windows and Linux) or **Choose an instrument** in an empty song.
+From **New device**, **Browse instruments and effects** keeps the
+words already typed. With the browser open, Command-F focuses
+the device search. Without it, Command-F still finds sounds.
+A click or moving focus to a result selects it. Tab, Shift-Tab and
+screen reader focus update the actions below without loading anything.
+Focus on a filter or a heading leaves the choice alone. After an edit,
+return focus to the same result if it is still there, or to search if
+it has gone. Return or a double-click acts on the destination
+shown beside the results. A new instrument track and, in an empty
+Launcher, its first scene are one edit. Leave playback, editors
+and inputs alone. On that instrument **New clip** opens a bar in
+the first scene or at the Arrangement start marker. Show format,
+role and maker in the browser, including for single-format plugins. A rehearsal
+without a host says so and cannot offer a rescan. See
+[starting with a device](proposals/device-browser.md).
+
+While the focus is in the device browser, editing keys belong there.
+Keep the notes, selected clips and edit grid as they are. Tab moves
+between controls. Escape from a result returns to search. Escape
+from search, a filter, a maker or an action closes just the browser.
+Space types a space in search and plays or stops elsewhere. A click
+back in the roll or Arrangement restores its shortcuts immediately.
+
+In the compact chain choosers, plugins are in the same lists as our own devices, which come first. Each has its maker beside its name, and its format only if the same plugin is there as CLAP and as VST3: `Pro-Q 4` by `FabFilter CLAP` and by `FabFilter VST3`. Any that still read the same are numbered. Typing narrows the list down, by format too, and `Return` takes the first that fits. Of a long list only the first 200 are drawn, and the line after them says how many more fit: `1804 more`. A plugin says `Starting`, `Missing` or `Start again` where others say what they delay. While it doesn't run, an effect lets the sound through and an instrument is silent. It keeps its name and everything that it remembers either way. If the ports in the song don't match the plugin, use the same rule as for a missing device. Say which connections cannot be heard, on export as well as in the window. A change to the active ports waits for the current settings. If a plugin doesn't answer, say so and leave the song and its Undo where they were. Files that turned out to be no working plugin are at the end of the list by their whole file name, with the reason, above `Find plugins again`. They have to fit what was typed as well.
 
 The plugin's own state is saved with the song. A change of that state
 has no separate step to undo. To record a knob, first add a lane with

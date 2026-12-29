@@ -17,6 +17,7 @@ mod editing;
 mod follow;
 mod groove;
 mod inputs;
+mod library;
 mod metronome;
 mod mix_lanes;
 mod mixing;
@@ -31,6 +32,7 @@ mod piano_roll;
 mod plugins;
 mod ports;
 mod racks;
+mod routing;
 #[cfg(not(target_family = "wasm"))]
 mod sounds;
 mod sources;

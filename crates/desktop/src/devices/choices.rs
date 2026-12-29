@@ -27,7 +27,7 @@ const ECHOES: [&str; 9] = ["1/4", "1/3", "1/2", "2/3", "3/4", "1", "3/2", "2", "
 const SEARCH: &str = "search";
 
 /// How many devices are drawn at once. Whoever wants another one types.
-const ROWS: usize = 200;
+pub(crate) const ROWS: usize = 200;
 
 /// Something that can be chosen from a list.
 struct Choice {
@@ -461,11 +461,7 @@ impl Window {
 fn monitor(window: &Window, track: usize, theme: &Theme) -> El {
     let on = window.studio.is_monitoring(track);
     let color = if on { theme.text } else { theme.quiet };
-    let mut state = String::from(if on { "On" } else { "Off" });
-    if on && let Some(delay) = window.monitor_delay(track) {
-        state.push_str(" · ");
-        state.push_str(&delay.detail());
-    }
+    let state = window.monitor_state(track);
     button("monitor", "Monitor", theme)
         .role("menuitemcheckbox")
         .checked(on)
@@ -517,14 +513,19 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         Menu::Color(track) => (format!("hue-{}", window.track_id(track)), "Colors"),
     };
     // Devices are at the bottom of the window, and the transport is at the top.
-    let is_above = matches!(menu, Menu::Input(_)) && window.showing == Showing::Arrangement;
+    let is_above = matches!(menu, Menu::Input(track) if !crate::grid::routing::shows(window, track))
+        && window.showing == Showing::Arrangement;
     let side = if is_above || matches!(menu, Menu::Signature | Menu::Color(_)) {
         Side::Bottom
     } else {
         Side::Top
     };
     let mut whole = list("choices", &under, (side, Align::Start), theme)
-        .max_h(300.0)
+        .max_h(if matches!(menu, Menu::Add | Menu::Instrument) {
+            328.
+        } else {
+            300.0
+        })
         .modal(true, |window: &mut Window| window.menu = None);
     let Choices { shown, more } = window.choices(menu);
     // It stays in sight while the rest is scrolled.
@@ -551,6 +552,9 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         let Choice { on, .. } = choice;
         let is_alone = choice.beside.is_empty();
         let beside = (!is_alone).then(|| word(&choice.beside.join(" "), theme));
+        let title = choice
+            .track
+            .map_or(choice.name.as_str(), |i| window.labels.tracks[i].as_str());
         let item = button(&format!("choice-{index}"), &choice.whole(window), theme)
             .role("menuitemradio")
             .checked(on)
@@ -559,11 +563,7 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
             .gap(12.0)
             .fill(if on { theme.on } else { theme.control })
             .children(choice.hue.map(|hue| swatch(hue, theme)))
-            .child(
-                text(choice.name.as_str())
-                    .font(theme::label())
-                    .color(theme.text),
-            )
+            .child(text(title).font(theme::label()).color(theme.text))
             .child(el().grow(1.0))
             .children(beside)
             .on_press(move |window: &mut Window, tx: &mut Tx| {
@@ -578,7 +578,9 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
     if matches!(menu, Menu::Add | Menu::Instrument | Menu::Voice(_)) {
         rows = rows.children(given_up(window, theme));
     }
-    whole.children(search).child(rows)
+    let browser =
+        matches!(menu, Menu::Add | Menu::Instrument).then(|| crate::library::browse(theme));
+    whole.children(search).child(rows).children(browser)
 }
 
 /// A line of a list with nothing to choose.
@@ -588,16 +590,16 @@ pub(super) fn line() -> El {
 }
 
 /// The words that somebody looks for, in small letters.
-struct Search(Vec<String>);
+pub(crate) struct Search(Vec<String>);
 
 impl Search {
-    fn of(typed: &str) -> Self {
+    pub(crate) fn of(typed: &str) -> Self {
         let words = typed.split_whitespace();
         Self(words.map(str::to_lowercase).collect())
     }
 
     /// Whether every word is somewhere in these.
-    fn fits(&self, parts: &[&str]) -> bool {
+    pub(crate) fn fits(&self, parts: &[&str]) -> bool {
         // This is asked for thousands of plugins each time the list is drawn.
         self.0.is_empty() || {
             let whole = parts.join(" ").to_lowercase();
@@ -650,14 +652,20 @@ fn given_up(window: &Window, theme: &Theme) -> Vec<El> {
             .child(el().grow(1.0))
             .child(word(&why, theme))
     });
-    let again = button("find-plugins", "Find plugins again", theme)
+    if !window.studio.hosts_plugins() {
+        return given_up.collect();
+    }
+    let scanning = window.studio.finding_plugins();
+    let action = if scanning {
+        "Finding plugins…"
+    } else {
+        "Find plugins again"
+    };
+    let again = button("find-plugins", action, theme)
+        .disabled(scanning)
         .w_full()
         .justify_start()
-        .child(
-            text("Find plugins again")
-                .font(theme::label())
-                .color(theme.text),
-        )
+        .child(text(action).font(theme::label()).color(theme.text))
         .on_press(|window: &mut Window| window.act(Command::FindPlugins));
     given_up.chain([again]).collect()
 }

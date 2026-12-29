@@ -4,7 +4,7 @@
 use std::{collections::HashMap, time::Instant};
 
 use project::Mix;
-use rune::{Cursor, El, Live, LiveText, Pixels, el, row, text};
+use rune::{Cursor, El, Live, LiveText, Pixels, Tx, el, row, text};
 use studio::{Choice, Studio, clock};
 use timing::Quarters;
 
@@ -253,6 +253,17 @@ impl Window {
         let tracks = self.studio.project().tracks.iter().enumerate();
         tracks.filter_map(|(index, track)| Some((track.name.as_str(), self.monitor_delay(index)?)))
     }
+
+    /// The menu and the strip report the same monitoring delay.
+    pub(crate) fn monitor_state(&self, track: usize) -> String {
+        let on = self.studio.is_monitoring(track);
+        let mut state = String::from(if on { "On" } else { "Off" });
+        if on && let Some(delay) = self.monitor_delay(track) {
+            state.push_str(" · ");
+            state.push_str(&delay.detail());
+        }
+        state
+    }
 }
 
 /// What a track listens to. Pressing it lists what there is.
@@ -293,14 +304,23 @@ pub(crate) fn button(window: &Window, index: usize, width: f32, theme: &Theme) -
             .fill(window.paint(Some(index), theme).signal)
     });
     let is_wide = width > 60.0;
+    // Keep the microphone beside the track while its wide selector is
+    // open below. The two buttons have different keys and one menu.
+    let twin = !is_wide && crate::grid::routing::shows(window, index);
     let key = format!("input-{}", window.track_id(index));
-    let mut button = small(
-        &key,
-        &format!("{} input", window.labels.tracks[index]),
-        icon,
-        theme,
-    )
-    .gap(6.0);
+    let label = format!("{} input", window.labels.tracks[index]);
+    let mut button = if twin {
+        small(
+            &format!("show-{key}"),
+            &format!("Show {label}"),
+            icon,
+            theme,
+        )
+    } else {
+        small(&key, &label, icon, theme)
+    }
+    .press_on_return()
+    .gap(6.);
     if let Some(monitor) = monitor {
         button = if is_wide {
             button.px(5.0).gap(4.0)
@@ -315,7 +335,12 @@ pub(crate) fn button(window: &Window, index: usize, width: f32, theme: &Theme) -
         .children(level)
         .a11y_value(said.as_str())
         .expanded(window.menu == Some(Menu::Input(index)))
-        .on_press(move |window: &mut Window| window.show_inputs(index))
+        .on_press(move |window: &mut Window, tx: &mut Tx| {
+            if twin {
+                tx.scroll_into_view(key.clone());
+            }
+            window.show_inputs(index);
+        })
 }
 
 /// Whether the inputs of the tracks have a row in the Launcher.

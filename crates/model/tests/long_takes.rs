@@ -180,3 +180,70 @@ fn repeated_notes_still_exhaust_each_separate_allowance() {
         SongError::OutOfRange
     );
 }
+
+fn sounds(clip: Clip, count: u32) -> Clip {
+    let cuts = (0..count).map(|i| model::Cut {
+        sound: 45 + u64::from(i),
+        from: 901 + i64::from(i),
+        at: q(i),
+        length: Some(q(5)),
+        offset: Quarters::new(1, 4).expect("phase"),
+        ..model::Cut::default()
+    });
+    clip.with_cuts(cuts.collect()).expect("overhanging sounds")
+}
+
+#[test]
+fn a_cut_in_every_bar_still_leaves_twenty_minutes_of_independent_turns() {
+    let clip = sounds(pattern(16, 1), 1);
+    // Adding a sound must leave every specified draw alone.
+    for (tracks, shared, expected) in [
+        (16, true, (6800, 47_321_152)),
+        (16, false, (6940, 48_046_450)),
+        (64, true, (27_200, 757_220_608)),
+        (64, false, (27_644, 768_024_072)),
+    ] {
+        let (song, live) = launch(&clip, tracks, shared);
+        let take = live.take(&song, q(3480)).unwrap();
+        assert_eq!(hits(&take, 870), expected);
+        assert_eq!(take.near_take_limit(), tracks == 64);
+        for line in 0..take.track_count() {
+            for place in take.track(line) {
+                assert_eq!(take.clip(place.clip).unwrap().cuts(), clip.cuts());
+            }
+        }
+    }
+}
+
+#[test]
+fn every_sound_costs_an_inspection_even_when_the_same_notes_play() {
+    for (tracks, cuts, warn, last) in [(16, 1, 2731, 3640), (64, 1, 683, 910), (64, 4, 586, 780)] {
+        let clip = sounds(pattern(16, 1), cuts);
+        let (song, live) = launch(&clip, tracks, true);
+        for (bars, near) in [(warn - 1, false), (warn, true), (last, true)] {
+            let take = live.take(&song, q(4 * bars)).unwrap();
+            assert_eq!(
+                take.near_take_limit(),
+                near,
+                "{tracks} tracks and {cuts} cuts at {bars}"
+            );
+            assert_eq!(take.track(0).len(), bars as usize);
+        }
+        assert_eq!(
+            live.take(&song, q(4 * (last + 1))).unwrap_err(),
+            SongError::OutOfRange
+        );
+    }
+}
+
+#[test]
+fn the_first_copy_of_each_selection_also_accounts_for_its_cut() {
+    // The same distinct selections as in the 64-draw check above.
+    // 992 turns cost 65,472. Omitting the cuts would let 994 fit.
+    let (song, live) = launch(&sounds(pattern(64, 64), 1), 2, true);
+    assert_eq!(
+        live.take(&song, q(4 * 497)).unwrap_err(),
+        SongError::OutOfRange
+    );
+    assert_eq!(live.take(&song, q(4 * 496)).unwrap().track(1).len(), 496);
+}

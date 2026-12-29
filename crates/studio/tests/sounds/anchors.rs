@@ -515,17 +515,7 @@ fn the_live_checkpoint_keeps_a_launch_that_undo_has_just_removed() {
     tick(&mut s, &room, 480);
     assert!(s.is_playing());
     assert!(s.settle(), "{:?}", s.problem());
-    // Read only what was on disk before Stop.
-    for entry in fs::read_dir(&vault.0).unwrap() {
-        let file = entry.unwrap();
-        if file
-            .path()
-            .extension()
-            .is_some_and(|ext| ext == "kept" || ext == "take")
-        {
-            fs::copy(file.path(), snapshot.0.join(file.file_name())).unwrap();
-        }
-    }
+    vault.snapshot(&snapshot).unwrap();
     drop(s);
     let saved = Vault::open(&snapshot.0).unwrap();
     let lost = saved.lost().pop().expect("a live checkpoint");

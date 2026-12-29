@@ -294,8 +294,8 @@ Count a turn and every candidate note and sound cut, including a miss
 or a silent turn. Inspect at most 65,536 units per track and 1,048,576
 in all. Also keep the shared limit of 65,536 turns and newly realised
 candidates. A turn always costs one here. Only within one placement
-and one unchanged version may a complete turn of up to 64 notes,
-without sound cuts, reuse its immutable notes. Decide every note
+and one unchanged version may a complete turn of up to 64 notes
+reuse its immutable notes and sound cuts. Decide every note
 again with the same frame edges and visit count as playback. Use the
 exact set of survivors, including the empty set. Charge all candidates
 on the first occurrence of each result, even the notes that missed.
@@ -313,6 +313,22 @@ record and report the failure. The example
 [`chance_take`](../crates/model/examples/chance_take.rs) exercises both
 old boundaries and the full set. See the
 [checkpoint measurements](proposals/takes.md#keeping-a-long-performance-with-chance).
+
+**A sound on the same clip (LIV-150).** A draw changes notes only.
+Share cuts together with their file positions. Count every cut on
+every inspection and charge the first copy of each distinct result
+for all its notes and cuts. Keep the placement and its phase separate.
+Correct the start of each sound for a loop return afterwards, on its
+own copy. The same applies to the other side of a crossfade. Extra
+fields still cost their full amount on every written turn.
+
+One cut per bar in the same 64-track set costs 55,680 × 18 =
+1,002,240 inspections and at most 55,680 + 128 × 17 = 57,856 shared
+units. At 16 tracks warn by bar 2,731 and refuse 3,641. At 64 tracks
+warn by 683 and refuse 911. Four cuts instead need 21 inspections
+per bar and track. Then 64 tracks fit 780 bars and refuse 781.
+[Long takes](../crates/model/tests/long_takes.rs) checks both sides
+of those boundaries and the notes and cuts of the 20-minute set.
 
 The warning belongs to the run whose checkpoint was verified. Include
 the work of unpacking fields on notes and sound cuts, including both

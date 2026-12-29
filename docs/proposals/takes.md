@@ -343,3 +343,32 @@ queueing, measuring the separate song text and running audio. The
 fields ran out long before the file was full. Without them all four
 870-bar runs wrote successfully. A separate recovery test varies the
 file limit on identical music to check the warning from bytes alone.
+
+**One sound in every bar (LIV-150).** Adding a single sound to
+the same sixteen notes used to make Capture stop at 56 bars on 64
+tracks. All four versions now reach 870 bars. The first note of
+each bar has an even chance. A hit leaves all sixteen notes.
+The [capacity tests](../../crates/model/tests/long_takes.rs) count
+the hits and check where they fell, with and without the sound.
+
+Measured once per case on a Mac in an optimised build. Launch at
+174 BPM and 48 kHz with an imported 8,000-frame test file. Each track
+either launches the same clip or has its own copy. Time runs from
+making the take through writing and checking the recovery record.
+It excludes playback, waiting in a queue, writing the separate song
+text and reopening. Sizes are in bytes.
+
+| Tracks | Source | Hits | Song text | Recovery record | Time |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 16 | Same | 6,800 | 31,244,642 | 3,598,995 | 251 ms |
+| 16 | Separate | 6,940 | 31,292,907 | 3,627,135 | 237 ms |
+| 64 | Same | 27,200 | 125,003,330 | 14,415,651 | 969 ms |
+| 64 | Separate | 27,644 | 125,189,771 | 14,533,839 | 955 ms |
+
+All four records reopened. Capture kept the sound and the counted
+hits. Undo removed the placements. Four cuts per bar on 64 tracks
+still shorten the set to 780 bars. The [timing rule](../timing.md)
+gives the cost. The [loop test](../../crates/headless/tests/sounds/anchors.rs)
+compares the live mix with the reopened mix and stem over five turns,
+with a beat map and a reversed sound in a crossfade. No listening
+test or physical input was involved.

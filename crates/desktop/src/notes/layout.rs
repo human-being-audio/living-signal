@@ -36,7 +36,7 @@ impl Cells {
         ) {
             return None;
         }
-        let open = w.open.as_ref()?;
+        let open = w.open.as_ref().or(w.behind.as_deref())?;
         open.launch?;
         let song = w.studio.project();
         Some(Self {
@@ -46,7 +46,9 @@ impl Cells {
     }
 
     pub(crate) fn follow(self, w: &mut Window) {
-        let Some(open) = &mut w.open else { return };
+        let Some(open) = w.open.as_mut().or(w.behind.as_deref_mut()) else {
+            return;
+        };
         let Some(from) = &mut open.launch else { return };
         let song = w.studio.project();
         if song.clips.get(open.clip).is_none_or(|c| c.id != self.clip) {
@@ -130,14 +132,18 @@ impl Window {
         if self
             .open
             .as_ref()
+            .or(self.behind.as_deref())
             .is_some_and(|o| o.launch.is_some() && o.slot(self).is_none())
         {
-            self.open = None;
+            (self.open, self.behind) = (None, None);
         }
     }
 
     pub(crate) fn leave_expanded(&mut self) {
         self.open.take_if(|o| o.expanded);
+        if let Some(o) = &mut self.behind {
+            o.expanded = false;
+        }
     }
 }
 
@@ -152,6 +158,8 @@ pub(super) fn close(w: &mut Window, tx: &mut Tx) {
                     && !w.gestures.live
                     && open.launch.is_some_and(|l| !l.trigger);
                 tx.focus(if body { format!("select-{key}") } else { key }, true);
+            } else if let Some(t) = open.track(w) {
+                tx.focus(format!("chain-{}", w.track_id(t)), true);
             }
         }
         Showing::Arrangement => {
@@ -159,6 +167,8 @@ pub(super) fn close(w: &mut Window, tx: &mut Tx) {
                 && let Some(id) = open.sources.placement(clip.id)
             {
                 tx.focus(format!("placed-{id}"), true);
+            } else if let Some(t) = open.track(w) {
+                tx.focus(format!("io-{}", w.track_id(t)), true);
             }
         }
     }
@@ -239,7 +249,7 @@ impl Tools {
         let tools = match self {
             Self::Column => 0.,
             Self::Dock => DOCK,
-            Self::Bar if !c.sounds.is_empty() && width < 1340. => 2. * super::TOP,
+            Self::Bar if super::tools::two_rows(c, width) => 2. * super::TOP,
             Self::Bar => super::TOP,
         };
         let grid = if self == Self::Bar {

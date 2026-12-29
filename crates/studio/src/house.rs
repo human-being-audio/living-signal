@@ -225,6 +225,10 @@ impl Show {
             }
             Ask::End => {}
             ask => {
+                // Remember it for the next run as well as the current one.
+                if let Ask::KeepIn(line) = &ask {
+                    self.keeper = Some(line.clone());
+                }
                 if let Some(on) = &mut self.on {
                     on.answer(ask);
                 }

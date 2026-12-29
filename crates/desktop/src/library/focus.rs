@@ -106,7 +106,9 @@ impl Window {
             return;
         }
         let id = b.at.filter(|&i| b.visible(i)).map(|at| b.pick().row(at));
-        if old.at.is_some() && id.is_none() {
+        if (old.at.is_some() && id.is_none())
+            || (old.at.is_none() && id.is_some() && focus == old.drop_track())
+        {
             tx.focus(SEARCH, true);
             return;
         }

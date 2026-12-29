@@ -76,6 +76,7 @@ pub(crate) enum Keep {
         project: Box<Project>,
         base: Option<Arc<Project>>,
         path: Option<PathBuf>,
+        revision: Option<project::SongRevision>,
         unsaved: bool,
         /// Where its sounds came from.
         sounds: BTreeMap<String, PathBuf>,
@@ -114,6 +115,7 @@ pub(crate) enum Keep {
 pub(crate) struct Report {
     pub(crate) warning: Option<u64>,
     pub(crate) result: Result<(), String>,
+    pub(crate) cleanup: Option<&'static str>,
 }
 
 /// Writes unsaved work down on a thread of its own, because a disk can take its
@@ -142,14 +144,15 @@ impl Keeper {
                 let done = work.write(&mut vault);
                 let end = match &done {
                     Ok(record) => {
-                        work.forget_retired();
-                        work.forget_takes(&vault);
+                        work.retire(&vault, next != Next::More);
                         Report {
+                            cleanup: work.cleanup,
                             warning: record.warning,
                             result: work.left_out(),
                         }
                     }
                     Err(error) => Report {
+                        cleanup: work.cleanup,
                         warning: None,
                         result: Err(error.to_string()),
                     },
@@ -192,15 +195,19 @@ impl Keeper {
     pub(crate) fn ended(&self) -> Option<Report> {
         self.ends.try_iter().last()
     }
+
+    pub(crate) fn finish(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            self.keep(Keep::Done);
+            let _panicked = thread.join();
+        }
+    }
 }
 
 impl Drop for Keeper {
     /// Whatever has been said is written down before this returns.
     fn drop(&mut self) {
-        self.keep(Keep::Done);
-        if let Some(thread) = self.thread.take() {
-            let _panicked = thread.join();
-        }
+        self.finish();
     }
 }
 
@@ -238,6 +245,8 @@ struct Work {
     earlier: Vec<Vault>,
     protected: HashSet<PathBuf>,
     protected_takes: HashSet<Id>,
+    review: bool,
+    cleanup: Option<&'static str>,
 }
 
 /// What to do once something has been taken in.
@@ -257,6 +266,7 @@ impl Work {
                 project,
                 base,
                 path,
+                revision,
                 unsaved,
                 sounds,
                 takes,
@@ -265,6 +275,7 @@ impl Work {
                 self.song = Arc::new(SongCopy {
                     project: Some(*project),
                     path,
+                    revision,
                     sounds,
                 });
                 self.unsaved = unsaved;
@@ -303,6 +314,8 @@ impl Work {
     fn wait_for(&mut self, takes: Waiting) {
         self.filed
             .extend(takes.all.iter().map(|take| take.label.id));
+        // Check a new Discard or Redo now, while Undo still owns it.
+        self.review |= takes.discarded > self.takes.discarded;
         self.takes = takes;
     }
 
@@ -395,9 +408,50 @@ impl Work {
 
     /// Called only after replacing or removing the previous copy. A failed
     /// write leaves both it and all of its files in place for the next try.
-    fn forget_retired(&mut self) {
+    fn retire(&mut self, vault: &Vault, retry: bool) {
+        const UNCHECKED: &str =
+            "Private files may stay on disk. A recovery record can’t be checked.";
+        const LEFT: &str = "Private files are still on disk. They couldn’t be removed.";
+        let waiting: HashSet<_> = self.takes.all.iter().map(|take| take.label.id).collect();
+        self.unwritable.retain(|id, _| waiting.contains(id));
+        self.without_passes.retain(|id| waiting.contains(id));
+        self.only_take.retain(|id, _| waiting.contains(id));
+        let review = std::mem::take(&mut self.review);
+        let nothing_due = self.retired.is_empty() && self.filed.len() == waiting.len();
+        if nothing_due && self.takes.discarded == 0 {
+            self.cleanup = None;
+            return;
+        }
+        // A failed check might involve large files. Tidy the take state
+        // as usual, but wait for an explicit retry before scanning again.
+        if self.cleanup.is_some() && !review && !retry {
+            return;
+        }
+        if nothing_due {
+            if review || self.cleanup.is_some() {
+                self.cleanup = (!vault.can_check_files()).then_some(UNCHECKED);
+            }
+            return;
+        }
+        let files = self.retired.iter().filter(|p| !self.protected.contains(*p));
+        let ended = self
+            .filed
+            .difference(&waiting)
+            .filter(|id| !self.protected_takes.contains(*id));
+        let Some((files, ended)) =
+            vault.unshared(files.cloned().collect(), ended.copied().collect())
+        else {
+            self.cleanup = Some(UNCHECKED);
+            return;
+        };
+        let mut failed = false;
+        self.filed.retain(|id| {
+            let stays = ended.contains(id) && vault.forget_take(*id).is_err();
+            failed |= stays;
+            waiting.contains(id) || stays
+        });
         self.retired.retain(|path| {
-            if self.protected.contains(path) {
+            if !files.contains(path) {
                 return false;
             }
             if self
@@ -413,20 +467,11 @@ impl Work {
             } else {
                 std::fs::remove_file(path)
             };
-            removed.is_err_and(|error| error.kind() != ErrorKind::NotFound)
+            let stays = removed.is_err_and(|error| error.kind() != ErrorKind::NotFound);
+            failed |= stays;
+            stays
         });
-    }
-
-    /// The same for the files of takes that nobody wants any more.
-    fn forget_takes(&mut self, vault: &Vault) {
-        let waiting: HashSet<_> = self.takes.all.iter().map(|take| take.label.id).collect();
-        self.unwritable.retain(|id, _| waiting.contains(id));
-        self.without_passes.retain(|id| waiting.contains(id));
-        self.only_take.retain(|id, _| waiting.contains(id));
-        self.filed.retain(|id| {
-            waiting.contains(id)
-                || !self.protected_takes.contains(id) && vault.forget_take(*id).is_err()
-        });
+        self.cleanup = failed.then_some(LEFT);
     }
 
     /// Everything else is kept, but somebody has to know.
@@ -486,6 +531,7 @@ impl Work {
         Ok(Some((
             Unsaved {
                 path: self.song.path.clone(),
+                revision: self.song.revision.clone(),
                 project,
                 before,
                 take,

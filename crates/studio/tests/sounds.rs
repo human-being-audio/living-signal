@@ -419,7 +419,7 @@ fn work_that_was_lost_comes_back_with_its_sounds() {
     let lost = ours.lost().into_iter().next().unwrap().read().unwrap();
 
     let (mut studio, room) = self::studio(empty());
-    studio.recover(lost);
+    studio.recover(lost).expect("fresh studio");
     read(&mut studio);
     assert_eq!(studio.problem(), None);
     studio.act(Command::Play);
@@ -557,6 +557,9 @@ fn preparing_a_speed_preview_does_not_edit_the_song_or_replace_its_playback_view
     assert_eq!(studio.undo_name(), Some("Add sound"));
 }
 
+#[path = "sounds/chance.rs"]
+mod chance;
+
 #[path = "sounds/speed.rs"]
 mod speed;
 
@@ -571,104 +574,59 @@ mod computer;
 #[path = "sounds/sampler.rs"]
 mod sampler;
 
-// Two tracks with 768 complete turns apiece. Keeping every candidate on
-// each turn used to require 82,944 units. No input or output device.
 #[test]
-fn a_long_mixed_launch_can_be_recovered_edited_and_undone_one_turn_at_a_time() {
-    let folder = Folder::new("mixed-chance");
-    let vault = Folder::new("mixed-chance-vault");
-    let (path, _) = folder.noise("sound.wav", 93, 700);
-    let (mut first, room) = studio(empty());
-    first.keep_in(Vault::open(&vault.0).unwrap());
-    for clip in 0..2 {
-        add(
-            &mut first,
-            &path,
-            Onto::Slot {
-                track: clip,
-                row: 0,
-            },
-        );
-        first.act(Command::Edit(Edit::Length {
-            clip,
-            length: q(1, 64),
-        }));
-        let add = (0..52)
-            .map(|i| project::Note {
-                at: q(i, 3328),
-                length: q(1, 3328),
-                key: 36,
-                chance: if i == 0 { 500 } else { 1000 },
-                ..project::Note::default()
-            })
-            .collect();
-        first.act(Command::Edit(Edit::Notes {
-            clip,
-            remove: vec![],
-            add,
-        }));
-        assert_eq!(first.project().clips[clip].notes.len(), 52);
-        assert_eq!(first.problem(), None);
-    }
-    first.act(Command::Perform(studio::Gesture::LaunchScene(0)));
-    room.wait(3 * 96_000 + 12_032);
-    first.look();
-    assert!(first.is_playing());
-    assert!(first.settle(), "{:?}", first.problem());
+fn a_recovered_copy_keeps_its_relative_sounds_even_when_the_song_file_has_gone() {
+    let (from, to, copy) = (
+        Folder::new("voice"),
+        Folder::new("unsaved"),
+        Folder::new("copied"),
+    );
+    let (path, noise) = from.noise("Vocal.wav", 3, 30_000);
+    let song = to.0.join("Gone.song");
+    let copy_path = copy.0.join("New.song");
+    let vault = || Vault::open(&to.0.join("vault")).expect("vault");
+    let (mut first, _) = studio(empty());
+    add(&mut first, &path, START);
+    first.act(Command::SaveAs(song.clone()));
+    read(&mut first);
     assert_eq!(first.problem(), None);
-    assert!(room.heard().iter().any(|pair| pair[0].abs() > 0.1));
-    let snapshot = Folder::new("mixed-chance-snapshot");
-    vault.snapshot(&snapshot).unwrap();
-    drop(first);
+    first.close();
+    fs::remove_file(path).unwrap();
 
-    let saved = Vault::open(&snapshot.0).unwrap();
-    let lost = saved.lost().pop().expect("a live checkpoint");
-    let (mut next, _) = studio(empty());
-    next.resume(lost, saved);
-    read(&mut next);
+    let (mut second, _) = studio(empty());
+    second.keep_in(vault());
+    second.act(Command::Open(song.clone()));
+    read(&mut second);
+    second.act(Command::Tempo(q(139, 1)));
+    second.close();
+    fs::rename(&song, to.0.join("Moved.song")).unwrap();
+
+    let (mut recovered, _) = studio(empty());
+    let lost = vault().lost().pop().unwrap();
+    recovered.resume(lost, vault());
+    read(&mut recovered);
+    assert_eq!(recovered.path(), None);
+    assert!(recovered.is_unsaved());
+    assert!(recovered.problems().any(|p| p.contains("Save As")));
+    let cut = recovered.project().clips[0].sounds[0].clone();
     assert!(
-        next.can_capture(),
-        "{:?}",
-        next.problems().collect::<Vec<_>>()
+        matches!(recovered.reading(&cut), Some(Reading::Ready(sound)) if sound.whole().unwrap() == noise)
     );
-    next.act(Command::Capture);
-    read(&mut next);
-    assert_eq!(next.problem(), None);
-    assert_eq!(next.undo_name(), Some("Capture"));
-    let captured = next.project().clone();
-    for (i, track) in captured.tracks.iter().enumerate() {
-        assert!(track.placements.len() >= 768);
-        for p in &track.placements {
-            let turn = &captured.clips[p.clip as usize];
-            assert_eq!(turn.sounds, captured.clips[i].sounds);
-            assert!(turn.notes.iter().all(|n| n.chance == 1000));
-        }
-    }
-    let index = |i: usize| captured.tracks[0].placements[i].clip as usize;
-    let first = index(0);
-    let again = (1..768)
-        .map(index)
-        .find(|&i| captured.clips[i].notes == captured.clips[first].notes)
-        .unwrap();
-    assert_ne!(first, again);
-    let n = &captured.clips[first].notes[1];
-    next.act(Command::Edit(Edit::Notes {
-        clip: first,
-        remove: vec![n.number],
-        add: vec![],
-    }));
-    assert_eq!(
-        next.project().clips[first].notes.len() + 1,
-        captured.clips[first].notes.len()
-    );
-    assert_eq!(next.project().clips[again], captured.clips[again]);
-    next.act(Command::Undo);
-    assert_eq!(next.project(), &captured);
-    next.act(Command::Undo);
+    recovered.act(Command::Save);
+    assert!(!song.exists());
+    recovered.act(Command::SaveAs(copy_path.clone()));
+    read(&mut recovered);
+    assert_eq!(recovered.problem(), None);
+    assert_eq!(recovered.path(), Some(&*copy_path));
+    recovered.close();
+    drop(to);
+
+    let (mut reopened, _) = studio(empty());
+    reopened.act(Command::Open(copy_path));
+    read(&mut reopened);
+    assert_eq!(reopened.project().speed, q(139, 1));
+    let cut = &reopened.project().clips[0].sounds[0];
     assert!(
-        next.project()
-            .tracks
-            .iter()
-            .all(|t| t.placements.is_empty())
+        matches!(reopened.reading(cut), Some(Reading::Ready(sound)) if sound.whole().unwrap() == noise)
     );
 }

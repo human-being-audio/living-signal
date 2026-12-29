@@ -397,3 +397,83 @@ fn the_device_does_not_choose_between_two_plugin_inputs() {
         "Always on · Stereo · Nothing"
     );
 }
+
+const SIDE: &str = "Sidechain on Kit 1";
+
+fn sidechain() -> (Desk, Understudies) {
+    let (mut d, rack) = offer(song());
+    d.click("Devices of Body");
+    assert!(
+        d.screen
+            .accessibility_action_by_role("button", SIDE, rune::a11y::Action::Focus, None)
+            .unwrap_or(false)
+    );
+    d.screen.frame(0.);
+    assert!(d.get(SIDE).focused);
+    (d, rack)
+}
+
+#[test]
+fn the_sidechain_chooser_opens_on_return_and_gives_the_keys_back() {
+    let (mut d, _) = sidechain();
+    let step = d.screen.state.studio.undo_step();
+    enter(&mut d);
+    assert!(d.get(KEY).focused);
+    back(&mut d);
+    assert!(d.get(SIDE).focused);
+    assert_eq!(d.screen.state.studio.undo_step(), step);
+    assert!(!d.screen.state.studio.is_playing());
+}
+
+#[test]
+fn a_disappearing_sidechain_action_leaves_the_keys_on_its_card() {
+    let (mut d, rack) = sidechain();
+    let before = d.screen.state.studio.project().clone();
+    rack.set(Format::Clap, "Kit", &Condition::Stopped("crashed".into()));
+    d.wait(480);
+    assert!(d.find(SIDE).is_none());
+    assert!(d.get("Kit 1").focused);
+    enter(&mut d);
+    assert_eq!(d.screen.state.studio.project(), &before);
+}
+
+#[test]
+fn escape_on_a_single_input_returns_through_the_port_list_to_its_opener() {
+    let ports = AudioPorts::new(vec![bus(9, "Key", 1)], vec![]).unwrap();
+    let (mut d, _) = with_ports(song(), &ports);
+    d.click("Devices of Body");
+    d.click(SIDE);
+    assert!(d.get("Nothing").focused);
+    back(&mut d);
+    assert!(d.get("Kit 1, Key input").focused);
+    back(&mut d);
+    assert!(d.get(SIDE).focused);
+    enter(&mut d);
+    d.click("All connections");
+    d.get("Kit 1, Key input");
+    back(&mut d);
+    assert!(d.get(SIDE).focused);
+}
+
+#[test]
+fn leaving_a_port_after_a_stop_can_return_to_the_card_without_a_port() {
+    let (mut d, rack) = sidechain();
+    enter(&mut d);
+    rack.set(Format::Clap, "Kit", &Condition::Stopped("crashed".into()));
+    d.wait(480);
+    back(&mut d);
+    assert!(d.find(SIDE).is_none());
+    assert!(d.get("Kit 1").focused);
+}
+
+#[test]
+fn choosing_a_port_in_the_list_still_goes_back_one_level_at_a_time() {
+    let (mut d, _) = sidechain();
+    enter(&mut d);
+    enter(&mut d);
+    assert!(d.get("Nothing").focused);
+    back(&mut d);
+    assert!(d.get(KEY).focused);
+    back(&mut d);
+    assert!(d.get(SIDE).focused);
+}

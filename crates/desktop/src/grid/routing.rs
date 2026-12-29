@@ -118,21 +118,44 @@ fn monitor(w: &Window, track: usize, t: &Theme) -> El {
 fn output(w: &Window, track: usize, t: &Theme) -> El {
     let project = w.studio.project();
     let into = project.tracks[track].into.map(|at| at as usize);
-    let destination = into
-        .and_then(|at| w.labels.tracks.get(at))
-        .map_or("Mix", String::as_str);
+    let (called, mix, numbered) = into
+        .and_then(|i| {
+            let label = w.labels.tracks.get(i)?;
+            let to = project.tracks.get(i)?;
+            let numbered = (label != &to.name).then_some((i + 1, &to.name));
+            Some((label.as_str(), to.mix, numbered))
+        })
+        .unwrap_or(("Mix", project.master.mix, None));
+    // Give the space of the arrow to Muted. For names that need a track
+    // number, keep the number outside the part that can be cut short.
+    let destination = if mix.muted {
+        format!("Muted · {called}")
+    } else {
+        called.to_owned()
+    };
+    let (first, rest) = match (mix.muted, numbered) {
+        (true, Some((number, plain))) => (
+            text(format!("Muted · {number}"))
+                .font(t.label())
+                .color(t.text),
+            Some(name(plain, false, t)),
+        ),
+        (true, None) => (name(&destination, false, t), None),
+        (false, _) => (shape::later(t.quiet), Some(name(called, false, t))),
+    };
     small(
         &format!("output-{}", w.track_id(track)),
         &format!("{} goes into", w.labels.tracks[track]),
-        shape::later(t.quiet),
+        first,
         t,
     )
     .press_on_return()
-    .gap(6.)
-    .child(name(destination, false, t))
+    .px(4.)
+    .gap(4.)
+    .children(rest)
     .w(TRACK)
-    .a11y_value(destination)
-    .help(destination)
+    .a11y_value(destination.as_str())
+    .help(destination.as_str())
     .expanded(w.menu == Some(Menu::Output(track)))
     .on_press(move |w: &mut Window| w.menu = Some(Menu::Output(track)))
 }
@@ -259,7 +282,9 @@ pub(super) fn sends(w: &Window, t: &Theme) -> Vec<El> {
 
 const WIDTH: f32 = 208.;
 const LABEL: f32 = WIDTH - TRACK - 4.;
-pub(crate) const TOGGLE: f32 = 34.;
+const IO: f32 = 34.;
+const CHAIN: f32 = 60.;
+pub(crate) const TOGGLE: f32 = IO + 2. + CHAIN;
 
 pub(crate) fn shows(w: &Window, track: usize) -> bool {
     w.routing.strip
@@ -273,8 +298,8 @@ pub(crate) fn strip_button(w: &Window, track: usize, t: &Theme) -> El {
     let key = format!("io-{}", w.track_id(track));
     let label = format!("Inputs and sends of {}", w.labels.tracks[track]);
     let shown = shows(w, track);
-    tab(&key, &label, "I/O", shown, t)
-        .size(TOGGLE, 20.)
+    let io = tab(&key, &label, "I/O", shown, t)
+        .size(IO, 20.)
         .help("Inputs, monitoring, output and sends")
         .expanded(shown)
         .on_press(move |w: &mut Window, tx: &mut Tx| {
@@ -283,7 +308,19 @@ pub(crate) fn strip_button(w: &Window, track: usize, t: &Theme) -> El {
             } else {
                 reveal(w, track, tx);
             }
-        })
+        });
+    let key = format!("chain-{}", w.track_id(track));
+    let label = format!("Devices of {}", w.labels.tracks[track]);
+    let showing = w.chain == Some(track);
+    let chain = tab(&key, &label, "Devices", showing, t)
+        .size(CHAIN, 20.)
+        .expanded(showing);
+    row()
+        .key(format!("path-{}", w.track_id(track)))
+        .w(TOGGLE)
+        .gap(2.)
+        .child(io)
+        .child(super::strips::target(chain, w, track))
 }
 
 pub(crate) fn strip(w: &Window, track: usize, t: &Theme) -> (f32, Option<El>) {

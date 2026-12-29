@@ -182,8 +182,13 @@ Then the plus beside the first return adds another. In a short window
 bring the requested rows into view. Right-click a track and choose
 `Show inputs and sends` for both. On the Arrangement the same command,
 or `I/O` under the name, shows that track's path beside its devices.
+The adjacent `Devices` button opens the chain even on an empty track.
 Use the same names, delay, faders and feedback exclusions in both views.
 Give tracks with the same name their numbers in destination lists.
+If a track goes straight into a muted group or a muted mix, say
+`Muted` before the name, so that it doesn't take color to see it.
+For two destinations with the same name, keep the track number beside
+`Muted` even when the name is too long. Speak the full name and number.
 
 Every visible return has a row of faders under the mixer, one for each track that could give it something. At the bottom, which is where they start, they give nothing and say nothing. Above the volume faders stands where each track goes, `Mix` or a group, as soon as any goes somewhere else, and always while editing. Pressing it lists what it can go into, and `New group`, which comes in front of the track. What would send a track round in a circle isn't in the list. Count sends, groups, sidechains and additional plugin outputs together, even while a plugin is missing. If the bass ducker listens to Drums, let Drums receive the bass only after that sidechain is disconnected. Groups and returns are tracks like any other, with devices, volume, mute and solo.
 
@@ -238,6 +243,15 @@ Above where a track goes stands what it listens to, `No input` or `Scarlett 1`, 
 
 The names of a track's devices stand under its mixer strip, and those of the whole mix under its own. Pressing them opens the chain at the bottom of the window, in the order the sound goes through it, each device with what it delays. An instrument is always first, and a track can do without one. Controls and pads stay with their device when it moves, and go when it goes. A change that can't be played, such as two tracks listening to each other in a circle, doesn't happen, and the transport says why.
 
+In the device chain, Return opens the focused control, chooser or
+plugin window once. Escape closes the chooser or control panel and
+returns focus to its opener. Space still plays or stops outside text
+fields. After **Start again**, focus the named device card while the
+plugin starts. Keep that focus if the plugin stops again, away from
+Delete and the next device. If its button disappears on its own,
+return to the same card. If the card goes too, prefer **New device**
+while that chain stays in view.
+
 In [Device View](proposals/device-view.md), put a two-axis pad on devices
 with two suitable controls. Label each axis and show its value. Drag from
 where the point is, hold Shift for fine movement, or use the arrow keys.
@@ -248,7 +262,10 @@ Beside the value of an axis with a lane show `Touch`, `Latch` or
 `Write`, and `Return` while a hand holds it. Each axis goes back on
 its own.
 Show the **Sidechain** source at the device that hears it. A Ducker
-listens before volume. Plugin inputs offer the same taps and names as
+listens before volume. When its source needs a track number in the menu,
+put the number first on the card so it stays visible in a narrow space.
+Keep the full menu label in the tooltip and the spoken value.
+Plugin inputs offer the same taps and names as
 Connections. Keep the header for moving the device.
 
 Choose `Connections` beside `Automate mix` to see a track's
@@ -540,6 +557,24 @@ What is done to the whole project is behind its name in the transport: `New`, `O
 
 What has gone wrong is told in the transport until somebody dismisses it. Where there is room that nothing else has, the first problem stands there in words, after `3 problems:` if there are more, and is cut where the room ends. With too little room for that, a small mark under the name of the project says `Problem`, or how many there are, because the first letters of a sentence tell nobody anything. Pressing either shows all of them in full, and so does `Problems` in the menu behind the name. A screen reader always hears the sentence. Nothing in the transport moves when a problem comes or goes.
 
+**A song changed elsewhere.** Keep both versions. If a file changed
+since Open or Save, leave it and its backup alone and say in Problems
+“The song on disk has changed or is missing. Use Save As to keep both versions.”
+If recovery cannot match the original song, say
+“Recovered a copy. The original can't be verified. Use Save As to keep this song.”
+Add “(copy)” to the name. Keep the music editable and let Save ask
+where to put it. A successful Save As gives it its new name.
+
+**Files left on disk.** Discard keeps a take for Undo until the
+song closes. If the keeper cannot check another recovery record, say
+“Private files may stay on disk. A recovery record can’t be checked.”
+in Problems. A failed removal is a separate problem from a failed
+save. Dismiss silences the same warning through edits and retries.
+Check again on the next Discard. Clear the warning after a successful
+retry, or when Undo leaves nothing to remove. The size in
+Takes counts the takes of this song, including Undo. It says nothing
+about files left by earlier sessions.
+
 **A long take.** When a recovery checkpoint reaches three quarters of
 a [Capture limit](timing.md#note-chance), add one entry to Problems.
 “This take is nearly full. Stop and capture it soon.” Keep playing,
@@ -565,6 +600,25 @@ Zooming by hand leaves Fit until it is chosen again. Keep the entry pitch in
 view on resize. At the smallest height the editor may take the available
 space. Keep the way out in sight.
 
+**Clip and Devices** share one editing space. The clip names its
+track and offers **Devices** in the dock and when expanded, also over
+a waveform. The chain offers **Clip** with the phrase to return to.
+Changing the track under inspection leaves that return destination
+alone. Closing the chain or pressing Escape there returns to the
+phrase. Finish a search or a device control first. Switching between
+Launcher and Arrangement docks an expanded roll and leaves it
+editable. Closing it in the other view goes to the same track.
+
+Use ⌘Option+4 for Devices and ⌘Option+3 for Clip on Mac, Ctrl+Alt
+with the same numbers elsewhere. Keep Tab and Shift+Tab for focus.
+Keep the source, zoom, place on both axes, selection, cursor and
+value lane. A different size can still bring the entry pitch into
+view. The clip's track is the target for adding an effect while the
+clip is open. An existing instrument takes an explicit replacement.
+Changing panels alone never changes who plays the keys or which
+source is heard. Opening another song forgets the way back, even
+when both copies contain the same tracks and clips.
+
 A fresh empty song leaves Edit or Map, stays stopped and gives the keys
 to **New clip**. Return makes one empty bar on a new Bass track in the
 current view and opens it expanded. The manual steps in Edit stay available.
@@ -580,6 +634,17 @@ Escape leaves the selection, then returns to the slot or placement.
 
 Quitting never asks whether to save. The work is kept and there again the next time, as unsaved as it was.
 
+At startup, try available recovery records from newest to oldest.
+Stop at the first one that can be read. If any were skipped, say
+“Opened earlier work. A newer recovery record can't be read and is still on disk.”
+in Problems. Keep the warning about Save As too, if it applies.
+If none can be read, report the first error. Leave unreadable work
+on disk.
+
+Never replace a song in progress with a second
+recovery record. Leave the current song open and the other copy on
+disk. If asked to do this, say “Unsaved work wasn't opened. Recover it at startup, before working on a song.” in Problems.
+
 ### 11. One action per command
 A command has one implementation, whether it comes from a button, menu, key, MIDI controller, command line or test. Anything worth doing on stage can be mapped to a key or controller, with the faders of the mixer and its switches too. A knob takes hold of a fader once it passes where the fader is, so touching one never makes the sound jump. One turn of a knob is one undo step. `Map` in the transport turns the stage into a list of targets: press one, then touch the pad or knob that should do it. What is mapped belongs to the project, and mapping is one undo step.
 
@@ -587,7 +652,18 @@ In the Launcher, press the body of a clip to select it, double-click to edit it 
 
 Right-click, Control-click on the Mac, the menu key and Shift+F10 ask what can be done here. Keep a selection when the pointer is inside it. Otherwise target the object under the pointer. Opening or dismissing a menu never fires a clip or changes the song. Arrows and Home and End move among available actions. Return performs one, Escape returns focus. See [working with clips, notes and devices](proposals/gestures.md).
 
-Drag the body of a Launcher clip to an empty slot to move it. Stop and Back to Arrangement are occupied. The same move is available from the destination's actions after selecting a clip. Live leaves whole cells for launching. Drag an effect by its header. The line at the left or right of a device shows where it will land. An instrument or the boundary of a rack stops the move. One drop is one edit. Escape, an invalid target or a change to the song before release leaves the drag unapplied.
+Drag the body of a Launcher clip to an empty slot to move it. Stop and Back to Arrangement are occupied. A slot with an action this version cannot read says **Unavailable**. Keep the action in the song. Leave the track’s device actions available. Do not offer a new clip or a drop there. If several sound files would reach this slot, refuse the whole drop before adding scenes or reading the files. The same move is available from the destination's actions after selecting a clip. Live leaves whole cells for launching. Drag an effect by its header. The line at the left or right of a device shows where it will land. An instrument or the boundary of a rack stops the move. One drop is one edit. Escape, an invalid target or a change to the song before release leaves the drag unapplied.
+
+While a device is over the chain, keep its destination above the cards,
+even when the edge of a card has scrolled out of sight. Say which device
+will move, go in or be replaced, on which track and at which position.
+Count a rack as one card. Inside it, name the layer and count its cards.
+For an effect already in the chain, dropping on the browser button at
+the end means the same as dropping after the last card. A change of
+layer removes the old marker and position.
+Lifting a device over its own place keeps it there. At a refused edge
+say what cannot go there. Announce changes once per destination. Keep
+the controls for moving a device with the keyboard.
 
 In Edit an arrow beside a Launcher clip or scene places it at Start. A scene lasts through its longest clip. The Arrangement opens with the new placements selected. In the other direction, **New scene from clips** opens the Launcher at the new name. These are explicit edits. The transport keeps running. [Taking a phrase across](proposals/editing.md#between-the-launcher-and-arrangement) describes which clips stay linked.
 
@@ -618,7 +694,16 @@ A new name is kept by `Return` or by going on with anything else, and `Esc` drop
 - `⌘D` puts what is selected in again right after itself, and selects that, so that pressing it again goes on.
   - How long notes are together is rounded up to the step that they snap to. If they would run into the next bar that way, and are all that there is in their bars, those whole bars come again. So a bar stays in time, even if its last note is over before the bar is.
   - If a clip has no room for them, it grows by whole bars or the last short bar, in one undo step with the notes. With sound, finish the last turn of the old clip too. This keeps the sound on its old cycle through every repeat. On the Arrangement the placement stays where it is and as long as it is.
-- A focused plugin editor gets keys first, and any it doesn't use come back to us. No key press acts twice.
+- A focused plugin editor gets keys first. An unused Space controls the
+  song even if the last thing touched here was Search devices. The same
+  goes for scene keys 1 to 9, 0, A, B, L and M, and for switching views
+  with ⌘1 and ⌘2. Keep the insertion point and any highlighted browser
+  result. Typing in Search itself still edits the query. Never type into
+  another field, choose a result or edit notes by way of a plugin. The
+  editor keeps its other chords. No key press acts twice.
+  In an action menu, only Space can reach the song. Leave the menu
+  and its highlighted action in place. If a change closes the menu,
+  ignore other shortcuts that arrived while it was open.
 - Primary shortcuts use `⌘` on macOS and `Ctrl` on Windows and Linux.
 
 ### 13. Plugin editors are guests
@@ -632,7 +717,7 @@ Third-party editors are native windows that sit above our own drawing.
 ## Visual grammar
 
 ### 14. Color is signal
-- What belongs to the program is gray. A track has a color, and it is where its sound is: in full where it is heard right now, dimmed where a clip waits, and gone where it is muted, also by the solo of another or by its group. So one look from across a stage says who is sounding. The mix is all of them together, which is white, or black on a light ground.
+- What belongs to the program is gray. A track shows its color in full where it plays and dimmed where a clip waits. It loses its color when every route to the mix is closed. A track feeding a muted group keeps its color if a send still reaches the mix. The mix is white, or black on a light ground.
 - The color belongs to the musician. New tracks get the one that the fewest have, and `Edit` offers the others at the top of the track.
 - Color is never all there is. What plays, waits or is missing also has a shape, and every track its name.
 - Red means recording or over, and nothing else. No track is offered a color that looks like it.

@@ -202,6 +202,7 @@ impl Library {
     /// Discard a drag if the query or catalog changed during it.
     pub(super) fn filter(&mut self, preserve: bool) {
         let old = self.chosen().cloned();
+        let take_first = !preserve || (old.is_none() && self.awaiting);
         self.version = self.version.wrapping_add(1);
         self.at = None;
         self.rows.clear();
@@ -243,11 +244,11 @@ impl Library {
                 None
             };
             if !hidden
-                && (if preserve {
+                && (if take_first {
+                    self.at.is_none()
+                } else {
                     old.as_ref()
                         .is_some_and(|before| before.same_installation(item))
-                } else {
-                    self.at.is_none()
                 })
             {
                 self.at = Some(self.rows.len());
@@ -260,5 +261,10 @@ impl Library {
                 number,
             });
         }
+        self.awaiting = if preserve {
+            self.awaiting && self.at.is_none()
+        } else {
+            self.found == 0
+        };
     }
 }

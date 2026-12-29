@@ -82,6 +82,17 @@ struct State {
     is_over: bool,
 }
 
+impl State {
+    fn unused(&self) -> bool {
+        // Only this state owns the output once the last engine lets go.
+        !self.is_wanted
+            && self
+                .outside
+                .as_ref()
+                .is_none_or(|o| Arc::strong_count(o) == 1)
+    }
+}
+
 /// The window that a plugin draws itself in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pane {
@@ -305,14 +316,20 @@ impl Mind {
         self.tell(Heard::Changed(self.wanted.number));
     }
 
-    fn is_wanted(&self) -> bool {
-        lock(&self.state).is_wanted
+    /// Undo can take back a device right up to this decision. Publish
+    /// the decision under the same lock that `take_back` checks.
+    fn retire_if_unused(&self) -> bool {
+        let mut state = lock(&self.state);
+        if state.unused() {
+            state.is_over = true;
+        }
+        state.is_over
     }
 
     /// Wait for a while, or until somebody says to start again. `false` if nobody
     /// wants it any more.
     fn wait(&self, to_start: impl Fn() -> bool) -> bool {
-        while self.is_wanted() {
+        while !self.retire_if_unused() {
             match self.asked.recv_timeout(TICK) {
                 Ok(Ask::StartAgain) => return true,
                 Err(RecvTimeoutError::Timeout) if to_start() => return true,
@@ -408,7 +425,7 @@ impl Mind {
         let remembers = self.wanted.rate.saturating_mul(remembers) as usize;
         let outside = Arc::new(Outside::new(plugin.link(), remembers));
         lock(&self.state).settings = spoken::settings(&plugin.about().settings);
-        self.become_(Condition::Running, Some(Arc::clone(&outside)));
+        self.become_(Condition::Running, Some(outside));
         if plugin.about().has_editor {
             lock(&self.state).window = Pane::Closed;
         }
@@ -491,15 +508,11 @@ impl Mind {
                     return End::Stopped(trouble);
                 }
             }
-            if self.is_unheard(&outside) {
+            if lock(&self.state).unused() {
                 // It may come back with everything else that is undone.
                 let _too_bad = self.recall(&mut plugin, For::Song);
-                if self.is_unheard(&outside) {
-                    let mut state = lock(&self.state);
-                    state.is_over = !state.is_wanted;
-                    if state.is_over {
-                        return End::Unwanted;
-                    }
+                if self.retire_if_unused() {
+                    return End::Unwanted;
                 }
             }
         }
@@ -592,12 +605,6 @@ impl Mind {
         drop(state);
         self.tell(Heard::Said(self.wanted.number));
         Ok(())
-    }
-
-    /// Whether nobody wants it, and no engine plays it any more.
-    fn is_unheard(&self, outside: &Arc<Outside>) -> bool {
-        // One is here, and one in the state.
-        !self.is_wanted() && Arc::strong_count(outside) <= 2
     }
 
     /// Return only a fresh answer. Keep the last one for a restart even if the

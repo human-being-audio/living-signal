@@ -1,6 +1,7 @@
 //! Drive the same lookup and wait as the worker, stopping before it opens a file.
 use super::*;
 use project::Format;
+use studio::Rack;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -117,4 +118,107 @@ fn an_unchanged_catalog_waits_and_a_manual_retry_still_works() {
     assert_eq!(path, Some(PathBuf::from("/all/One.clap")));
     assert_eq!(minder.condition(), Condition::Starting);
     assert!(heard.try_recv().is_err());
+}
+
+fn with_device(minder: Minder, library: Library) -> crate::Plugins {
+    let mut rack = crate::Plugins::new(library);
+    rack.insert_for_test(minder);
+    rack
+}
+
+fn await_change(rack: &mut crate::Plugins) {
+    let began = Instant::now();
+    loop {
+        if rack.news().contains(&Heard::Changed(7)) {
+            return;
+        }
+        assert!(began.elapsed() < LIMIT, "the new worker never answered");
+        thread::yield_now();
+    }
+}
+
+#[test]
+fn undo_after_a_worker_decides_to_leave_starts_one_live_replacement() {
+    let library = Library::unlisted();
+    let (minder, mind, _) = pair(&library);
+    let wanted = minder.wanted.clone();
+    let mut rack = with_device(minder, library);
+    rack.run(vec![]);
+    // Stop between leaving the wait and the outer thread's final cleanup.
+    assert!(!mind.wait(|| true));
+    rack.run(vec![wanted.clone()]);
+    assert!(
+        !mind.source.current(),
+        "Undo revived a worker that has left"
+    );
+    await_change(&mut rack);
+    assert_eq!(rack.condition(7), Condition::Missing);
+    rack.run(vec![wanted]);
+    rack.start_again(7);
+    await_change(&mut rack);
+    assert_eq!(rack.condition(7), Condition::Missing);
+}
+
+#[test]
+fn undo_before_the_decision_keeps_the_same_waiting_worker() {
+    let library = Library::unlisted();
+    let (minder, mind, _) = pair(&library);
+    let wanted = minder.wanted.clone();
+    let mut rack = with_device(minder, library);
+    rack.run(vec![]);
+    rack.run(vec![wanted.clone()]);
+    assert!(mind.source.current());
+    assert!(!mind.retire_if_unused());
+    rack.start_again(7);
+    assert!(matches!(
+        mind.asked.recv_timeout(LIMIT),
+        Ok(Ask::StartAgain)
+    ));
+    assert_eq!(mind.wanted, wanted);
+    assert_eq!(
+        mind.memory.and_then(|memory| memory.bytes()),
+        Some(vec![3, 7, 5])
+    );
+}
+
+#[derive(Debug)]
+struct Silent;
+
+impl engine::Remote for Silent {
+    fn latency(&self) -> timing::Latency {
+        timing::Latency::ZERO
+    }
+
+    fn ask(&self, _: &engine::Piece, _: &[engine::Frame], _: &[engine::Told]) -> Option<u32> {
+        None
+    }
+
+    fn answer(&self, _: u32, _: &mut [engine::Frame], _: Duration) -> bool {
+        false
+    }
+}
+
+#[test]
+fn a_retiring_engine_can_still_hold_the_running_device_across_undo() {
+    let library = Library::unlisted();
+    let (minder, mind, _) = pair(&library);
+    let outside = Arc::new(Outside::new(Arc::new(Silent), 48_000));
+    let original = Arc::downgrade(&outside);
+    mind.become_(Condition::Running, Some(outside));
+    let engine = minder.outside().unwrap();
+    minder.let_go();
+    assert!(!mind.retire_if_unused());
+    drop(engine);
+    assert!(lock(&mind.state).unused());
+    // Undo during the last request for settings wins the decision.
+    assert!(minder.take_back());
+    assert!(!mind.retire_if_unused());
+    assert!(Arc::ptr_eq(
+        &original.upgrade().unwrap(),
+        &minder.outside().unwrap()
+    ));
+    // Removing it again with no remaining engine makes retirement final.
+    minder.let_go();
+    assert!(mind.retire_if_unused());
+    assert!(!minder.take_back());
 }

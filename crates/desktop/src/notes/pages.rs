@@ -24,6 +24,8 @@ impl Page {
 #[derive(Default)]
 pub(super) struct Pages {
     start: f32,
+    offset: [f32; 2],
+    returning: bool,
     focus: Option<NoteKey>,
     pressed: Option<NoteKey>,
 }
@@ -39,8 +41,28 @@ impl Pages {
         }
     }
 
+    pub(super) fn remember(&mut self) {
+        self.focus = None;
+        self.pressed = None;
+        self.returning = true;
+    }
+
+    pub(super) fn restore(&mut self, tx: &mut Tx) {
+        if std::mem::take(&mut self.returning) {
+            tx.focus("notes", true);
+            let [x, y] = self.offset;
+            tx.scroll_to_instant("notes", x, y);
+        }
+    }
+
     pub(super) fn scroll(window: &mut Window, at: ScrollPos, tx: &mut Tx) {
         let Some(open) = &mut window.open else { return };
+        // A newly mounted viewport can report zero before the saved
+        // position has been applied.
+        if open.pages.returning {
+            return;
+        }
+        open.pages.offset = at.offset;
         if !open.prepare_scroll(at.offset[0]) {
             tx.live_only();
         }

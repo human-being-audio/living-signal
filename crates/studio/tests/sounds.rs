@@ -30,6 +30,21 @@ impl Folder {
         Self(folder)
     }
 
+    /// Take only what is on disk before Stop.
+    fn snapshot(&self, snapshot: &Self) -> std::io::Result<()> {
+        for entry in fs::read_dir(&self.0)? {
+            let file = entry?;
+            if file
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "kept" || ext == "take")
+            {
+                fs::copy(file.path(), snapshot.0.join(file.file_name()))?;
+            }
+        }
+        Ok(())
+    }
+
     /// A file with noise in it, and what is in it.
     fn noise(&self, name: &str, seed: u32, frames: usize) -> (PathBuf, Vec<Frame>) {
         let mut state = seed;
@@ -541,6 +556,9 @@ fn preparing_a_speed_preview_does_not_edit_the_song_or_replace_its_playback_view
     assert_eq!(studio.project(), &before);
     assert_eq!(studio.undo_name(), Some("Add sound"));
 }
+
+#[path = "sounds/chance.rs"]
+mod chance;
 
 #[path = "sounds/speed.rs"]
 mod speed;

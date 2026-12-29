@@ -86,6 +86,21 @@ enum Pane {
     Open,
 }
 
+impl Pane {
+    /// Consult the current window. It may have opened or closed since
+    /// the last wait, including earlier in this same batch of reports.
+    fn returned(self, key: plugins::Press) -> Option<Press> {
+        if self != Self::Open || key.text.len() > 4 || key.text.chars().count() != 1 {
+            return None;
+        }
+        Some(Press {
+            text: key.text,
+            command: key.command,
+            shift: key.shift,
+        })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum For {
     Song,
@@ -429,18 +444,10 @@ impl Mind {
                         changed = Some((first, now));
                     }
                     Report::Latency(_) => self.tell(Heard::Changed(self.wanted.number)),
-                    Report::Pressed(plugins::Press {
-                        text,
-                        command,
-                        shift,
-                    }) => {
-                        // A plugin can say anything, and no key says more than this.
-                        if text.chars().count() == 1 {
-                            self.tell(Heard::Pressed(Press {
-                                text,
-                                command,
-                                shift,
-                            }));
+                    Report::Pressed(key) => {
+                        let pane = lock(&self.state).window;
+                        if let Some(key) = pane.returned(key) {
+                            self.tell(Heard::Pressed(key));
                         }
                     }
                     Report::Touched(setting) => {
@@ -457,7 +464,7 @@ impl Mind {
             if link.is_stuck() {
                 let since = *stuck.get_or_insert(now);
                 if now.duration_since(since) > STUCK {
-                    return End::Stopped(Trouble::Hangs);
+                    return End::Stopped(plugin.stall_cause());
                 }
             } else {
                 stuck = None;
@@ -596,6 +603,34 @@ impl Mind {
             // sound tells.
             Err(Trouble::Refused(_) | Trouble::Hangs) => Ok(None),
             Err(trouble) => Err(trouble),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_must_come_from_an_open_editor_and_be_one_character() {
+        let key = |s: &str| plugins::Press {
+            text: s.into(),
+            command: true,
+            shift: true,
+        };
+        for pane in [Pane::None, Pane::Closed] {
+            assert_eq!(pane.returned(key(" ")), None);
+        }
+        for s in ["", "01", "zxy", "11111"] {
+            assert_eq!(Pane::Open.returned(key(s)), None);
+        }
+        for s in ["2", "é", "𝄞"] {
+            let expected = Press {
+                text: s.into(),
+                command: true,
+                shift: true,
+            };
+            assert_eq!(Pane::Open.returned(key(s)), Some(expected));
         }
     }
 }

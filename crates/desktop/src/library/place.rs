@@ -19,6 +19,7 @@ use studio::Command;
 pub(super) struct Context {
     song: u64,
     track: Option<usize>,
+    clip_track: Option<usize>,
     layer: Option<Id>,
     step: Option<Id>,
 }
@@ -28,6 +29,7 @@ impl Context {
         Self {
             song: w.studio.opened(),
             track: w.chain,
+            clip_track: w.clip_track(),
             layer: w.layer,
             step: w.studio.undo_step(),
         }
@@ -208,7 +210,15 @@ pub(super) fn actions(w: &Window, item: &Item) -> (Option<Place>, Option<Place>)
         return (locate(w, item, gap), new);
     }
     let Some(track) = w.chain else {
-        return (new, None);
+        // An open clip names a track, never a hidden device or rack layer.
+        let add = w
+            .clip_track()
+            .and_then(|i| locate(w, item, Destination::Track(i)));
+        return if add.is_some() {
+            (add, new)
+        } else {
+            (new, None)
+        };
     };
     if let Some(add) = locate(w, item, Destination::Chain(track)) {
         return (Some(add), new);
@@ -232,12 +242,20 @@ fn ready(w: &Window) -> bool {
         && w.library.current(&w.studio)
 }
 
-pub(crate) fn plan(w: &Window, version: u64, at: usize, target: Destination) -> Option<Edit> {
+fn dragged(w: &Window, version: u64, at: usize) -> Option<&Item> {
     let b = &w.library;
     if b.version != version || !b.visible(at) || !ready(w) {
         return None;
     }
-    let item = &b.rows.get(at)?.item;
+    Some(&b.rows.get(at)?.item)
+}
+
+pub(crate) fn drag_name(w: &Window, version: u64, at: usize) -> Option<&str> {
+    Some(dragged(w, version, at)?.name())
+}
+
+pub(crate) fn plan(w: &Window, version: u64, at: usize, target: Destination) -> Option<Edit> {
+    let item = dragged(w, version, at)?;
     let place = locate(w, item, target)?;
     Some(place.edit(w, item))
 }
@@ -285,8 +303,9 @@ pub(crate) fn apply(w: &mut Window, edit: Edit, tx: &mut Tx) {
         w.library.gap = None;
         w.library.at = None;
         w.library.restore = None;
-        let id = format!("device-{at}");
-        tx.focus(id.clone(), true);
-        tx.scroll_into_view(&id);
+        if let Some(id) = w.device_key(track, at) {
+            tx.focus(id.clone(), true);
+            tx.scroll_into_view(&id);
+        }
     }
 }

@@ -13,6 +13,7 @@ pub(crate) use panel::{browse, dock, opener, width};
 pub(crate) use place::{apply, plan};
 pub(crate) use targets::{clip, end, first, instrument, marker, new_track, track};
 const TOGGLE: &str = "device-browser";
+const DOCK: &str = "library";
 const SEARCH: &str = "library-search";
 const PREFIX: &str = "library-row-";
 
@@ -142,7 +143,7 @@ pub(crate) fn toggle(w: &mut Window, tx: &mut Tx) {
     tx.focus(SEARCH, true);
 }
 
-fn close(w: &mut Window, tx: &mut Tx) {
+pub(crate) fn close(w: &mut Window, tx: &mut Tx) {
     w.library.open = false;
     w.library.gap = None;
     w.gestures.destination = None;
@@ -224,6 +225,12 @@ pub(crate) fn shortcut(w: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     false
+}
+
+/// The browser can stay open while a musician works in the roll.
+/// Only focus in its own subtree keeps keys away from the song.
+pub(crate) fn focused(w: &Window, tx: &Tx) -> bool {
+    w.library.open && tx.focus_within(DOCK)
 }
 
 pub(crate) fn typing(w: &Window, tx: &Tx) -> bool {

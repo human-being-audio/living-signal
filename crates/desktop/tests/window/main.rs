@@ -11,6 +11,7 @@ mod comping;
 mod context;
 mod controls;
 mod device_view;
+mod devices_reorder;
 mod directions;
 mod dragging;
 mod editing;

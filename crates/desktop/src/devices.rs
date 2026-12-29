@@ -9,7 +9,7 @@ pub(crate) mod ports;
 pub(crate) mod racks;
 pub(crate) use controls::Adjustment;
 
-use project::{Chain, Device, Edit, read_beat};
+use project::{Device, read_beat};
 use rune::{El, Tx, col, el, row, text};
 use serde_json::Value;
 use studio::{Command, Condition, latency, length};
@@ -287,9 +287,10 @@ fn device(
     };
     let called = format!("{title} {}", at + 1);
     let name = device_name(device, at, &called, title, is_instrument, theme);
-    let top = heading(place, name, &called, theme);
+    let header = device_header(name, at, is_instrument, theme);
+    let top = gestures::heading(place, device.id, header, &called, theme);
     let mut box_ = col()
-        .key(format!("device-{at}"))
+        .key(path::card_key(device.id))
         .focusable(true)
         .on_secondary_press(move |w: &mut Window, point, tx| {
             gestures::device(w, track, at, point, tx);
@@ -349,7 +350,7 @@ fn device(
         box_ = box_.children(turn).child(with_level(status, loud));
     }
     let unavailable = missing || studio.condition(track, at) == Some(Condition::Missing);
-    let card = enclosure(box_, sound, size, unavailable, theme);
+    let card = enclosure(box_, sound, size, unavailable, theme).key(path::wrapper_key(device.id));
     let target = Destination::Device {
         track,
         index: at,
@@ -389,65 +390,6 @@ fn source(
                 )
         })
     }
-}
-
-fn heading(
-    Place {
-        track,
-        at,
-        instrument: is_instrument,
-        earlier: back,
-        later: next,
-    }: Place,
-    name: El,
-    called: &str,
-    theme: &Theme,
-) -> El {
-    let press = |what: &str, mark: El, enabled: bool, change: Chain| {
-        button(&format!("{what}-{at}"), &format!("{what} {called}"), theme)
-            .px(6.0)
-            .fill(if theme.look == Look::Original {
-                theme.control
-            } else {
-                theme.panel
-            })
-            .child(mark)
-            .disabled(!enabled)
-            .on_press(move |window: &mut Window| {
-                let change = change.clone();
-                window.act(Command::Edit(Edit::Chain { track, change }));
-            })
-    };
-    let color = |enabled| if enabled { theme.text } else { theme.quiet };
-    let (earlier, later) = (back.is_some(), next.is_some());
-    let mut top = device_header(name, at, is_instrument, theme);
-    if !is_instrument {
-        top = crate::dragging::source(top, crate::dragging::Source::Device { track, index: at });
-        let to = back.unwrap_or(at);
-        top = top
-            .child(press(
-                "Move back",
-                shape::earlier(color(earlier)),
-                earlier,
-                Chain::Move { from: at, to },
-            ))
-            .child(press(
-                "Move on",
-                shape::later(color(later)),
-                later,
-                Chain::Move {
-                    from: at,
-                    to: next.unwrap_or(at),
-                },
-            ))
-            .child(press(
-                "Delete",
-                shape::close(theme.text),
-                true,
-                Chain::Remove(at),
-            ));
-    }
-    top
 }
 
 fn empty(delay: Latency, w: &Window, t: &Theme) -> El {

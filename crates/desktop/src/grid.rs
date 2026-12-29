@@ -480,9 +480,7 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     let studio = &window.studio;
     let mark = studio.mark(track, index);
     if mark == Mark::Empty {
-        let slot = empty(window, track, index, places, theme);
-        let slot = gestures::empty(slot, window, track, index, theme);
-        return drops::on_slot(slot, window, (track, index), theme);
+        return idle_slot(window, track, index, places, theme);
     }
     let called = title(studio, track, index);
     let has_clip = studio.clip(track, index).is_some();
@@ -579,6 +577,21 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     drops::on_slot(slot, window, (track, index), theme)
 }
 
+fn idle_slot(
+    window: &Window,
+    track: usize,
+    index: usize,
+    places: Option<&Places>,
+    theme: &Theme,
+) -> El {
+    if window.studio.project().kept_slot(track, index) {
+        return gestures::unavailable(window, track, index, theme);
+    }
+    let slot = empty(window, track, index, places, theme);
+    let slot = gestures::empty(slot, window, track, index, theme);
+    drops::on_slot(slot, window, (track, index), theme)
+}
+
 /// An empty slot is only there to be filled.
 fn empty(
     window: &Window,
@@ -616,6 +629,7 @@ fn title(studio: &Studio, track: usize, index: usize) -> &str {
     match studio.slot(track, index) {
         Slot::Stop => "Stop",
         Slot::BackToArrangement => "Arrangement",
+        Slot::Empty if studio.project().kept_slot(track, index) => "Unavailable action",
         Slot::Empty | Slot::Clip(_) => studio
             .clip(track, index)
             .map_or("", |clip| clip.name.as_str()),

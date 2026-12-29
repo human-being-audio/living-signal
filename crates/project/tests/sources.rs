@@ -376,3 +376,56 @@ fn an_overdub_needs_both_originals_and_the_map_of_the_fading_sound() {
         assert!(problem.contains("Undo"), "{problem}");
     }
 }
+
+#[test]
+fn both_sides_of_a_crossfade_count_towards_the_take_warning() {
+    let mut p = empty();
+    add(&mut p, &sound(1, "a.wav", 48_000, 1_000_000), SLOT);
+    let clip = &mut p.clips[0];
+    clip.length = q(4, 1);
+    let mut uncertain = marked(63, 1, "draw");
+    uncertain.chance = 500;
+    clip.notes = vec![uncertain, marked(66, 2, "keep")];
+    let cut = &mut clip.sounds[0];
+    let mut other = cut.reading.clone();
+    other.unknown.insert("out".into(), json!(vec![false; 400]));
+    cut.reading
+        .unknown
+        .insert("in".into(), json!(vec![true; 400]));
+    cut.reading.fade_in = Exact::new(1, 480).unwrap();
+    cut.crossfade = Some(Box::new(project::Crossfade {
+        reading: other,
+        before: q(1, 1),
+        unknown: serde_json::Map::new(),
+    }));
+    let p = Project::from_text(&p.to_text()).unwrap();
+    let song = p.song(48_000).unwrap();
+    let mut live = Performance::new(&song);
+    live.commit(&song, &p.scene(0).unwrap(), Quarters::ZERO)
+        .unwrap();
+    // The two arrays alone require 800 units per turn. Including the
+    // serialized bytes and the other fields each full turn costs under 950.
+    for (bars, warn) in [(200, false), (250, true)] {
+        let take = live.take(&song, q(4 * bars, 1)).unwrap();
+        assert!(!take.near_take_limit());
+        let saved = p
+            .take_checkpoint(&take, &std::collections::HashMap::new())
+            .unwrap();
+        assert_eq!(saved.near_limit, warn);
+        let again = Project::from_text(&saved.project.to_text()).unwrap();
+        let last = again.tracks[1].placements.last().unwrap();
+        let cut = &again.clips[last.clip as usize].sounds[0];
+        assert_eq!(cut.reading.unknown["in"], json!(vec![true; 400]));
+        let join = cut.crossfade.as_ref().unwrap();
+        assert_eq!(join.reading.unknown["out"], json!(vec![false; 400]));
+    }
+    let take = live.take(&song, q(4 * 330, 1)).unwrap();
+    assert!(!take.near_take_limit());
+    let why = p
+        .take_checkpoint(&take, &std::collections::HashMap::new())
+        .unwrap_err();
+    assert_eq!(
+        why,
+        "Capture would repeat too many extra fields on notes or sounds."
+    );
+}

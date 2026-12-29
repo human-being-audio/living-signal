@@ -2,11 +2,40 @@
 //! commands, including those for plugin windows and automation.
 
 use project::{
-    Device, Id,
+    Chain, Device, Edit, Id,
     racks::{INSTRUMENT, NOTES},
 };
+use rune::Tx;
+use studio::Command;
 
 use crate::Window;
+
+#[derive(Clone, Copy)]
+pub(super) enum Follow {
+    Card,
+    Earlier,
+    Later,
+}
+
+pub(crate) fn card_key(id: Id) -> String {
+    format!("device-{}", id.get())
+}
+
+pub(super) fn wrapper_key(id: Id) -> String {
+    format!("device-card-{}", id.get())
+}
+
+pub(super) fn move_key(id: Id, forward: bool) -> String {
+    if forward {
+        format!("move-on-{}", id.get())
+    } else {
+        format!("move-back-{}", id.get())
+    }
+}
+
+pub(super) fn delete_key(id: Id) -> String {
+    format!("delete-device-{}", id.get())
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Place {
@@ -41,6 +70,73 @@ impl Window {
         let name = names.and_then(|names| names.get(at));
         let name = name.map_or(d.kind.as_str(), |(name, _)| name.as_str());
         format!("{name} {}", at + 1)
+    }
+
+    pub(crate) fn device_key(&self, track: usize, at: usize) -> Option<String> {
+        self.studio
+            .project()
+            .strip(track)?
+            .devices
+            .get(at)
+            .map(|device| card_key(device.id))
+    }
+
+    pub(super) fn move_device(
+        &mut self,
+        track: usize,
+        from: usize,
+        to: usize,
+        follow: Follow,
+        tx: &mut Tx,
+    ) {
+        let Some(id) = self
+            .studio
+            .project()
+            .strip(track)
+            .and_then(|strip| strip.devices.get(from))
+            .map(|device| device.id)
+        else {
+            return;
+        };
+        let before = self.studio.undo_step();
+        self.act(Command::Edit(Edit::Chain {
+            track,
+            change: Chain::Move { from, to },
+        }));
+        if self.studio.undo_step() == before {
+            return;
+        }
+        let path = self.path(track);
+        let Some(devices) = self.studio.project().strip(track).map(|s| &s.devices) else {
+            return;
+        };
+        let Some(place) = path
+            .places
+            .iter()
+            .find(|place| devices.get(place.at).is_some_and(|d| d.id == id))
+        else {
+            return;
+        };
+        let card = card_key(id);
+        let target = match follow {
+            Follow::Card => card.clone(),
+            Follow::Earlier => place
+                .earlier
+                .map(|_| move_key(id, false))
+                .or_else(|| place.later.map(|_| move_key(id, true)))
+                .unwrap_or_else(|| card.clone()),
+            Follow::Later => place
+                .later
+                .map(|_| move_key(id, true))
+                .or_else(|| place.earlier.map(|_| move_key(id, false)))
+                .unwrap_or_else(|| card.clone()),
+        };
+        let ring = matches!(follow, Follow::Card) || tx.by_keys() || tx.focus_visible();
+        tx.focus(target.clone(), ring);
+        tx.scroll_into_view_in("chain", card.clone());
+        if target != card {
+            tx.scroll_into_view_in("chain", target);
+        }
     }
 
     pub(crate) fn visible_instrument(&self, track: usize) -> Option<usize> {
@@ -133,7 +229,7 @@ impl Window {
         from: usize,
         index: usize,
         after: bool,
-    ) -> Option<project::Edit> {
+    ) -> Option<Edit> {
         let path = self.path(track);
         let places = &path.places;
         let source = places.iter().position(|p| p.at == from)?;
@@ -154,9 +250,9 @@ impl Window {
         } else {
             return None;
         };
-        Some(project::Edit::Chain {
+        Some(Edit::Chain {
             track,
-            change: project::Chain::Move { from, to },
+            change: Chain::Move { from, to },
         })
     }
 }

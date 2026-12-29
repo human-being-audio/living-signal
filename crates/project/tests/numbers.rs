@@ -159,6 +159,7 @@ fn recovery_keeps_future_digits_and_the_take() {
         taken: None,
         takes: vec![],
         path: None,
+        revision: None,
         sounds: [].into(),
         tapes: [].into(),
     };

@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use project::{Gathered, Project, gather, save};
+use project::{Gathered, Project, SaveError, SongRevision, gather, save_revision};
 
 use super::{
     Studio,
@@ -27,9 +27,16 @@ pub(super) const PATIENCE: Duration = Duration::from_millis(250);
 /// enough, the song is kept like any other work that is not saved.
 pub(super) const LEAVING: Duration = Duration::from_secs(3);
 
+/// Do not turn a queued Save into consent to replace a different file.
+pub(super) enum Destination {
+    Current,
+    Chosen(PathBuf),
+}
+
 /// A song that is being saved.
 pub(super) struct Saving {
     path: PathBuf,
+    revision: Option<SongRevision>,
     /// The song as it was when somebody asked for that.
     project: Project,
     /// The same with what its plugins remember.
@@ -40,15 +47,25 @@ pub(super) struct Saving {
     silent: Vec<String>,
     sounds: Receiver<Gathered>,
     /// It was asked for again meanwhile, and where.
-    again: Option<PathBuf>,
+    again: Option<Destination>,
 }
 
 impl Studio {
-    pub(super) fn save(&mut self, path: PathBuf) {
+    pub(super) fn save(&mut self, destination: Destination) {
         if let Some(saving) = &mut self.saving {
-            saving.again = Some(path);
+            // A further Save still belongs to a pending Save As.
+            if saving.again.is_none() || matches!(destination, Destination::Chosen(_)) {
+                saving.again = Some(destination);
+            }
             return;
         }
+        let (path, revision) = match destination {
+            Destination::Chosen(path) => (path, None),
+            Destination::Current => {
+                let Some(path) = self.path() else { return };
+                (path.to_owned(), self.revision.clone())
+            }
+        };
         let silent = self.recall();
         let song = self.path.as_deref();
         let whole = self.whole();
@@ -62,7 +79,7 @@ impl Studio {
             let (path, checked) = (path.clone(), self.checked.clone());
             thread::spawn(move || tell.send(gather(&sounds, &path, &checked)));
         }
-        self.wait_for_sounds(path, (whole, silent), told);
+        self.wait_for_sounds(path, revision, (whole, silent), told);
         self.go_on_saving(PATIENCE);
     }
 
@@ -70,11 +87,13 @@ impl Studio {
     fn wait_for_sounds(
         &mut self,
         path: PathBuf,
+        revision: Option<SongRevision>,
         (whole, silent): (Project, Vec<String>),
         sounds: Receiver<Gathered>,
     ) {
         self.saving = Some(Saving {
             path,
+            revision,
             project: self.project().clone(),
             whole,
             is_turned: std::mem::take(&mut self.is_turned),
@@ -82,13 +101,6 @@ impl Studio {
             sounds,
             again: None,
         });
-    }
-
-    /// Where the song is saved the next time, unless somebody says something else.
-    pub(super) fn saves_to(&self) -> Option<PathBuf> {
-        let saving = self.saving.as_ref();
-        let path = saving.map(|saving| saving.again.as_ref().unwrap_or(&saving.path));
-        path.or(self.path.as_ref()).cloned()
     }
 
     /// Write the song if its sounds are there by now.
@@ -104,14 +116,17 @@ impl Studio {
         };
         self.news += 1;
         let again = saving.again.take();
-        if let Some(gathered) = gathered {
-            self.write(saving, gathered);
+        let written = if let Some(gathered) = gathered {
+            self.write(saving, gathered)
         } else {
             self.is_turned |= saving.is_turned;
             self.not_saved(&saving.path, &"its sounds can't be saved");
-        }
-        if let Some(path) = again {
-            self.save(path);
+            false
+        };
+        if let Some(next) = again
+            && (written || matches!(next, Destination::Chosen(_)))
+        {
+            self.save(next);
         }
     }
 
@@ -128,9 +143,10 @@ impl Studio {
         }
     }
 
-    fn write(&mut self, saving: Saving, gathered: Gathered) {
+    fn write(&mut self, saving: Saving, gathered: Gathered) -> bool {
         let Saving {
             path,
+            revision,
             mut project,
             mut whole,
             is_turned,
@@ -140,10 +156,16 @@ impl Studio {
         let Gathered { moved, left } = gathered;
         project.move_sounds(&moved);
         whole.move_sounds(&moved);
-        if let Err(error) = save(&path, &whole) {
-            self.is_turned |= is_turned;
-            self.not_saved(&path, &error);
-            return;
+        match save_revision(&path, &whole, revision.as_ref()) {
+            Ok(saved) => self.revision = Some(saved),
+            Err(error) => {
+                if error == SaveError::Changed {
+                    self.revision = None;
+                }
+                self.is_turned |= is_turned;
+                self.not_saved(&path, &error);
+                return false;
+            }
         }
         self.history.saved_as(project);
         if !moved.is_empty() {
@@ -185,6 +207,7 @@ impl Studio {
             let words = some_of(what, &moved);
             self.problems.say_of(About::Saving, "names", words);
         }
+        true
     }
 
     fn not_saved(&mut self, path: &Path, why: &dyn fmt::Display) {
@@ -201,7 +224,7 @@ mod tests {
         sync::mpsc::{Sender, channel},
     };
 
-    use project::{Track, Vault, open};
+    use project::{Track, Vault, open, save};
 
     use super::*;
     use crate::{Command, Rehearsal};
@@ -234,7 +257,7 @@ mod tests {
         nudge(&mut studio, 1);
         let (tell, told) = channel();
         let whole = studio.whole();
-        studio.wait_for_sounds(path.to_owned(), (whole, vec![]), told);
+        studio.wait_for_sounds(path.to_owned(), None, (whole, vec![]), told);
         studio.look();
         assert!(!path.exists() && studio.is_unsaved() && studio.path().is_none());
         (studio, tell)
@@ -335,5 +358,65 @@ mod tests {
             Some("jam.song: its sounds can't be saved")
         );
         assert!(studio.is_unsaved() && !path.exists());
+    }
+
+    #[test]
+    fn a_second_save_during_gathering_cannot_turn_a_conflict_into_a_replacement() {
+        let folder = Folder::new("during-save");
+        let path = folder.0.join("jam.song");
+        let (mut studio, sounds) = slow(&path);
+        sounds.send(Gathered::default()).unwrap();
+        studio.look();
+        let before = fs::read(&path).unwrap();
+        nudge(&mut studio, 2);
+        let (send, wait) = channel();
+        studio.wait_for_sounds(
+            path.clone(),
+            studio.revision.clone(),
+            (studio.whole(), vec![]),
+            wait,
+        );
+        nudge(&mut studio, 3);
+        studio.act(Command::Save);
+        save(&path, &Project::default()).unwrap();
+        let newer = fs::read(&path).unwrap();
+        send.send(Gathered::default()).unwrap();
+        studio.look();
+        assert_eq!(fs::read(&path).unwrap(), newer);
+        assert_eq!(fs::read(folder.0.join("jam.song.bak")).unwrap(), before);
+        assert!(studio.is_unsaved());
+        assert_eq!(studio.path(), None);
+        assert_eq!(nudged(studio.project()), 3);
+        assert!(studio.problems().any(|p| p.contains("Save As")));
+    }
+
+    #[test]
+    fn a_queued_save_as_keeps_its_chosen_name_through_an_intervening_conflict() {
+        let folder = Folder::new("other-name");
+        let path = folder.0.join("jam.song");
+        let copy = folder.0.join("copy.song");
+        let (mut studio, sounds) = slow(&path);
+        sounds.send(Gathered::default()).unwrap();
+        studio.look();
+        nudge(&mut studio, 2);
+        let (send, wait) = channel();
+        studio.wait_for_sounds(
+            path.clone(),
+            studio.revision.clone(),
+            (studio.whole(), vec![]),
+            wait,
+        );
+        studio.act(Command::SaveAs(copy.clone()));
+        save(&path, &Project::default()).unwrap();
+        let latest = fs::read(&path).unwrap();
+        nudge(&mut studio, 3);
+        studio.act(Command::Save);
+        send.send(Gathered::default()).unwrap();
+        studio.look();
+        assert_eq!(fs::read(&path).unwrap(), latest);
+        assert_eq!(nudged(&open(&copy).unwrap().project), 3);
+        assert_eq!(studio.path(), Some(&*copy));
+        assert!(!studio.is_unsaved());
+        assert_eq!(studio.problem(), None);
     }
 }

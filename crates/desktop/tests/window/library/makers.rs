@@ -211,3 +211,53 @@ fn a_folded_large_group_leaves_the_next_maker_reachable() {
     assert!(!d.get(SEARCH).focused);
     assert!(d.get("Last 1").focused);
 }
+
+#[test]
+fn a_result_reached_with_tab_follows_its_plugin_or_gives_way_to_search() {
+    let list = || vec![vst("Mist", "North", "mist"), vst("Zap", "South", "zap")];
+    for survives in [true, false] {
+        let (mut d, rack) = browse(list());
+        d.click("Plugins");
+        d.click("Mist, North, VST3, Instrument");
+        // The heading of South comes first.
+        d.key(Key::Tab, Mods::NONE);
+        assert!(d.get("South devices").focused);
+        d.get("New track with Mist");
+        d.key(Key::Tab, Mods::NONE);
+        assert!(d.get("Zap, South, VST3, Instrument").focused);
+        d.get("New track with Zap");
+        let mut next = vec![vst("Ahead", "A", "ahead"), vst("Mist", "North", "mist")];
+        if survives {
+            next.push(vst("Zap 2", "SOUTH", "zap"));
+        }
+        rescan(&mut d, &rack, next);
+        if survives {
+            assert!(d.get("Zap 2, SOUTH, VST3, Instrument").focused);
+        } else {
+            assert!(d.get(SEARCH).focused);
+        }
+        d.key(Key::Enter, Mods::NONE);
+        let loaded = d.screen.state.studio.project().plugins();
+        let ids: Vec<_> = loaded.iter().map(|p| p.id.to_string()).collect();
+        assert_eq!(ids.join(" "), if survives { "zap" } else { "" });
+    }
+}
+
+#[test]
+fn focus_follows_the_second_of_identical_results_even_when_it_becomes_the_third() {
+    let voice = |id| vst("Keys", "North", id);
+    let (mut d, rack) = browse(vec![voice("b"), voice("c")]);
+    d.click("Plugins");
+    d.click("Keys, North, VST3, Instrument, 1");
+    d.key(Key::Tab, Mods::NONE);
+    let second = d.get("Keys, North, VST3, Instrument, 2");
+    assert!(second.focused && second.selected);
+    rescan(&mut d, &rack, vec![voice("a"), voice("b"), voice("c")]);
+    let third = d.get("Keys, North, VST3, Instrument, 3");
+    assert!(third.focused && third.selected);
+    assert!(d.screen.state.studio.project().tracks.is_empty());
+    d.key(Key::Enter, Mods::NONE);
+    let installed = d.screen.state.studio.project().plugins();
+    assert_eq!(installed.len(), 1);
+    assert_eq!(installed[0].id, "c");
+}

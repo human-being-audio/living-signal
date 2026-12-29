@@ -276,7 +276,14 @@ fn entry(b: &Library, at: usize, t: &Theme) -> El {
                 place::activate(w, at, tx);
             }
         })
-        .on_key(move |w: &mut Window, k, tx| version == w.library.version && row_key(w, at, k, tx));
+        .on_key(move |w: &mut Window, k, tx| version == w.library.version && row_key(w, at, k, tx))
+        // Tab gets here without a press. What has the focus is what the
+        // footer names, and what an edit gives the focus back to.
+        .on_focus_change(move |w: &mut Window, focused, _| {
+            if focused && version == w.library.version && w.library.visible(at) {
+                w.library.at = Some(at);
+            }
+        });
     dragging::source(face, Source::Browser { version, at })
 }
 

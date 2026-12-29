@@ -366,3 +366,76 @@ fn replace_never_follows_focus_to_another_instrument() {
     assert!(!d.get("Replace Kick 1").focused);
     assert!(d.get("Kick, Built-in, Instrument").focused);
 }
+
+/// Tab moves through the results without a press or an arrow.
+#[test]
+fn a_result_reached_with_tab_is_the_choice_through_undo_and_return() {
+    use rune::KeyEvent;
+    const DRIVE: &str = "Drive, Built-in, Audio effect";
+    const GATE: &str = "Gate, Built-in, Audio effect";
+    let send = |d: &mut Desk, key, mods| d.screen.key(KeyEvent { key, mods });
+    // How many of Tab, Undo and Return arrive in one frame.
+    for together in 1..=3 {
+        let mut d = instruments(jam());
+        d.click("Devices of Bass");
+        change(&mut d);
+        d.click(OPEN);
+        d.click("Insert after Bass 1");
+        let bass = d.get("Devices of Bass").value;
+        let looped = d.screen.state.studio.project().region.on;
+        d.click(DRIVE);
+        d.get("New track with Drive");
+        send(&mut d, Key::Tab, Mods::NONE);
+        if together < 3 {
+            d.screen.frame(0.);
+            let gate = d.get(GATE);
+            assert!(gate.focused && gate.selected, "{gate:?}");
+            assert!(!d.get(DRIVE).selected);
+            d.get("New track with Gate");
+            assert!(d.find("New track with Drive").is_none());
+        }
+        send(&mut d, Key::Command('z'), Mods::CMD);
+        if together < 2 {
+            d.screen.frame(0.);
+            assert!(d.get(GATE).focused);
+            d.get("Add to Bass");
+        }
+        send(&mut d, Key::Enter, Mods::NONE);
+        d.screen.frame(0.);
+        assert_ne!(d.screen.state.studio.project().region.on, looped);
+        let after = d.get("Devices of Bass").value;
+        assert_eq!(after, format!("{bass}, Gate"), "{together} together");
+    }
+}
+
+#[test]
+fn accessibility_focus_and_shift_tab_choose_without_loading() {
+    const DRIVE: &str = "Drive, Built-in, Audio effect";
+    const GATE: &str = "Gate, Built-in, Audio effect";
+    let mut d = instruments(jam());
+    d.click("Devices of Bass");
+    change(&mut d);
+    d.click(OPEN);
+    d.click("Insert after Bass 1");
+    let before = d.get("Devices of Bass").value;
+    let step = d.screen.state.studio.undo_step();
+    d.click(DRIVE);
+    assert!(
+        d.screen
+            .accessibility_action_by_role("option", GATE, rune::a11y::Action::Focus, None)
+            .unwrap()
+    );
+    d.screen.frame(0.);
+    assert!(d.get(GATE).focused && d.get(GATE).selected);
+    d.get("New track with Gate");
+    d.key(Key::Tab, Mods::SHIFT);
+    assert!(d.get(DRIVE).focused && d.get(DRIVE).selected);
+    d.get("New track with Drive");
+    assert!(d.find("New track with Gate").is_none());
+    assert_eq!(d.get("Devices of Bass").value, before);
+    assert_eq!(d.screen.state.studio.undo_step(), step);
+    d.key(Key::Command('z'), Mods::CMD);
+    assert!(d.get(DRIVE).focused);
+    d.key(Key::Enter, Mods::NONE);
+    assert_eq!(d.get("Devices of Bass").value, format!("{before}, Drive"));
+}

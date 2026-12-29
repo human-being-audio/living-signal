@@ -283,7 +283,11 @@ on Windows and Linux) or **Choose an instrument** in an empty song.
 From **New device**, **Browse instruments and effects** keeps the
 words already typed. With the browser open, Command-F focuses
 the device search. Without it, Command-F still finds sounds.
-A click selects. Return or a double-click acts on the destination
+A click or moving focus to a result selects it. Tab, Shift-Tab and
+screen reader focus update the actions below without loading anything.
+Focus on a filter or a heading leaves the choice alone. After an edit,
+return focus to the same result if it is still there, or to search if
+it has gone. Return or a double-click acts on the destination
 shown beside the results. A new instrument track and, in an empty
 Launcher, its first scene are one edit. Leave playback, editors
 and inputs alone. On that instrument **New clip** opens a bar in

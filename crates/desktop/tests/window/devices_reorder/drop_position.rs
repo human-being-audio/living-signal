@@ -186,3 +186,94 @@ fn lifting_a_device_over_its_own_position_has_no_refusal_or_edit() {
     release(&mut d, next);
     assert_eq!(d.screen.state.studio.undo_step(), step);
 }
+
+#[test]
+fn the_button_after_the_last_card_is_the_same_gap_when_scrolling_or_dropping() {
+    for io in [false, true] {
+        let mut d = chain(io);
+        let before = d.screen.state.studio.project().clone();
+        let moving = before.tracks[1].devices[1].id;
+        let at = right(&d, io);
+        start(&mut d);
+        point(&mut d, at);
+        let mut words = d.screen.take_announcements();
+        for _ in 0..240 {
+            let old = chain_scroll_x(&d);
+            d.screen.frame(1. / 60.);
+            words.extend(d.screen.take_announcements());
+            if old > 0. && chain_scroll_x(&d) <= old {
+                break;
+            }
+        }
+        let last = "Move Drive 2 on Bass, position 13 of 13";
+        assert_eq!(words.last().unwrap().0, last, "{words:?}");
+        assert_eq!(words.iter().filter(|(s, _)| s == last).count(), 1);
+        assert!(words.iter().all(|(s, _)| !s.starts_with("Cannot move")));
+        let [x, y, width, height] = d.get("Browse effects for Bass").bounds;
+        let end = (x + width / 2., y + height / 2.);
+        point(&mut d, end);
+        cue(&d, last);
+        assert_eq!(d.screen.state.studio.project(), &before);
+        release(&mut d, end);
+        assert_eq!(device_position(&d, 1, moving), 12);
+        d.click("Undo");
+        assert_eq!(d.screen.state.studio.project(), &before);
+    }
+}
+
+// A short chain shares the panel with the spectrum. The header
+// spans both, even when all the cards fit on the left.
+fn over_short_chain(d: &Desk, expected: &str) {
+    let status = d.get(CUE);
+    assert_eq!(status.value, expected);
+    let [left, _, width, _] = d
+        .screen
+        .elements()
+        .into_iter()
+        .find(|el| el.key.as_deref() == Some("devices"))
+        .expect("device panel")
+        .rect;
+    let [x, y, wide, height] = status.bounds;
+    assert!(x >= left && wide >= 160. && x + wide <= left + width);
+    assert!(height > 0. && y + height <= chain_viewport(d)[1]);
+}
+
+#[test]
+fn the_last_device_stays_put_over_the_add_button() {
+    let (mut song, _) = long_chain_project();
+    song.tracks[1].devices.truncate(2);
+    let mut d = Desk::with(song, (1250., 760.));
+    d.click("Devices of Bass");
+    d.click("Device browser");
+    d.click("Audio effects");
+    d.click("Echo, Built-in, Audio effect");
+    let step = d.screen.state.studio.undo_step();
+    let [x, y, width, height] = d.get("Add Echo to Bass").bounds;
+    let at = (x + width / 2., y + height / 2.);
+    start(&mut d);
+    point(&mut d, at);
+    over_short_chain(&d, "Drive 2 on Bass, current position 2 of 2");
+    release(&mut d, at);
+    assert_eq!(d.screen.state.studio.undo_step(), step);
+}
+
+#[test]
+fn entering_a_layer_on_the_same_track_removes_the_outer_cue() {
+    let (song, low, _) = super::nested_long_chain_project();
+    let mut d = Desk::with(song, (1250., 760.));
+    d.click("Devices of Pair");
+    let step = d.screen.state.studio.undo_step();
+    let [x, y, _, _] = d.get("Drive 15").bounds;
+    let [rack, top, _, height] = d.get("Instrument rack 1").bounds;
+    let at = (rack + 18., top + height / 2.);
+    d.screen.pointer_down(x + 24., y + 16.);
+    point(&mut d, (x + 40., y + 16.));
+    point(&mut d, at);
+    over_short_chain(&d, "Cannot move Drive 15 on Pair before Instrument rack 1");
+    d.screen.update(|w, _| w.show_rack(0, low.id, true));
+    d.screen.frame(0.);
+    assert!(d.find("Drive 3").is_some());
+    assert!(d.find(CUE).is_none());
+    release(&mut d, at);
+    assert_eq!(d.screen.state.studio.undo_step(), step);
+}

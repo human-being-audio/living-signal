@@ -220,11 +220,11 @@ impl Window {
         &self,
         track: usize,
         from: usize,
-        index: usize,
-        after: bool,
+        target: crate::dragging::Destination,
     ) -> Option<Edit> {
         let path = self.path(track);
         let places = &path.places;
+        let (index, after) = target.edge(places.last().map(|p| p.at))?;
         let source = places.iter().position(|p| p.at == from)?;
         let dest = places.iter().position(|p| p.at == index)?;
         if index == from || (places[dest].instrument && !after) {

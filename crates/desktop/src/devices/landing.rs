@@ -56,12 +56,17 @@ impl Cue {
         // Count one card per rack, including when the lift is itself a rack.
         let at = |i| path.places.iter().take_while(|p| p.at < i).count();
         let total = path.places.len();
+        let last = path
+            .places
+            .last()
+            .filter(|_| matches!(source, Source::Device { .. }));
+        let edge = to.edge(last.map(|p| p.at));
         let (action, what, place) = match edit {
             Some(Edit::Chain {
                 change: Chain::Move { from, .. },
                 ..
             }) => {
-                let (i, after) = to.edge()?;
+                let (i, after) = edge?;
                 let pos = at(i) + usize::from(after) + usize::from(*from > i);
                 (Action::Move, what, format!("{pos} of {total}"))
             }
@@ -84,7 +89,7 @@ impl Cue {
             None => {
                 // Both the lifted card and its adjacent gaps mean stay here.
                 if let Source::Device { index, .. } = source
-                    && let Some((i, after)) = to.edge()
+                    && let Some((i, after)) = edge
                 {
                     let slot = at(index);
                     let gap = at(i) + usize::from(after);
@@ -97,7 +102,7 @@ impl Cue {
                         });
                     }
                 }
-                let place = match to.edge() {
+                let place = match edge {
                     Some((i, true)) => format!("after {}", name(i)?),
                     Some((i, false)) => format!("before {}", name(i)?),
                     None if matches!(to, Destination::Instrument(_)) => "at the instrument".into(),

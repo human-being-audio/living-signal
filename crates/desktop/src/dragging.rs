@@ -56,20 +56,12 @@ impl Lift {
             (Source::Browser { version, at }, destination) => {
                 crate::library::plan(w, version, at, destination)
             }
-            (Source::Device { track, index: from }, Destination::After(on, index))
-                if track == on && w.chain == Some(track) =>
-            {
-                w.reorder(track, from, index, true)
-            }
             (Source::Slot(from), Destination::Slot(to)) => move_slot(w, from, to),
-            (
-                Source::Device { track, index: from },
-                Destination::Device {
-                    track: on,
-                    index,
-                    after,
-                },
-            ) if track == on && w.chain == Some(track) => w.reorder(track, from, index, after),
+            (Source::Device { track, index }, target)
+                if target.chain() == Some(track) && w.chain == Some(track) =>
+            {
+                w.reorder(track, index, target)
+            }
             _ => None,
         }
     }
@@ -135,6 +127,7 @@ impl Destination {
 
 #[derive(Default)]
 pub(crate) struct Hover {
+    layer: Option<Id>,
     over: Option<Destination>,
     mark: Option<Destination>,
     last: Option<Cue>,
@@ -151,8 +144,11 @@ impl Destination {
         }
     }
 
-    pub(crate) fn edge(self) -> Option<(usize, bool)> {
+    /// For a card already in this chain, the browser button is the
+    /// same gap as the far side of the last card in the layer.
+    pub(crate) fn edge(self, last: Option<usize>) -> Option<(usize, bool)> {
         match self {
+            Self::Chain(_) => Some((last?, true)),
             Self::After(_, at) => Some((at, true)),
             Self::Device { index, after, .. } => Some((index, after)),
             _ => None,
@@ -204,6 +200,7 @@ impl Hover {
         });
         let next = Cue::at(w, lift.source, to, edit.as_ref());
         let hover = &mut w.gestures.hover;
+        hover.layer = lift.layer;
         hover.over = Some(to);
         hover.mark = mark;
         if hover.last != next {
@@ -216,12 +213,14 @@ impl Hover {
 
     pub(crate) fn header(&self, w: &Window, track: usize, t: &Theme) -> Option<El> {
         let cue = self.last.as_ref()?;
-        (self.over?.chain() == Some(track)).then(|| cue.header(w, track, t))
+        (self.layer == w.layer && self.over?.chain() == Some(track))
+            .then(|| cue.header(w, track, t))
     }
 }
 
 pub(crate) fn target(view: El, w: &Window, target: Destination, t: &Theme) -> El {
-    let view = match w.gestures.hover.mark {
+    let hover = &w.gestures.hover;
+    let view = match hover.mark.filter(|_| hover.layer == w.layer) {
         Some(d) if d.side(false) == target => match d {
             Destination::Slot(_)
             | Destination::Track(_)

@@ -593,6 +593,9 @@ While a device is over the chain, keep its destination above the cards,
 even when the edge of a card has scrolled out of sight. Say which device
 will move, go in or be replaced, on which track and at which position.
 Count a rack as one card. Inside it, name the layer and count its cards.
+For an effect already in the chain, dropping on the browser button at
+the end means the same as dropping after the last card. A change of
+layer removes the old marker and position.
 Lifting a device over its own place keeps it there. At a refused edge
 say what cannot go there. Announce changes once per destination. Keep
 the controls for moving a device with the keyboard.

@@ -4,11 +4,11 @@ use super::{
 };
 use crate::{
     Window,
-    dragging::{self, Source},
+    dragging::{self, Destination, Source},
     shape,
     theme::{self, Theme},
     transport::button,
-    window::Stage,
+    window::{Menu, Stage},
 };
 use rune::{Color, El, Key, LineCap, Shape, Tx, canvas, col, el, row, text, text_input};
 
@@ -154,9 +154,9 @@ fn header(w: &Window, t: &Theme) -> El {
             t,
         )
         .on_press(move |w: &mut Window, tx: &mut Tx| {
-            w.library.role = role;
-            if role != Role::Effects {
+            if role != w.library.role {
                 w.library.gap = None;
+                w.library.role = role;
             }
             changed(w, tx);
             tx.focus(SEARCH, true);
@@ -311,6 +311,10 @@ fn results(w: &Window, t: &Theme) -> El {
         .gap(1.)
         .padding(5.)
         .fill(t.ground);
+    let plugins = b.family != Family::Own;
+    if plugins && crate::devices::DeviceQuery::of(&b.edit.text).unsupported() {
+        list = list.child(message("Supported formats · VST3 and CLAP", t));
+    }
     for (at, r) in b.rows.iter().enumerate() {
         if let Some(n) = r.group {
             list = list.child(maker(&b.sections[r.section], n, !b.visible(at), t));
@@ -325,7 +329,8 @@ fn results(w: &Window, t: &Theme) -> El {
     if w.studio.finding_plugins() {
         list = list.child(message("Finding plugins…", t));
     }
-    if !w.studio.hosts_plugins()
+    if plugins
+        && !w.studio.hosts_plugins()
         && (b.found == 0 || matches!(b.family, Family::Plugins | Family::Clap | Family::Vst3))
     {
         return list.child(message("No plugin host in this rehearsal", t));
@@ -347,13 +352,6 @@ fn results(w: &Window, t: &Theme) -> El {
     }
     if failed == 0 && b.found == 0 && !w.studio.finding_plugins() {
         list = list.child(message("No matching devices", t));
-        if b.edit
-            .text
-            .split_whitespace()
-            .any(|s| ["au", "auv3", "vst2", "aax"].contains(&s.to_lowercase().as_str()))
-        {
-            list = list.child(message("Supported formats · VST3 and CLAP", t));
-        }
     }
     list
 }
@@ -478,25 +476,43 @@ pub(crate) fn dock(w: &Window, width: f32, t: &Theme) -> El {
 }
 
 /// The compact chooser and the full browser share the player's query.
-pub(crate) fn browse(t: &Theme) -> El {
+pub(crate) fn browse(menu: Menu, t: &Theme) -> El {
     let label = "Browse instruments and effects";
     button("browse-devices", label, t)
+        .fill(t.well)
         .press_on_return()
         .w_full()
         .px(7.)
         .gap(6.)
         .child(glyph("M2 2H14V14H2Z M6 2V14 M9 6H12 M9 9H12", t.text))
         .child(word(label, t.text, t))
-        .on_press(|w: &mut Window, tx: &mut Tx| {
-            if w.stage != Stage::Play {
+        .on_press(move |w: &mut Window, tx: &mut Tx| {
+            let Some(track) = w.chain else { return };
+            if w.stage != Stage::Play || w.menu != Some(menu) {
                 return;
             }
+            let (role, target) = match menu {
+                Menu::Add => (Role::Effects, Destination::Chain(track)),
+                Menu::Instrument => {
+                    let target = w.visible_instrument(track).map_or(
+                        Destination::Instrument(track),
+                        |index| Destination::Device {
+                            track,
+                            index,
+                            after: false,
+                        },
+                    );
+                    (Role::Instruments, target)
+                }
+                _ => return,
+            };
             w.menu = None;
             w.library.edit = std::mem::take(&mut w.search);
             w.library.family = Family::Any;
-            w.library.role = Role::All;
+            w.library.role = role;
             w.library.folded.clear();
             w.show_library();
+            w.library.gap = Some(target);
             tx.focus(SEARCH, true);
         })
 }

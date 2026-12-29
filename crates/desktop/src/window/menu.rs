@@ -39,16 +39,12 @@ pub(crate) enum Menu {
 }
 
 impl Menu {
+    pub(crate) const fn is_device(self) -> bool {
+        matches!(self, Self::Instrument | Self::Voice(_) | Self::Add)
+    }
+
     /// Whether it is so long that it can be searched.
     pub(crate) const fn is_searched(self) -> bool {
-        matches!(
-            self,
-            Self::Instrument
-                | Self::Voice(_)
-                | Self::Add
-                | Self::Setting(_)
-                | Self::Mixer
-                | Self::Axis(..)
-        )
+        self.is_device() || matches!(self, Self::Setting(_) | Self::Mixer | Self::Axis(..))
     }
 }

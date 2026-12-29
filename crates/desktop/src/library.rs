@@ -49,8 +49,9 @@ impl Family {
             Self::Any | Self::Plugins => true,
             Self::Own => false,
             Self::Vst3 | Self::Clap => name
-                .rsplit_once('.')
-                .is_some_and(|(_, suffix)| suffix.eq_ignore_ascii_case(self.title())),
+                .rsplit('.')
+                .next()
+                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(self.title())),
         }
     }
 

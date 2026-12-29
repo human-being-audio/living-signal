@@ -82,7 +82,7 @@ impl Place {
                 format!("Replace {}", w.device_name(track, at, called))
             }
             Self::Insert { track, at, .. } => {
-                if w.library.gap.is_some() {
+                if matches!(w.library.gap, Some(Destination::After(..))) {
                     format!("Insert at {} · {}", at + 1, name(track))
                 } else {
                     format!("Add to {}", name(track))

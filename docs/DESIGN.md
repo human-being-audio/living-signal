@@ -282,7 +282,11 @@ The **Device browser** sits beside the Launcher or Arrangement.
 Use the panel button left of Play, Option-Command-B (Ctrl-Alt-B
 on Windows and Linux) or **Choose an instrument** in an empty song.
 From **New device**, **Browse instruments and effects** keeps the
-words already typed. With the browser open, Command-F focuses
+words already typed and adds an effect to the same chain. From
+**Change**, it keeps the instrument and the position to replace.
+Check the action before pressing Return. Select **All** to start
+looking beyond the original role.
+With the browser open, Command-F focuses
 the device search. Without it, Command-F still finds sounds.
 A click or moving focus to a result selects it. Tab, Shift-Tab and
 screen reader focus update the actions below without loading anything.
@@ -304,7 +308,7 @@ from search, a filter, a maker or an action closes just the browser.
 Space types a space in search and plays or stops elsewhere. A click
 back in the roll or Arrangement restores its shortcuts immediately.
 
-In the compact chain choosers, plugins are in the same lists as our own devices, which come first. Each has its maker beside its name, and its format only if the same plugin is there as CLAP and as VST3: `Pro-Q 4` by `FabFilter CLAP` and by `FabFilter VST3`. Any that still read the same are numbered. Typing narrows the list down, by format too, and `Return` takes the first that fits. Of a long list only the first 200 are drawn, and the line after them says how many more fit: `1804 more`. A plugin says `Starting`, `Missing` or `Start again` where others say what they delay. While it doesn't run, an effect lets the sound through and an instrument is silent. It keeps its name and everything that it remembers either way. If the ports in the song don't match the plugin, use the same rule as for a missing device. Say which connections cannot be heard, on export as well as in the window. A change to the active ports waits for the current settings. If a plugin doesn't answer, say so and leave the song and its Undo where they were. Files that turned out to be no working plugin are at the end of the list by their whole file name, with the reason, above `Find plugins again`. They have to fit what was typed as well.
+In the compact chain choosers, plugins share the list with our own devices. Show our devices first before typing. Match the same words as the browser and put names ahead of matches on type alone. Each has its maker beside its name, and its format only if the same plugin is there as CLAP and as VST3: `Pro-Q 4` by `FabFilter CLAP` and by `FabFilter VST3`. Any that still read the same are numbered. Use **Unknown maker** if a name is missing. Down moves into the results. Return in search takes the first match. If a scan changes that match or removes the focused row, wait for a choice or a change to the search. Keep focus on a surviving installation, even if it moves. Of a long list only the first 200 are drawn, and the line after them says how many more fit: `1804 more`. A plugin says `Starting`, `Missing` or `Start again` where others say what they delay. While it doesn't run, an effect lets the sound through and an instrument is silent. It keeps its name and everything that it remembers either way. If the ports in the song don't match the plugin, use the same rule as for a missing device. Say which connections cannot be heard, on export as well as in the window. A change to the active ports waits for the current settings. If a plugin doesn't answer, say so and leave the song and its Undo where they were. Files that turned out to be no working plugin are at the end of the list by their whole file name, with the reason, above `Find plugins again`. They have to fit what was typed as well.
 
 The plugin's own state is saved with the song. A change of that state
 has no separate step to undo. To record a knob, first add a lane with

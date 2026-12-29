@@ -109,8 +109,8 @@ fn a_plugin_says_its_format_only_if_it_is_there_in_both() {
         "Ducker",
         "Soft clipper",
         "Alone, FabFilter",
-        "Nameless, CLAP",
-        "Nameless, VST3",
+        "Nameless, Unknown maker, CLAP",
+        "Nameless, Unknown maker, VST3",
         "Pro-Q 4, FabFilter, CLAP",
         "Pro-Q 4, FabFilter, VST3",
         "Room, Someone",
@@ -133,7 +133,7 @@ fn a_plugin_says_its_format_only_if_it_is_there_in_both() {
     desk.click("New device");
     desk.letters("CLAP");
     let claps = [
-        "Nameless, CLAP",
+        "Nameless, Unknown maker, CLAP",
         "Pro-Q 4, FabFilter, CLAP",
         "Room, Someone",
         "Zebra, u-he, CLAP",

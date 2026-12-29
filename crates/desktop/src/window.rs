@@ -96,6 +96,7 @@ pub struct Window {
     pub(crate) rack_result: Option<studio::RackResult>,
     /// What to look for in it.
     pub(crate) search: TextEdit,
+    pub(crate) chooser: devices::Chooser,
     pub(crate) push_end: TextEdit,
     /// The track whose devices are shown.
     pub(crate) chain: Option<usize>,
@@ -172,6 +173,7 @@ impl Window {
             menu: None,
             rack_result: None,
             search: TextEdit::default(),
+            chooser: devices::Chooser::default(),
             push_end: TextEdit::default(),
             chain: None,
             layer: None,
@@ -500,6 +502,7 @@ pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     changed |= window.takes.look_again(&window.studio, tx.clock());
     window.takes.keep_focus(tx);
     window.keep_library_focus(tx);
+    changed |= window.follow_choices(tx);
     // A plugin had no use for these. They do here what they always do.
     for Press {
         text,

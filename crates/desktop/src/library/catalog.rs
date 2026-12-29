@@ -8,7 +8,7 @@ use project::{Device, Format};
 use studio::{KNOWN, Known, Listed};
 
 use super::{Family, Library, Role};
-use crate::devices::{ROWS, Search};
+use crate::devices::{DeviceQuery, ROWS, Rank, clean_maker};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Item {
@@ -73,28 +73,20 @@ impl Item {
         }
     }
 
-    fn accepts(&self, search: &Search, role: Role, family: Family) -> bool {
+    fn rank(&self, search: &DeviceQuery, role: Role, family: Family) -> Option<Rank> {
         if family != Family::Any
             && self.family() != family
             && !(family == Family::Plugins && matches!(self, Self::Plugin(_)))
         {
-            return false;
+            return None;
         }
         if role != Role::All && self.instrument() != (role == Role::Instruments) {
-            return false;
+            return None;
         }
-        let medium = if matches!(self, Self::Plugin(_)) {
-            "plugin plug-in"
-        } else {
-            "native"
-        };
-        search.fits(&[
-            self.name(),
-            self.maker(),
-            self.role(),
-            self.family().title(),
-            medium,
-        ])
+        match self {
+            Self::Native(k) => search.native(k),
+            Self::Plugin(p) => search.plugin(p),
+        }
     }
 
     fn label(&self) -> String {
@@ -184,11 +176,12 @@ impl Library {
             Maker::Native,
             KNOWN.iter().copied().map(Item::Native).collect::<Vec<_>>(),
         );
-        for plugin in plugins.iter() {
+        for mut plugin in plugins.iter().cloned() {
+            plugin.vendor = clean_maker(&plugin.vendor);
             grouped
-                .entry(Maker::of(plugin))
+                .entry(Maker::of(&plugin))
                 .or_default()
-                .push(Item::Plugin(plugin.clone()));
+                .push(Item::Plugin(plugin));
         }
         self.folded.retain(|maker| grouped.contains_key(maker));
         self.sections = grouped
@@ -206,37 +199,42 @@ impl Library {
         self.version = self.version.wrapping_add(1);
         self.at = None;
         self.rows.clear();
-        let search = Search::of(&self.edit.text);
+        let search = DeviceQuery::of(&self.edit.text);
         let mut matches = Vec::new();
         let mut counts = HashMap::new();
         let mut groups = vec![0; self.sections.len()];
         for (section, group) in self.sections.iter().enumerate() {
             for item in &group.items {
-                if item.accepts(&search, self.role, self.family) {
-                    matches.push((section, item));
-                    *counts.entry(item.label()).or_insert(0) += 1;
+                if let Some(rank) = item.rank(&search, self.role, self.family) {
+                    matches.push((section, rank, item));
+                    *counts.entry(item.label().to_lowercase()).or_insert(0) += 1;
                     groups[section] += 1;
                 }
             }
         }
         self.found = matches.len();
+        // Pick the strongest matches across the whole catalog before
+        // grouping. One maker with 200 format hits cannot hide a name.
+        matches.sort_by_key(|&(_, rank, _)| rank);
+        let mut best = vec![None; self.sections.len()];
+        matches.retain(|&(section, rank, _)| {
+            let first = best[section].is_none();
+            best[section].get_or_insert(rank);
+            first || !self.folded.contains(&self.sections[section].maker)
+        });
+        self.more = matches.len().saturating_sub(ROWS);
+        matches.truncate(ROWS);
+        matches.sort_by_key(|&(section, _, _)| (best[section], section));
         let mut seen = HashMap::new();
         let mut last = None;
-        self.more = 0;
-        for (section, item) in matches {
+        for (section, _, item) in matches {
             let group = (last != Some(section)).then_some(groups[section]);
             last = Some(section);
             let hidden = self.folded.contains(&self.sections[section].maker);
-            if hidden && group.is_none() {
-                continue;
-            }
-            if self.rows.len() >= ROWS {
-                self.more += 1;
-                continue;
-            }
             let mut label = item.label();
-            let number = if counts[&label] > 1 {
-                let n = seen.entry(label.clone()).or_insert(0);
+            let key = label.to_lowercase();
+            let number = if counts[&key] > 1 {
+                let n = seen.entry(key).or_insert(0);
                 *n += 1;
                 label = format!("{label}, {n}");
                 Some(*n)

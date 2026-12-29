@@ -3,7 +3,10 @@
 In a new song, press **Choose an instrument**. In an existing song
 use the button left of Play or Option-Command-B (Ctrl-Alt-B on
 Windows or Linux). **New device** also offers **Browse instruments
-and effects** with the current search. Choose **Instruments**, then
+and effects** with the current search. Stay on **Audio effects** to
+add to that chain. From **Change** the same button keeps the named
+replacement. Changing the role releases that position. In the main
+browser choose **Instruments**, then
 **VST3** or **CLAP**, or **Plugins** for both. Type part of a name
 or maker. A result shows its maker, format and role. The buttons below
 the list name the destination.
@@ -38,10 +41,21 @@ cancel the gesture. A fresh press uses the new label.
 
 ## Finding a plugin
 
-Match every word across name, maker, role and format. Group the
-results by maker, with our own devices first. Keep both formats
-visible for a shared name. Trim surrounding spaces and group maker
-names without regard to case. Keep our own devices and plugins with
+Use the same 120-character field and matching rules in both places.
+All words must fit. Look for fragments of names and makers.
+Match a role, format or type by a whole word or a prefix of at least
+three letters. For example, `inst` finds instruments, `fx` finds
+effects and `ec` finds Echo. Treat `built in` as a single term.
+A format button always restricts the results to that format.
+
+Our rule for ordering is to prefer fewer type matches, then more
+words in the name itself. Keep the order within ties. Group the
+browser by maker, starting with the group of the best match. Our
+own devices come first before typing. Apply the 200-row limit to
+the best matches across all makers. A VST3 called HandClap must
+still be easy to find when searching for `clap` among 205 CLAP
+plugins. Keep both formats visible for a shared name. Treat runs of
+spaces as one and group maker names without regard to case. Keep our own devices and plugins with
 no maker separate from companies named Built-in or Unknown maker.
 Their headings say **Plugins by Built-in** or **Plugins by Unknown
 maker**. A new search or filter opens the groups to reveal matches.
@@ -65,6 +79,12 @@ choice without moving the caret. The empty drop target gives focus
 back to search. Losing a previous choice is different. Wait for the
 player to choose again, even across another scan.
 
+In the compact chooser, Down moves from search into the results.
+If a scan changes the first result, Return in search waits for a
+new choice or a change to the words. Keep focus on an installation
+that moved or changed name. Losing a focused row returns focus to
+the field. A matching name alone never identifies a plugin.
+
 The silent `library` scene in the desktop stills example uses a
 test catalog. Search for `north day vst3 inst`. The first result
 is Daybreak, VST3. Load it and press **Open**. The test host records the editor
@@ -84,4 +104,4 @@ start on its own.
 
 See [Live's Browser](https://www.ableton.com/en/manual/working-with-the-browser/),
 [creating tracks](https://www.ableton.com/en/manual/mixing/) and
-[Bitwig's browser](https://www.bitwig.com/userguide/latest/working_with_devices/).
+[Bitwig's browser controls](https://www.bitwig.com/userguide/latest/common_browser_elements/).

@@ -8,6 +8,7 @@ pub(crate) mod pad;
 pub(crate) use landing::Cue;
 mod path;
 pub(crate) mod ports;
+mod query;
 pub(crate) mod racks;
 pub(crate) use controls::Adjustment;
 
@@ -27,7 +28,8 @@ use crate::{
 };
 use path::Place;
 
-pub(crate) use choices::{ROWS, Search, menu};
+pub(crate) use choices::{Chooser, ROWS, menu};
+pub(crate) use query::{DeviceQuery, Rank, Search, clean_maker};
 
 const WIDTH: f32 = 164.0;
 

@@ -1,5 +1,6 @@
 //! A device can be the first choice, before there is a track to select.
 mod focus;
+mod search;
 
 use crate::{Desk, jam};
 use project::{Format, Project};
@@ -255,6 +256,10 @@ fn continue_a_compact_search_in_the_browser_without_losing_a_phrase() {
     d.click("Browse instruments and effects");
     assert_eq!(d.get(SEARCH).value, "north");
     assert!(d.get(SEARCH).focused);
+    assert!(d.get("Audio effects").checked);
+    assert!(d.find(VST).is_none());
+    assert!(d.get(EFFECT).selected);
+    d.click("All");
     assert!(d.find(VST).is_some());
     assert!(d.find(EFFECT).is_some());
     d.click("Plugins");

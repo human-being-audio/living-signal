@@ -364,3 +364,163 @@ fn a_second_click_at_rescan_cannot_create_a_track_or_insert_an_effect() {
         }
     }
 }
+
+fn compact_with_fog() -> (Desk, Understudies) {
+    let choices = vec![
+        plugin("Fog One", Format::Vst3, false, "a"),
+        plugin("Fog Two", Format::Vst3, false, "b"),
+    ];
+    let (mut d, rack) = desk(jam(), choices, vec![]);
+    d.click("Devices of Bass");
+    d.click("New device");
+    d.letters("fog");
+    assert_eq!(d.choices(), ["Fog One, North", "Fog Two, North"]);
+    (d, rack)
+}
+
+fn compact_focus(d: &mut Desk, label: &str) {
+    assert!(
+        d.screen
+            .accessibility_action_by_role("menuitemradio", label, Action::Focus, None)
+            .unwrap_or(false)
+    );
+    d.screen.frame(0.);
+    assert!(d.get(label).focused);
+}
+
+fn again(d: &mut Desk, rack: &Understudies, list: Vec<Listed>) {
+    rack.next_scan(list);
+    d.screen.state.act(studio::Command::FindPlugins);
+    d.wait(480);
+}
+
+#[test]
+fn compact_focus_follows_the_installation_as_a_scan_inserts_and_renames() {
+    let (mut d, rack) = compact_with_fog();
+    compact_focus(&mut d, "Fog One, North");
+    again(
+        &mut d,
+        &rack,
+        vec![
+            plugin("Fog Ahead", Format::Vst3, false, "z"),
+            plugin("Fog Two", Format::Vst3, false, "b"),
+            plugin("Fog West", Format::Vst3, false, "a"),
+        ],
+    );
+    assert!(d.get("Fog West, North").focused);
+    d.key(Key::Enter, Mods::NONE);
+    let song = d.screen.state.studio.project();
+    assert_eq!(song.plugins()[0].id, "a");
+    assert_eq!(song.plugins()[0].track, 1);
+}
+
+#[test]
+fn compact_return_cannot_substitute_a_new_installation_under_the_same_name() {
+    for focus in [None, Some("Fog One, North"), Some("Fog Two, North")] {
+        let (mut d, rack) = compact_with_fog();
+        if let Some(item) = focus {
+            compact_focus(&mut d, item);
+        }
+        let before = d.screen.state.studio.project().clone();
+        for _ in 0..2 {
+            again(
+                &mut d,
+                &rack,
+                vec![
+                    plugin(
+                        "Fog One",
+                        Format::Vst3,
+                        false,
+                        if focus == Some("Fog Two, North") {
+                            "a"
+                        } else {
+                            "different"
+                        },
+                    ),
+                    plugin("Fog Two", Format::Clap, false, "b"),
+                ],
+            );
+            d.key(Key::Enter, Mods::NONE);
+            assert_eq!(d.screen.state.studio.project(), &before, "focus {focus:?}");
+            assert!(d.get("Search").focused);
+            d.get("Results changed · Choose a device");
+        }
+        d.letters(" two");
+        assert!(d.find("Results changed · Choose a device").is_none());
+        d.key(Key::Enter, Mods::NONE);
+        let plugin = &d.screen.state.studio.project().plugins()[0];
+        assert_eq!((plugin.id, plugin.format), ("b", Format::Clap));
+    }
+}
+
+#[test]
+fn a_different_effect_cannot_steal_return_when_the_first_still_exists() {
+    let (mut d, rack) = compact_with_fog();
+    let before = d.screen.state.studio.project().clone();
+    again(
+        &mut d,
+        &rack,
+        vec![
+            plugin("Fog Ahead", Format::Vst3, false, "new"),
+            plugin("Fog One", Format::Vst3, false, "a"),
+        ],
+    );
+    d.key(Key::Enter, Mods::NONE);
+    assert_eq!(d.screen.state.studio.project(), &before);
+    d.click("Fog One, North");
+    assert_eq!(d.screen.state.studio.project().plugins()[0].id, "a");
+}
+
+#[test]
+fn compact_pointer_press_cannot_land_on_a_row_that_takes_its_place() {
+    let (mut d, rack) = compact_with_fog();
+    let before = d.screen.state.studio.project().clone();
+    let [x, y, width, height] = d.get("Fog One, North").bounds;
+    let (x, y) = (x + width / 2., y + height / 2.);
+    d.screen.pointer_down(x, y);
+    d.screen.frame(0.);
+    again(
+        &mut d,
+        &rack,
+        vec![plugin("Fog One", Format::Vst3, false, "b")],
+    );
+    d.screen.pointer_up(x, y);
+    d.screen.frame(0.);
+    assert_eq!(d.screen.state.studio.project(), &before);
+}
+
+#[test]
+fn a_compact_result_can_be_chosen_with_the_arrow_keys_after_a_scan() {
+    let (mut d, rack) = compact_with_fog();
+    again(
+        &mut d,
+        &rack,
+        vec![
+            plugin("Fog Ahead", Format::Vst3, false, "new"),
+            plugin("Fog One", Format::Vst3, false, "a"),
+        ],
+    );
+    d.key(Key::Down, Mods::NONE);
+    assert!(d.get("Fog Ahead, North").focused);
+    d.key(Key::Down, Mods::NONE);
+    assert!(d.get("Fog One, North").focused);
+    d.key(Key::Enter, Mods::NONE);
+    assert_eq!(d.screen.state.studio.project().plugins()[0].id, "a");
+}
+
+#[test]
+fn first_arrival_to_an_empty_compact_search_keeps_the_caret_and_accepts_return() {
+    let (mut d, rack) = desk(jam(), vec![], vec![]);
+    rack.hold_scans();
+    d.screen.state.act(studio::Command::FindPlugins);
+    d.click("Devices of Bass");
+    d.click("New device");
+    d.letters("fog");
+    d.get("Finding plugins…");
+    assert!(d.find("No matching devices").is_none());
+    rack.finish_scan(vec![plugin("Fog One", Format::Vst3, false, "a")], vec![]);
+    d.wait(480);
+    assert!(d.get("Search").focused);
+    d.key(Key::Enter, Mods::NONE);
+    assert_eq!(d.screen.state.studio.project().plugins()[0].id, "a");
+}

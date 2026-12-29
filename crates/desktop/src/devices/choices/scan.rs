@@ -5,6 +5,33 @@ use studio::{Command, GivenUp};
 
 use super::{Menu, Search, Theme, Window, button, line, theme, word};
 
+pub(super) fn field(input: El, menu: Menu, t: &Theme) -> El {
+    let hint = if menu == Menu::Add {
+        "Effect, maker or format"
+    } else {
+        "Instrument, maker or format"
+    };
+    input
+        .max_len(120)
+        .placeholder(hint, t.quiet)
+        .radius(t.edge(5.))
+        .focus_ring(1., 1., t.text)
+}
+
+pub(super) fn hints(mut rows: El, window: &Window, t: &Theme) -> El {
+    if window.choices_paused() {
+        rows = rows.child(notice("Results changed · Choose a device", t));
+    }
+    if crate::devices::DeviceQuery::of(&window.search.text).unsupported() {
+        rows = rows.child(notice("Supported formats · VST3 and CLAP", t));
+    }
+    rows
+}
+
+fn notice(s: &str, theme: &Theme) -> El {
+    line().role("status").label(s).child(word(s, theme))
+}
+
 pub(super) fn finish(
     whole: El,
     rows: El,
@@ -12,13 +39,27 @@ pub(super) fn finish(
     menu: Menu,
     height: f32,
     theme: &Theme,
+    empty: bool,
 ) -> El {
-    if !matches!(menu, Menu::Add | Menu::Instrument | Menu::Voice(_)) {
+    if !menu.is_device() {
         return whole.child(rows);
     }
     let search = Search::of(&window.search.text);
     let given_up = window.studio.given_up().into_iter();
-    let given_up = given_up.filter(|file| search.fits(&[&file.name]));
+    let mut given_up = given_up
+        .filter(|file| search.fits(&[&file.name, &file.why]))
+        .peekable();
+    let mut rows = rows;
+    if given_up.peek().is_some() {
+        rows = rows.child(notice("Could not load", theme));
+    } else if empty && !window.studio.finding_plugins() {
+        let reason = if window.studio.hosts_plugins() {
+            "No matching devices"
+        } else {
+            "No plugin host in this rehearsal"
+        };
+        rows = rows.child(notice(reason, theme));
+    }
     let given_up = given_up.map(|GivenUp { name, why }| {
         line()
             .role("group")
@@ -35,7 +76,7 @@ pub(super) fn finish(
         (whole, rows)
     };
     let browser =
-        matches!(menu, Menu::Add | Menu::Instrument).then(|| crate::library::browse(theme));
+        matches!(menu, Menu::Add | Menu::Instrument).then(|| crate::library::browse(menu, theme));
     whole
         .child(rows.children(given_up))
         .children(again)
@@ -52,7 +93,7 @@ fn rescan(window: &Window, theme: &Theme) -> El {
     let color = if scanning { theme.quiet } else { theme.text };
     let again = button("find-plugins", action, theme)
         .w_full()
-        .justify_start()
+        .border_sides([1., 0., 0., 0.], theme.line)
         .child(text(action).font(theme::label()).color(color));
     if scanning {
         again.aria_disabled(true)

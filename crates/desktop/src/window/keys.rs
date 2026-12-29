@@ -227,12 +227,6 @@ fn song_key(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    if key.key == Key::Escape && window.behind.is_some() && window.menu.is_none() {
-        if !tx.key_repeat() {
-            window.close_chain(tx);
-        }
-        return true;
-    }
     // Holding an arrow down keeps moving notes.
     let before = window.studio.undo_step();
     let on_clips = !window.arranged.selected.is_empty();

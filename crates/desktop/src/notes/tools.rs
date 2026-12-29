@@ -181,7 +181,7 @@ fn tool_strip(window: &Window, tools: El, lane: Option<El>, gap: f32, theme: &Th
             window
                 .open
                 .as_ref()
-                .filter(|o| !o.expanded)
+                .filter(|_| !super::first::devices_in_strip(window))
                 .and_then(|o| super::detail::devices(window, o, o.sources.len() > 1, theme)),
         )
         .children(groove::shortcut(window, theme))

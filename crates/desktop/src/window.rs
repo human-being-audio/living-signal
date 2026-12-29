@@ -565,16 +565,14 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     let inset = crate::library::width(window, size.0);
     let content_size = ((size.0 - inset).max(0.), size.1);
     let content = workspace(window, content_size, &theme);
-    let body = if inset > 0. {
-        rune::row()
-            .w_full()
-            .grow(1.)
-            .min_h(0.)
-            .child(crate::library::dock(window, inset, &theme))
-            .child(content)
-    } else {
-        content
-    };
+    // Keep the same parent for the workspace so a browser toggle
+    // preserves each scroll position, including the one in the roll.
+    let body = rune::row()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .children((inset > 0.).then(|| crate::library::dock(window, inset, &theme)))
+        .child(content);
     let whole = col()
         .instant_changes()
         .instant_entrances()

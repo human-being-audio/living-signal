@@ -217,9 +217,10 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
         window.labels.tracks[i].as_str()
     });
     let margin = beside && theme.look == Look::Folio;
+    let (wide, show_scope) = strip_room(window, beside, launcher.is_some());
     let title = row()
         .key("first-title")
-        .w(inspector::WIDTH)
+        .w(wide)
         .h_full()
         .px(12.0)
         .items_center()
@@ -246,13 +247,13 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
                         .color(theme.quiet),
                 ),
         )
-        .child(
+        .children((wide >= inspector::WIDTH).then(|| {
             text(name)
                 .font(theme.label())
                 .truncate()
                 .color(theme.quiet)
-                .max_w(90.0),
-        );
+                .max_w(90.0)
+        }));
     let controls = strip_controls(window, open, beside, theme);
     let scope = window
         .scopes
@@ -262,7 +263,7 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
         .grow(1.0)
         .min_w(0.0)
         .clip_rounded(theme.edge(5.0));
-    let mut title = Some(title);
+    let mut title = (wide > 0.).then_some(title);
     Some(
         row()
             .w_full()
@@ -275,11 +276,46 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
             .children(if margin { None } else { title.take() })
             .children(launcher.map(|(track, scene)| grid::editor_slot(window, track, scene, theme)))
-            .children(super::detail::devices(window, open, true, theme))
-            .child(scope)
+            .children(
+                devices_in_strip(window)
+                    .then(|| super::detail::devices(window, open, true, theme))
+                    .flatten(),
+            )
+            .child(if show_scope {
+                scope
+            } else {
+                el().grow(1.).min_w(0.)
+            })
             .child(controls.key(if beside { "first-zoom" } else { "first-fields" }))
             .children(title),
     )
+}
+
+/// Reserve the inline inspector, the row gaps and launch controls first.
+/// In tight spaces the lower toolbar also names the active track.
+fn strip_room(window: &Window, beside: bool, launcher: bool) -> (f32, bool) {
+    if beside {
+        return (inspector::WIDTH, true);
+    }
+    let free = window.roll_room.get().0
+        - 494.
+        - 40.
+        - if launcher {
+            grid::launch_width(window)
+        } else {
+            0.
+        }
+        - if devices_in_strip(window) { 100. } else { 0. };
+    let wide = if free >= 150. {
+        free.min(inspector::WIDTH)
+    } else {
+        0.
+    };
+    (wide, free - wide >= 56.)
+}
+
+pub(super) fn devices_in_strip(w: &Window) -> bool {
+    w.roll_expanded() && w.roll_room.get().0 >= 1000.
 }
 
 fn strip_controls(window: &Window, open: &Open, beside: bool, theme: &Theme) -> El {

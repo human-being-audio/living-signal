@@ -445,3 +445,120 @@ fn both_detail_controls_stay_visible_when_the_dock_just_fits() {
         assert!(d.find(ROLL).is_none());
     }
 }
+
+fn devices_open(d: &Desk) {
+    d.get(BACK);
+    d.get("Bass (track 1) chain");
+    assert!(d.find(ROLL).is_none());
+}
+
+#[test]
+fn escape_closes_the_latency_panel_and_leaves_edit_and_map_before_returning() {
+    let mut d = start((1280., 760.), false);
+    d.click(DEVICES);
+    let latency = d
+        .all()
+        .into_iter()
+        .find(|(s, f)| s.starts_with("Latency ") && f.role == "button")
+        .unwrap()
+        .0;
+    d.click(&latency);
+    d.key(Key::Escape, Mods::NONE);
+    assert!(d.get(&latency).focused);
+    devices_open(&d);
+    for mode in ["Edit", "Map"] {
+        d.click(mode);
+        if mode == "Map" {
+            d.click("Play");
+            assert!(d.screen.state.studio.learning().is_some());
+            d.key(Key::Escape, Mods::NONE);
+            assert!(d.screen.state.studio.learning().is_none());
+            devices_open(&d);
+        }
+        d.key(Key::Escape, Mods::NONE);
+        devices_open(&d);
+    }
+    d.key(Key::Escape, Mods::NONE);
+    assert!(d.get(ROLL).focused);
+}
+
+#[test]
+fn escape_deselects_a_new_placement_but_ignores_the_one_that_opened_the_clip() {
+    let mut d = start((1280., 760.), true);
+    d.click(DEVICES);
+    d.key(Key::Escape, Mods::NONE);
+    assert!(d.get(ROLL).focused);
+    d.click(DEVICES);
+    d.press(ARRANGED, 30., 1);
+    d.key(Key::Escape, Mods::NONE);
+    devices_open(&d);
+    d.key(Key::Escape, Mods::NONE);
+    assert!(d.get(ROLL).focused);
+}
+
+#[test]
+fn a_narrow_expanded_roll_leaves_all_the_note_controls_and_devices_in_reach() {
+    for arranged in [false, true] {
+        for (width, height) in [
+            (900., 400.),
+            (940., 440.),
+            (1000., 440.),
+            (1064., 320.),
+            (1064., 550.),
+            (1280., 760.),
+        ] {
+            let mut d = start((width, height), arranged);
+            d.click("Expand piano roll");
+            for library in [false, true] {
+                if library {
+                    d.click("Device browser");
+                }
+                let left = if library {
+                    let [x, _, w, _] = d.get("Search devices").bounds;
+                    x + w
+                } else {
+                    0.
+                };
+                if width <= 900. && library {
+                    let [x, _, w, _] = d.get("Choose a sound for Phrase A").bounds;
+                    assert!(x + w <= d.get(DEVICES).bounds[0]);
+                }
+                for name in [
+                    "One semitone lower",
+                    "One step longer",
+                    "Add note",
+                    DEVICES,
+                    "Close notes",
+                    "Dock piano roll",
+                ] {
+                    let [x, y, w, tall] = d.get(name).bounds;
+                    assert!(
+                        x >= left
+                            && x + w <= width
+                            && w >= 24.
+                            && y + tall <= height
+                            && tall >= 24.,
+                        "{name} at {x}, right {} on {width} with browser {library}, arranged {arranged}",
+                        x + w
+                    );
+                }
+            }
+            d.click("Add note");
+            assert_eq!(d.screen.state.studio.project().clips[0].notes.len(), 3);
+            d.click(DEVICES);
+            d.click(BACK);
+            assert!(d.get(ROLL).focused);
+        }
+    }
+}
+
+#[test]
+fn a_search_in_the_dock_keeps_the_same_edit_when_the_side_column_moves() {
+    let mut d = start((1280., 760.), false);
+    let grid = enter_note(&mut d);
+    d.click("Device browser");
+    d.screen.frame(0.);
+    d.key(Key::Escape, Mods::NONE);
+    d.screen.frame(0.);
+    assert_eq!(d.get("Note grid of Phrase A").bounds, grid);
+}

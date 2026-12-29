@@ -24,6 +24,10 @@ impl Window {
 
     pub(crate) fn keep_clip(&mut self) {
         if let Some(mut o) = self.open.take() {
+            // A double-click also selected the placement. A new selection
+            // in Devices must get Escape before we return to the clip.
+            self.arranged.selected.clear();
+            self.arranged.actions = false;
             o.held = None;
             o.actions = false;
             o.timing = None;
@@ -110,7 +114,10 @@ pub(super) fn devices(w: &Window, o: &Open, compact: bool, t: &Theme) -> Option<
         .help(format!("{name} ({MODS}4)"))
         .px(6.)
         .gap(5.)
-        .child(crate::glyph::devices(o.paint(w, t).drawn))
+        .children(
+            (compact || w.roll_room.get().0 >= 710.)
+                .then(|| crate::glyph::devices(o.paint(w, t).drawn)),
+        )
         .child(text("Devices").color(t.text).font(t.label()))
         .on_press(move |w: &mut Window, tx: &mut Tx| {
             if w.studio.opened() == song && w.clip_track().is_some_and(|at| w.track_id(at) == id) {

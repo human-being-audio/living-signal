@@ -185,6 +185,7 @@ pub(super) fn resize(window: &mut Window, [width, height]: [f32; 2], tx: &mut Tx
     } else {
         TALL
     };
+    let old_row = open.row_height();
     let span = f32::from(high - low + 1);
     open.writing.row = max_height.min((rows / span).floor().max(14.));
     open.fit_if_requested(length, &window.studio);
@@ -192,13 +193,23 @@ pub(super) fn resize(window: &mut Window, [width, height]: [f32; 2], tx: &mut Tx
     let center = f32::midpoint(f32::from(low), f32::from(high));
     let y = (row_of(center, row) + (row - rows) / 2.).max(0.);
     let y = (y / row).round() * row;
-    if open.writing.fit || last[0] == 0. {
+    if first || open.writing.fit || last[0] == 0. {
         open.prepare_scroll(0.);
         tx.scroll_to_instant("notes", 0.0, y);
     } else {
         tx.read_scroll_offset("notes", move |_: &mut Window, scroll, tx| {
             if let Some(scroll) = scroll {
-                tx.scroll_to_instant("notes", scroll.offset[0], y);
+                let [x, top] = scroll.offset;
+                let bottom = top + (last[1] - (height - rows)).max(1.);
+                // Keep a hand-scrolled register across changes of layout.
+                // Reframe a visible selection if it no longer fits here.
+                let offscreen = row_of(f32::from(high), old_row) >= bottom
+                    || row_of(f32::from(low), old_row) + old_row <= top;
+                let here = top * row / old_row;
+                let fits = row_of(f32::from(high), row) >= here
+                    && row_of(f32::from(low), row) + row <= here + rows;
+                let to = if offscreen || fits { here } else { y };
+                tx.scroll_to_instant("notes", x, to);
             }
         });
     }

@@ -477,7 +477,7 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     let mark = studio.mark(track, index);
     if mark == Mark::Empty {
         let slot = empty(window, track, index, places, theme);
-        let slot = gestures::actions(slot, track, index);
+        let slot = gestures::empty(slot, window, track, index, theme);
         return drops::on_slot(slot, window, (track, index), theme);
     }
     let called = title(studio, track, index);

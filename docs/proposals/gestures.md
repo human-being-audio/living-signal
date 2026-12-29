@@ -31,6 +31,15 @@ command or Undo something they only intended to select.
    Check that the pointer never falls through to a scene or an editor.
    Tab to a control and repeat with Shift+F10, arrows and Return.
 
+7. **Move a clip.** Drag Rolling from its name to the empty Drums slot
+   in Break. Release and Undo. Repeat with Escape before release, then
+   over another clip. Both slots should stay put. Select Rolling again
+   and use Shift+F10 on the empty slot to repeat the move by keyboard.
+8. **Reorder effects.** On Mix, add Drive and Echo. Drag the Soft clipper
+   header across both and watch the insertion line. Release on the far
+   side of Echo. One Undo should restore the order. On Bass, try to drag
+   Drive before the instrument. There should be no insertion line or edit.
+
 ## What to try next
 
 These are comparisons for the next rounds, not claims of parity.

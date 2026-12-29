@@ -112,3 +112,40 @@ impl Window {
         }
     }
 }
+
+impl Window {
+    /// Move through adjacent legal positions only. The track's stored list
+    /// includes nested rack contents. Each neighbour supplies its full span.
+    pub(crate) fn reorder(
+        &self,
+        track: usize,
+        from: usize,
+        index: usize,
+        after: bool,
+    ) -> Option<project::Edit> {
+        let path = self.path(track);
+        let places = &path.places;
+        let source = places.iter().position(|p| p.at == from)?;
+        let dest = places.iter().position(|p| p.at == index)?;
+        if index == from || places[dest].instrument {
+            return None;
+        }
+        let end = dest + usize::from(after);
+        let to = if end < source {
+            if places[end + 1..=source].iter().any(|p| p.earlier.is_none()) {
+                return None;
+            }
+            places[end].at
+        } else if end > source + 1 {
+            places[source..end - 1]
+                .iter()
+                .try_fold(from, |to, p| Some(to + (p.later? - p.at)))?
+        } else {
+            return None;
+        };
+        Some(project::Edit::Chain {
+            track,
+            change: project::Chain::Move { from, to },
+        })
+    }
+}

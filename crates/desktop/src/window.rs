@@ -272,6 +272,7 @@ impl Window {
         if self.parts_at != self.studio.news() {
             // A replaced track or device must never inherit an open action.
             self.gestures.popup = None;
+            self.gestures.destination = None;
             self.parts_at = self.studio.news();
             self.labels = grid::Labels::of(&self.studio);
             let after = Parts::of(self.studio.project(), self.studio.opened());

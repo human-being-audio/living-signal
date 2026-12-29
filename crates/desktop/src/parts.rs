@@ -110,6 +110,8 @@ impl Window {
             self.arranged = crate::arrangement::Arranged::default();
             (self.open, self.menu) = (None, None);
             (self.turning, self.adjusting) = (None, None);
+            // A copy can have all the same IDs. A move belongs to one open song.
+            self.gestures.slot = None;
             self.clipboard = crate::selection::Clipboard::default();
             self.rack_result = None;
             self.groove = None;

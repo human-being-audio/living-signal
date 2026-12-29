@@ -27,7 +27,7 @@ pub(super) fn live(w: &Window, t: &Theme) -> Option<El> {
     )
 }
 
-fn select(w: &mut Window, track: usize, scene: usize) {
+pub(crate) fn select(w: &mut Window, track: usize, scene: usize) {
     w.gestures.slot = w
         .studio
         .clip(track, scene)
@@ -74,6 +74,13 @@ fn slot_actions(
             w.place_at_start(scene, Some(track), tx);
         });
     } else if w.studio.slot(track, scene) == project::Slot::Empty {
+        if let Some(from) = selection(w)
+            && let Some(edit) = crate::dragging::move_slot(w, from, (track, scene))
+        {
+            p.add("Move selected clip here", move |w, tx| {
+                crate::dragging::apply(w, edit, tx);
+            });
+        }
         p.add("New clip", move |w, _| w.open_slot(track, scene));
     }
     p.section();
@@ -133,6 +140,7 @@ pub(super) fn split(
         .on_secondary_press(move |w: &mut Window, at, tx| {
             slot_actions(w, track, scene, key.clone(), at, tx);
         });
+    let body = crate::dragging::source(body, crate::dragging::Source::Slot((track, scene)));
     row()
         .key(frame)
         .size(TRACK, ROW)
@@ -195,4 +203,38 @@ pub(crate) fn track(header: El, index: usize) -> El {
         p.add("New track", |w, _| w.act(Command::Edit(Edit::AddTrack)));
         p.open(w, at, tx);
     })
+}
+
+fn selection(w: &Window) -> Option<(usize, usize)> {
+    let (track, scene, _) = w.gestures.slot?;
+    let project = w.studio.project();
+    let column = project.tracks.iter().position(|t| t.id == track)?;
+    let row = project.scenes.iter().position(|s| s.id == scene)?;
+    selected(w, column, row).then_some((column, row))
+}
+
+pub(super) fn empty(view: El, w: &Window, track: usize, scene: usize, t: &Theme) -> El {
+    let view = actions(view, track, scene);
+    if w.stage != Stage::Play
+        || w.gestures.live
+        || w.studio.slot(track, scene) != project::Slot::Empty
+    {
+        return view;
+    }
+    let view = view
+        .role("group")
+        .focusable(true)
+        .focus_ring(1.5, -1., t.text)
+        .label(format!(
+            "Empty slot on {} in {}",
+            w.labels.tracks[track], w.labels.scenes[scene]
+        ))
+        .description("Use Shift+F10 for clip actions")
+        .on_double_press(move |w: &mut Window| w.open_slot(track, scene));
+    crate::dragging::target(
+        view,
+        w,
+        crate::dragging::Destination::Slot((track, scene)),
+        t,
+    )
 }

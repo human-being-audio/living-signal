@@ -15,7 +15,9 @@ use studio::{Command, Condition, latency, length};
 use timing::{Latency, Meter, Quarters};
 
 use crate::{
-    Window, shape,
+    Window,
+    dragging::Destination,
+    shape,
     theme::{self, Look, Theme},
     transport::{button, word},
     window::Menu,
@@ -229,24 +231,7 @@ fn device(
         _ => (device.kind.as_str(), Latency::ZERO),
     };
     let called = format!("{title} {}", at + 1);
-    let name = if device.is_rack() {
-        racks::chains(device.id, at, &called, title, theme)
-    } else if is_instrument {
-        opens(
-            "instrument",
-            &format!("Change {called}"),
-            title,
-            Menu::Instrument,
-            theme,
-        )
-        .shrink()
-    } else {
-        text(title)
-            .font(theme.device_title())
-            .color(theme.text)
-            .truncate()
-            .shrink()
-    };
+    let name = device_name(device, at, &called, title, is_instrument, theme);
     let press = |what: &str, mark: El, enabled: bool, change: Chain| {
         button(&format!("{what}-{at}"), &format!("{what} {called}"), theme)
             .px(6.0)
@@ -266,6 +251,7 @@ fn device(
     let (earlier, later) = (back.is_some(), next.is_some());
     let mut top = device_header(name, at, is_instrument, theme);
     if !is_instrument {
+        top = crate::dragging::source(top, crate::dragging::Source::Device { track, index: at });
         let to = back.unwrap_or(at);
         top = top
             .child(press(
@@ -317,7 +303,13 @@ fn device(
         box_ = box_.children(turn).child(with_level(status, loud));
     }
     let unavailable = missing || studio.condition(track, at) == Some(Condition::Missing);
-    enclosure(box_, sound, scope, unavailable, theme)
+    let card = enclosure(box_, sound, scope, unavailable, theme);
+    let target = Destination::Device {
+        track,
+        index: at,
+        after: false,
+    };
+    crate::dragging::target(card, window, target, theme)
 }
 
 fn enclosure(controls: El, sound: El, scope: f32, missing: bool, t: &Theme) -> El {
@@ -333,6 +325,34 @@ fn enclosure(controls: El, sound: El, scope: f32, missing: bool, t: &Theme) -> E
             (missing && t.look != Look::Original)
                 .then(|| shape::broken((WIDTH, height), 1., t.quiet)),
         )
+}
+
+fn device_name(
+    device: &Device,
+    at: usize,
+    called: &str,
+    title: &str,
+    is_instrument: bool,
+    theme: &Theme,
+) -> El {
+    if device.is_rack() {
+        racks::chains(device.id, at, called, title, theme)
+    } else if is_instrument {
+        opens(
+            "instrument",
+            &format!("Change {called}"),
+            title,
+            Menu::Instrument,
+            theme,
+        )
+        .shrink()
+    } else {
+        text(title)
+            .font(theme.device_title())
+            .color(theme.text)
+            .truncate()
+            .shrink()
+    }
 }
 
 fn device_header(name: El, at: usize, instrument: bool, t: &Theme) -> El {

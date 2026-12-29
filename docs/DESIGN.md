@@ -525,6 +525,8 @@ In the Launcher, press the body of a clip to select it, double-click to edit it 
 
 Right-click, Control-click on the Mac, the menu key and Shift+F10 ask what can be done here. Keep a selection when the pointer is inside it. Otherwise target the object under the pointer. Opening or dismissing a menu never fires a clip or changes the song. Arrows and Home and End move among available actions. Return performs one, Escape returns focus. See [working with clips, notes and devices](proposals/gestures.md).
 
+Drag the body of a Launcher clip to an empty slot to move it. Stop and Back to Arrangement are occupied. The same move is available from the destination's actions after selecting a clip. Live leaves whole cells for launching. Drag an effect by its header. The line at the left or right of a device shows where it will land. An instrument or the boundary of a rack stops the move. One drop is one edit. Escape, an invalid target or a change to the song before release leaves the drag unapplied.
+
 In Edit an arrow beside a Launcher clip or scene places it at Start. A scene lasts through its longest clip. The Arrangement opens with the new placements selected. In the other direction, **New scene from clips** opens the Launcher at the new name. These are explicit edits. The transport keeps running. [Taking a phrase across](proposals/editing.md#between-the-launcher-and-arrangement) describes which clips stay linked.
 
 A new name is kept by `Return` or by going on with anything else, and `Esc` drops it. Nothing can be left without a name. A song is called what its file is called.

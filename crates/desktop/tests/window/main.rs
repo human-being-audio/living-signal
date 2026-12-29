@@ -11,6 +11,7 @@ mod comping;
 mod context;
 mod controls;
 mod directions;
+mod dragging;
 mod editing;
 mod follow;
 mod groove;

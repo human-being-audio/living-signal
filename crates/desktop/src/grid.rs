@@ -33,7 +33,9 @@ const TRACK: f32 = 118.0;
 /// The band of color over a column, and below its name the scope.
 const BAND: f32 = 3.0;
 const SCOPE: f32 = 40.0;
-const TOP: f32 = BAND + ROW + SCOPE;
+const HEADER: f32 = BAND + ROW;
+pub(crate) const FIRST_ROW: f32 = HEADER + ROW;
+const TOP: f32 = HEADER + SCOPE;
 
 /// How high the meters are at most, and at least.
 const HIGH: f32 = 148.0;

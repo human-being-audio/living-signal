@@ -2,6 +2,7 @@
 
 pub(crate) mod actions;
 mod chords;
+pub(crate) mod detail;
 mod dial;
 mod entry;
 pub(crate) mod first;
@@ -202,6 +203,10 @@ impl Window {
 
     pub(crate) fn open_clip(&mut self, clip: usize) {
         self.chain = None;
+        self.layer = None;
+        if let Some(o) = self.behind.take() {
+            self.open = Some(*o);
+        }
         if self
             .open
             .as_ref()
@@ -239,7 +244,21 @@ pub(crate) fn height(window: &Window, room: f32) -> f32 {
         } else {
             waves::LANE
         };
-        (HEIGHT + pins::LANE + sounds + ruler::HEIGHT).max((room * 0.52).min(490.))
+        let normal = HEIGHT + pins::LANE + sounds + ruler::HEIGHT;
+        let dock = normal.max((room * 0.52).min(490.));
+        // Leave a whole Launcher row above the dock when taking two
+        // toolbar heights from the pitch area is enough to make it fit.
+        let first = match window.showing {
+            crate::window::Showing::Launcher => crate::grid::FIRST_ROW,
+            crate::window::Showing::Arrangement => crate::ruler::RULER + crate::arrangement::ROW,
+        };
+        if room - dock >= first {
+            dock
+        } else if room - first >= normal - 2. * TOP {
+            room - first
+        } else {
+            room.max(0.)
+        }
     })
 }
 
@@ -357,6 +376,11 @@ pub(crate) fn view(
         .on_magnify(|_: &mut Window, event, tx| crate::zoom::Timeline::Clip.magnify(event, tx))
         .scroll_xy()
         .scroll_margin(KEYS)
+        .on_mount(|w: &mut Window, tx: &mut rune::Tx| {
+            if let Some(open) = &mut w.open {
+                open.pages.restore(tx);
+            }
+        })
         .on_scroll_offset_state(pages::Pages::scroll)
         .child(
             col()

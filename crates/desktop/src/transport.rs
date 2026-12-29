@@ -199,8 +199,7 @@ fn views(window: &Window, wide: bool, theme: &Theme) -> [El; 2] {
             }))
             .child(text(name).font(theme.label()).color(ink))
             .on_press(move |window: &mut Window, tx: &mut Tx| {
-                window.show(showing);
-                crate::notes::first::focus(window, tx);
+                window.change_view(showing, tx);
             })
     };
     [

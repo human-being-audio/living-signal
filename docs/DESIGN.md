@@ -182,6 +182,7 @@ Then the plus beside the first return adds another. In a short window
 bring the requested rows into view. Right-click a track and choose
 `Show inputs and sends` for both. On the Arrangement the same command,
 or `I/O` under the name, shows that track's path beside its devices.
+The adjacent `Devices` button opens the chain even on an empty track.
 Use the same names, delay, faders and feedback exclusions in both views.
 Give tracks with the same name their numbers in destination lists.
 
@@ -564,6 +565,25 @@ the song, transport nor Undo changes. **Fit** uses the longest open source.
 Zooming by hand leaves Fit until it is chosen again. Keep the entry pitch in
 view on resize. At the smallest height the editor may take the available
 space. Keep the way out in sight.
+
+**Clip and Devices** share one editing space. The clip names its
+track and offers **Devices** in the dock and when expanded, also over
+a waveform. The chain offers **Clip** with the phrase to return to.
+Changing the track under inspection leaves that return destination
+alone. Closing the chain or pressing Escape there returns to the
+phrase. Finish a search or a device control first. Switching between
+Launcher and Arrangement docks an expanded roll and leaves it
+editable. Closing it in the other view goes to the same track.
+
+Use ⌘Option+4 for Devices and ⌘Option+3 for Clip on Mac, Ctrl+Alt
+with the same numbers elsewhere. Keep Tab and Shift+Tab for focus.
+Keep the source, zoom, place on both axes, selection, cursor and
+value lane. A different size can still bring the entry pitch into
+view. The clip's track is the target for adding an effect while the
+clip is open. An existing instrument takes an explicit replacement.
+Changing panels alone never changes who plays the keys or which
+source is heard. Opening another song forgets the way back, even
+when both copies contain the same tracks and clips.
 
 A fresh empty song leaves Edit or Map, stays stopped and gives the keys
 to **New clip**. Return makes one empty bar on a new Bass track in the

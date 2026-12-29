@@ -555,3 +555,42 @@ fn a_drag_distinguishes_an_insert_from_an_instrument_replacement() {
         }
     }
 }
+
+#[test]
+fn an_effect_after_the_first_vst_phrase_goes_on_its_instrument_track() {
+    for arranged in [false, true] {
+        let (mut d, rack) = hosted(Project::default());
+        if arranged {
+            d.click("Show Arrangement");
+        }
+        d.click(OPEN);
+        d.letters("north day vst3 inst");
+        d.key(Key::Enter, Mods::NONE);
+        d.click("New clip on Daybreak");
+        d.key(Key::Enter, Mods::NONE);
+        let before = d.screen.state.studio.project().clone();
+        assert_eq!(before.clips[0].notes.len(), 1);
+        d.key(Key::Command('f'), Mods::CMD);
+        d.key(Key::Command('a'), Mods::CMD);
+        d.letters("north mist");
+        assert_eq!(d.get(SEARCH).value, "north mist");
+        assert!(d.get(EFFECT).selected);
+        d.get("Add to Daybreak");
+        d.get("New track with Mist");
+        d.key(Key::Enter, Mods::NONE);
+        let added = d.screen.state.studio.project();
+        assert_eq!(added.tracks.len(), 1);
+        assert_eq!(added.tracks[0].devices.len(), 2);
+        assert_eq!(
+            added.tracks[0].devices[0].id,
+            before.tracks[0].devices[0].id
+        );
+        d.click("Undo");
+        d.click("Back to Daybreak, Clip 1");
+        assert_eq!(d.screen.state.studio.project(), &before);
+        assert!(d.get("Notes of Clip 1").focused);
+        assert_eq!(rack.shown(), Vec::<String>::new());
+        assert_eq!(d.room.open_inputs(), 0);
+        assert!(!d.screen.state.studio.is_playing());
+    }
+}

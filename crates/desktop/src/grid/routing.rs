@@ -259,7 +259,9 @@ pub(super) fn sends(w: &Window, t: &Theme) -> Vec<El> {
 
 const WIDTH: f32 = 208.;
 const LABEL: f32 = WIDTH - TRACK - 4.;
-pub(crate) const TOGGLE: f32 = 34.;
+const IO: f32 = 34.;
+const CHAIN: f32 = 60.;
+pub(crate) const TOGGLE: f32 = IO + 2. + CHAIN;
 
 pub(crate) fn shows(w: &Window, track: usize) -> bool {
     w.routing.strip
@@ -273,8 +275,8 @@ pub(crate) fn strip_button(w: &Window, track: usize, t: &Theme) -> El {
     let key = format!("io-{}", w.track_id(track));
     let label = format!("Inputs and sends of {}", w.labels.tracks[track]);
     let shown = shows(w, track);
-    tab(&key, &label, "I/O", shown, t)
-        .size(TOGGLE, 20.)
+    let io = tab(&key, &label, "I/O", shown, t)
+        .size(IO, 20.)
         .help("Inputs, monitoring, output and sends")
         .expanded(shown)
         .on_press(move |w: &mut Window, tx: &mut Tx| {
@@ -283,7 +285,19 @@ pub(crate) fn strip_button(w: &Window, track: usize, t: &Theme) -> El {
             } else {
                 reveal(w, track, tx);
             }
-        })
+        });
+    let key = format!("chain-{}", w.track_id(track));
+    let label = format!("Devices of {}", w.labels.tracks[track]);
+    let showing = w.chain == Some(track);
+    let chain = tab(&key, &label, "Devices", showing, t)
+        .size(CHAIN, 20.)
+        .expanded(showing);
+    row()
+        .key(format!("path-{}", w.track_id(track)))
+        .w(TOGGLE)
+        .gap(2.)
+        .child(io)
+        .child(super::strips::target(chain, w, track))
 }
 
 pub(crate) fn strip(w: &Window, track: usize, t: &Theme) -> (f32, Option<El>) {

@@ -213,7 +213,9 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
         },
         |(_, row)| song.scenes[row].name.as_str(),
     );
-    let title = track.map_or(song.clips[open.clip].name.as_str(), |t| t.name.as_str());
+    let title = origin.map_or(song.clips[open.clip].name.as_str(), |i| {
+        window.labels.tracks[i].as_str()
+    });
     let margin = beside && theme.look == Look::Folio;
     let title = row()
         .key("first-title")
@@ -273,6 +275,7 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
             .children(if margin { None } else { title.take() })
             .children(launcher.map(|(track, scene)| grid::editor_slot(window, track, scene, theme)))
+            .children(super::detail::devices(window, open, true, theme))
             .child(scope)
             .child(controls.key(if beside { "first-zoom" } else { "first-fields" }))
             .children(title),

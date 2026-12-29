@@ -93,6 +93,11 @@ pub(super) fn clip_buttons(
     ]
 }
 
+/// Give the lane its own line before it can obscure the grid control.
+pub(super) fn two_rows(clip: &Clip, width: f32) -> bool {
+    width < 1000. || (!clip.sounds.is_empty() && width < 1340.)
+}
+
 /// Clip, grid, note values and zoom.
 pub(super) fn bar(
     window: &Window,
@@ -104,12 +109,13 @@ pub(super) fn bar(
 ) -> El {
     let compact = available < 1220.0;
     let gap = if compact { 3.0 } else { 8.0 };
-    let separate = !clip.sounds.is_empty() && available < 1340.0;
+    let separate = two_rows(clip, available);
     let index = open.clip;
     let small = |key: &str, name: &str, words: &str| {
         button(key, name, theme).child(text(words).font(theme.label()).color(theme.text))
     };
     let tools = row()
+        .key("clip-fields")
         .h(TOP)
         .px(3.0)
         .gap(gap)
@@ -141,11 +147,10 @@ pub(super) fn bar(
         .child(crate::zoom::clip_buttons(compact && !separate, theme))
         .child(entry::fit(open, false, theme));
     if separate {
-        // Give the waveform actions the whole strip. A long source
-        // name must not push the note controls out of reach.
         col()
+            .key("clip-toolbar")
             .w_full()
-            .child(tool_strip(window, tools, None, gap, theme))
+            .child(tool_strip(window, tools, None, gap, theme).key("fields"))
             .child(lane.px(8.0).h(TOP))
     } else {
         tool_strip(window, tools, Some(lane), gap, theme)
@@ -172,6 +177,13 @@ fn tool_strip(window: &Window, tools: El, lane: Option<El>, gap: f32, theme: &Th
                 .child(tools),
         )
         .children(lane)
+        .children(
+            window
+                .open
+                .as_ref()
+                .filter(|o| !o.expanded)
+                .and_then(|o| super::detail::devices(window, o, o.sources.len() > 1, theme)),
+        )
         .children(groove::shortcut(window, theme))
         .children(
             window
@@ -216,6 +228,12 @@ pub(super) fn dock(window: &Window, open: &Open, clip: &Clip, t: &Theme) -> El {
         .border_sides([0., 0., 1., 0.], t.line)
         .fill(t.panel)
         .child(title)
+        .children(super::detail::devices(
+            window,
+            open,
+            open.sources.len() > 1,
+            t,
+        ))
         .child(bar)
         .child(grid)
         .child(sound.gap(5.).child(crate::glyph::sound(t.text)))

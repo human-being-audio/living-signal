@@ -104,6 +104,8 @@ pub struct Window {
     pub(crate) stage: Stage,
     /// The clip whose notes are shown.
     pub(crate) open: Option<Open>,
+    /// The same editor while its devices have the floor.
+    pub(crate) behind: Option<Box<Open>>,
     pub(crate) showing: Showing,
     pub(crate) arranged: Arranged,
     pub(crate) edit_grid: crate::edit_grid::EditGrid,
@@ -175,6 +177,7 @@ impl Window {
             layer: None,
             stage: Stage::Play,
             open: None,
+            behind: None,
             showing: Showing::default(),
             arranged: Arranged::default(),
             edit_grid: crate::edit_grid::EditGrid::default(),
@@ -309,9 +312,11 @@ impl Window {
     }
 
     pub(crate) fn show(&mut self, showing: Showing) {
-        self.leave_expanded();
         self.clear_previews();
         if self.showing != showing {
+            if let Some(o) = self.open.as_mut().or(self.behind.as_deref_mut()) {
+                o.expanded = false;
+            }
             self.arranged.forget_rows();
         }
         self.showing = showing;

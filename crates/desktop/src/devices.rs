@@ -72,7 +72,7 @@ const SPECTRUM: f32 = 260.0;
 impl Window {
     /// Show what a track plays through.
     pub fn show_devices(&mut self, track: usize) {
-        self.open = None;
+        self.keep_clip();
         self.chain = Some(track);
         self.layer = None;
     }
@@ -107,21 +107,18 @@ pub(crate) fn height(window: &Window, whole: f32) -> f32 {
 /// The chain of one track.
 pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -> Option<El> {
     let (track, devices) = window.shown()?;
-    let tracks = &window.studio.project().tracks;
-    let is_mix = track == tracks.len();
-    let called = if is_mix { "Mix" } else { &tracks[track].name };
     let path = window.path(track);
     let (inset, strip) = crate::grid::routing::strip(window, track, theme);
     let width = (width - inset).max(0.);
     let (chain, across) = cards(window, (width, whole), track, devices, &path, theme);
     let spectrum = spectrum(window, (width, whole), track, across, theme);
     let add = racks::add_button(&path, theme);
-    let name = path.names.last().map_or(called, String::as_str);
     let label = window
         .labels
         .tracks
         .get(track)
         .map_or("Mix", String::as_str);
+    let name = path.names.last().map_or(label, String::as_str);
     let context = if path.names.is_empty() {
         format!("{label} chain")
     } else {
@@ -144,13 +141,14 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
                 .truncate()
                 .shrink(),
         )
+        .children(crate::notes::detail::back(window, theme))
         .children(racks::parent(&path, theme))
         .children(crate::library::clip(window, track, theme))
         .child(add)
         .child(racks::button_for(window, theme))
         .child(opens(
             "automate-mix",
-            &format!("Automate mix on {called}"),
+            &format!("Automate mix on {label}"),
             "Automate mix",
             Menu::Mixer,
             theme,
@@ -160,7 +158,7 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
         .child(
             button("close-devices", "Close devices", theme)
                 .child(shape::close(theme.text))
-                .on_press(|window: &mut Window| window.chain = None),
+                .on_press(Window::close_chain),
         );
     let panel = col()
         .key("devices")

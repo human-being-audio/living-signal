@@ -322,3 +322,44 @@ fn adding_the_first_return_keeps_the_keyboard_on_new_return_in_both_views() {
         assert_eq!(d.screen.state.studio.project(), &before);
     }
 }
+
+#[test]
+fn a_muted_destination_is_named_in_both_views_without_relying_on_color() {
+    let mut song = jam();
+    song.tracks[0].name = "Beat".into();
+    song.tracks[1].name = "Beat".into();
+    let mut d = Desk::with(song, (1250., 760.));
+    let goes = "Beat (track 1) goes into";
+    d.click(ROUTES);
+    assert_eq!(d.get(goes).value, "Mix");
+    d.click(goes);
+    d.click("New group");
+    let goes = "Beat (track 2) goes into";
+    assert_eq!(d.get(goes).value, "Group 1");
+    d.click("Mute Group 1");
+    assert_eq!(d.get(goes).value, "Muted · Group 1");
+    let route = format!("{}/", d.screen.find_by_role("button", goes).unwrap().path);
+    assert!(
+        d.screen
+            .elements()
+            .iter()
+            .any(|el| el.path.starts_with(&route)
+                && el.text.as_deref() == Some("Muted · Group 1")
+                && !el.text_cut),
+        "the group number must fit in a Launcher column"
+    );
+    assert_eq!(d.get("Beat (track 3) goes into").value, "Mix");
+    d.click("Show Arrangement");
+    d.click("Inputs and sends of Beat (track 2)");
+    assert_eq!(d.get(goes).value, "Muted · Group 1");
+    d.click(goes);
+    assert!(d.choices().contains(&"Group 1".to_string()));
+    d.key(Key::Escape, Mods::NONE);
+    d.click("Undo");
+    assert_eq!(d.get(goes).value, "Group 1");
+    d.click("Show Launcher");
+    assert_eq!(d.get(goes).value, "Group 1");
+    d.click("Mute Mix");
+    assert_eq!(d.get("Group 1 goes into").value, "Muted · Mix");
+    assert!(!d.screen.state.studio.is_playing());
+}

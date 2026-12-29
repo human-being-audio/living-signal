@@ -118,9 +118,16 @@ fn monitor(w: &Window, track: usize, t: &Theme) -> El {
 fn output(w: &Window, track: usize, t: &Theme) -> El {
     let project = w.studio.project();
     let into = project.tracks[track].into.map(|at| at as usize);
-    let destination = into
-        .and_then(|at| w.labels.tracks.get(at))
-        .map_or("Mix", String::as_str);
+    let goes = into.and_then(|at| Some((w.labels.tracks.get(at)?, project.tracks.get(at)?)));
+    let (called, mix) = goes.map_or(("Mix", project.master.mix), |(called, to)| {
+        (called.as_str(), to.mix)
+    });
+    // Say it before the name, where a long one can't push it out of sight.
+    let destination = if mix.muted {
+        format!("Muted · {called}")
+    } else {
+        called.to_owned()
+    };
     small(
         &format!("output-{}", w.track_id(track)),
         &format!("{} goes into", w.labels.tracks[track]),
@@ -128,11 +135,12 @@ fn output(w: &Window, track: usize, t: &Theme) -> El {
         t,
     )
     .press_on_return()
-    .gap(6.)
-    .child(name(destination, false, t))
+    .px(4.)
+    .gap(4.)
+    .child(name(&destination, false, t))
     .w(TRACK)
-    .a11y_value(destination)
-    .help(destination)
+    .a11y_value(destination.as_str())
+    .help(destination.as_str())
     .expanded(w.menu == Some(Menu::Output(track)))
     .on_press(move |w: &mut Window| w.menu = Some(Menu::Output(track)))
 }

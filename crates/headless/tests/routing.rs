@@ -307,3 +307,33 @@ fn an_effect_alone_on_a_track_is_silent_and_does_no_harm() {
     ]);
     assert!(same(&heard(&project), &heard(&song(vec![kick()]))));
 }
+
+/// The window colors a track by these ways. See `paints.rs` in desktop.
+#[test]
+fn a_share_is_heard_past_a_muted_group_until_its_own_way_is_closed() {
+    let [low, high] = [kick(), bass(vec![])].map(|track| heard(&song(vec![track])));
+    let muted = |mut track: Track| {
+        track.mix.muted = true;
+        track
+    };
+    let shut = || muted(Track::default());
+    // Bass is always there, so what is left without the kick is known.
+    let mix = |from: Track, group: Track, back: Track, more: Track| {
+        heard(&song(vec![from, bass(vec![]), back, more, group]))
+    };
+    let shared = || into(4, sending(2, false, kick()));
+    let all = sum(&[&low, &high]);
+    let plain = Track::default;
+    assert!(same(&mix(shared(), shut(), plain(), plain()), &all));
+    assert!(same(&mix(shared(), shut(), shut(), plain()), &high));
+    assert!(same(&mix(muted(shared()), shut(), plain(), plain()), &high));
+    assert!(same(&mix(into(4, kick()), shut(), plain(), plain()), &high));
+    // From one return into the next, with the first one down.
+    let mut first = sending(3, true, plain());
+    first.mix.volume = project::Mix::QUIETEST;
+    assert!(same(&mix(shared(), shut(), first.clone(), plain()), &all));
+    assert!(same(&mix(shared(), shut(), first, shut()), &high));
+    let mut solo = plain();
+    solo.mix.soloed = true;
+    assert!(same(&mix(shared(), shut(), solo, plain()), &low));
+}

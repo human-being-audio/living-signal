@@ -105,6 +105,8 @@ pub(crate) enum Keep {
     Tapes(BTreeMap<u64, PathBuf>),
     /// Write down whatever there is, and say so.
     Settle(Sender<bool>),
+    /// Check for an obstacle now, before Undo releases the files at close.
+    CheckDiscards,
     /// Write down whatever is left, and go.
     Done,
 }
@@ -114,6 +116,7 @@ pub(crate) enum Keep {
 pub(crate) struct Report {
     pub(crate) warning: Option<u64>,
     pub(crate) result: Result<(), String>,
+    pub(crate) cleanup: Option<&'static str>,
 }
 
 /// Writes unsaved work down on a thread of its own, because a disk can take its
@@ -142,13 +145,15 @@ impl Keeper {
                 let done = work.write(&mut vault);
                 let end = match &done {
                     Ok(record) => {
-                        work.retire(&vault);
+                        work.retire(&vault, next != Next::More);
                         Report {
+                            cleanup: work.cleanup,
                             warning: record.warning,
                             result: work.left_out(),
                         }
                     }
                     Err(error) => Report {
+                        cleanup: work.cleanup,
                         warning: None,
                         result: Err(error.to_string()),
                     },
@@ -191,15 +196,19 @@ impl Keeper {
     pub(crate) fn ended(&self) -> Option<Report> {
         self.ends.try_iter().last()
     }
+
+    pub(crate) fn finish(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            self.keep(Keep::Done);
+            let _panicked = thread.join();
+        }
+    }
 }
 
 impl Drop for Keeper {
     /// Whatever has been said is written down before this returns.
     fn drop(&mut self) {
-        self.keep(Keep::Done);
-        if let Some(thread) = self.thread.take() {
-            let _panicked = thread.join();
-        }
+        self.finish();
     }
 }
 
@@ -237,6 +246,8 @@ struct Work {
     earlier: Vec<Vault>,
     protected: HashSet<PathBuf>,
     protected_takes: HashSet<Id>,
+    review: bool,
+    cleanup: Option<&'static str>,
 }
 
 /// What to do once something has been taken in.
@@ -289,6 +300,7 @@ impl Work {
                 }
             }
             Keep::Preserve => self.preserve(),
+            Keep::CheckDiscards => self.review = true,
             Keep::Tapes(tapes) => self.tapes = tapes,
             Keep::Settle(waiting) => {
                 self.waiting.push(waiting);
@@ -394,12 +406,24 @@ impl Work {
 
     /// Called only after replacing or removing the previous copy. A failed
     /// write leaves both it and all of its files in place for the next try.
-    fn retire(&mut self, vault: &Vault) {
+    fn retire(&mut self, vault: &Vault, retry: bool) {
+        const UNCHECKED: &str =
+            "Private files may stay on disk. A recovery record can’t be checked.";
+        const LEFT: &str = "Private files are still on disk. They couldn’t be removed.";
         let waiting: HashSet<_> = self.takes.all.iter().map(|take| take.label.id).collect();
         self.unwritable.retain(|id, _| waiting.contains(id));
         self.without_passes.retain(|id| waiting.contains(id));
         self.only_take.retain(|id, _| waiting.contains(id));
+        let review = std::mem::take(&mut self.review);
+        // A failed check might involve large files. Tidy the take state
+        // as usual, but wait for an explicit retry before scanning again.
+        if self.cleanup.is_some() && !review && !retry {
+            return;
+        }
         if self.retired.is_empty() && self.filed.len() == waiting.len() {
+            if review || self.cleanup.is_some() {
+                self.cleanup = (!vault.can_check_files()).then_some(UNCHECKED);
+            }
             return;
         }
         let files = self.retired.iter().filter(|p| !self.protected.contains(*p));
@@ -407,9 +431,17 @@ impl Work {
             .filed
             .difference(&waiting)
             .filter(|id| !self.protected_takes.contains(*id));
-        let (files, ended) = vault.unshared(files.cloned().collect(), ended.copied().collect());
+        let Some((files, ended)) =
+            vault.unshared(files.cloned().collect(), ended.copied().collect())
+        else {
+            self.cleanup = Some(UNCHECKED);
+            return;
+        };
+        let mut failed = false;
         self.filed.retain(|id| {
-            waiting.contains(id) || ended.contains(id) && vault.forget_take(*id).is_err()
+            let stays = ended.contains(id) && vault.forget_take(*id).is_err();
+            failed |= stays;
+            waiting.contains(id) || stays
         });
         self.retired.retain(|path| {
             if !files.contains(path) {
@@ -428,8 +460,11 @@ impl Work {
             } else {
                 std::fs::remove_file(path)
             };
-            removed.is_err_and(|error| error.kind() != ErrorKind::NotFound)
+            let stays = removed.is_err_and(|error| error.kind() != ErrorKind::NotFound);
+            failed |= stays;
+            stays
         });
+        self.cleanup = failed.then_some(LEFT);
     }
 
     /// Everything else is kept, but somebody has to know.

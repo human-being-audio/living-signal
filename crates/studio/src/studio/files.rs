@@ -62,7 +62,9 @@ impl Studio {
                 }
             }
             Err(error) => {
-                let why = format!("Unsaved work can't be read: {error}");
+                let why = format!(
+                    "Unsaved work can't be read: {error}. Private files may still be on disk."
+                );
                 self.problems.say_of(About::Keeping, "read", why);
                 self.keep_in(vault);
             }
@@ -213,8 +215,14 @@ impl Studio {
         self.has_opened = true;
         self.news += 1;
         self.guard();
-        // It writes everything down before it goes.
-        self.keeper = None;
+        // Undo has just released the last discarded takes. Hear about
+        // any private files that could not be removed in the last write.
+        if let Some(mut keeper) = self.keeper.take() {
+            keeper.finish();
+            if let Some(report) = keeper.ended() {
+                self.hear_keeper(report);
+            }
+        }
     }
 
     /// Tell it where the recordings are that belong to that.
@@ -242,18 +250,30 @@ impl Studio {
         self.news += 1;
     }
 
+    fn hear_keeper(&mut self, report: crate::keeper::Report) {
+        if self.problems.of(About::Keeping, "cleanup") != report.cleanup {
+            if let Some(why) = report.cleanup {
+                self.problems.say_of(About::Keeping, "cleanup", why);
+            } else {
+                self.problems.forget_of(About::Keeping, "cleanup");
+            }
+            self.news += 1;
+        }
+        self.take_limit(report.warning);
+        match report.result {
+            Err(why) => self.keeps_nothing(&why),
+            Ok(()) if self.problems.of(About::Keeping, "").is_some() => {
+                self.problems.forget_of(About::Keeping, "");
+                self.news += 1;
+            }
+            Ok(()) => {}
+        }
+    }
+
     /// Tell the keeper what has changed.
     pub(super) fn guard(&mut self) {
         if let Some(report) = self.keeper.as_ref().and_then(Keeper::ended) {
-            self.take_limit(report.warning);
-            match report.result {
-                Err(why) => self.keeps_nothing(&why),
-                Ok(()) if self.problems.of(About::Keeping, "").is_some() => {
-                    self.problems.forget_of(About::Keeping, "");
-                    self.news += 1;
-                }
-                Ok(()) => {}
-            }
+            self.hear_keeper(report);
         }
         let Some(keeper) = &self.keeper else { return };
         if self.kept == self.news && self.inputs.retired.is_empty() {

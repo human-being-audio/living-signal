@@ -29,23 +29,29 @@ struct Named {
 impl Vault {
     /// Leave out anything another record can still need. Even a record
     /// locked by a running studio can use the same file. If any record
-    /// cannot be checked, leave the whole batch on disk.
+    /// cannot be checked, return `None` and leave the whole batch on disk.
     #[must_use]
     pub fn unshared(
         &self,
         mut files: HashSet<PathBuf>,
         mut takes: HashSet<Id>,
-    ) -> (HashSet<PathBuf>, HashSet<Id>) {
-        if files.is_empty() && takes.is_empty() {
-            return (files, takes);
+    ) -> Option<(HashSet<PathBuf>, HashSet<Id>)> {
+        if !files.is_empty() || !takes.is_empty() {
+            self.exclude_shared(&mut files, &mut takes)?;
         }
-        if self.exclude_shared(&mut files, &mut takes).is_none() {
-            return (HashSet::new(), HashSet::new());
-        }
-        (files, takes)
+        Some((files, takes))
+    }
+
+    /// On Discard, warn while the player is still here. Undo can
+    /// postpone the real check until the song closes.
+    #[must_use]
+    pub fn can_check_files(&self) -> bool {
+        self.exclude_shared(&mut HashSet::new(), &mut HashSet::new())
+            .is_some()
     }
 
     fn exclude_shared(&self, files: &mut HashSet<PathBuf>, takes: &mut HashSet<Id>) -> Option<()> {
+        let inspect_all = files.is_empty() && takes.is_empty();
         for entry in fs::read_dir(&self.folder).ok()? {
             let entry = entry.ok()?;
             let path = entry.path();
@@ -66,7 +72,7 @@ impl Vault {
             for file in other.tapes.values().chain(other.sounds.values()) {
                 files.remove(file);
             }
-            if files.is_empty() && takes.is_empty() {
+            if !inspect_all && files.is_empty() && takes.is_empty() {
                 break;
             }
         }
@@ -87,26 +93,29 @@ mod tests {
         let file = folder.join("test.tape");
         let id = Id::new();
         let candidates = || current.unshared([file.clone()].into(), [id].into());
-        assert_eq!(candidates(), ([file.clone()].into(), [id].into()));
-        let nothing = (HashSet::new(), HashSet::new());
+        assert_eq!(candidates(), Some(([file.clone()].into(), [id].into())));
         let path = &other.place.kept;
         fs::create_dir(path).unwrap();
-        assert_eq!(candidates(), nothing);
+        assert_eq!(candidates(), None);
+        assert!(!current.can_check_files());
         fs::remove_dir(path).unwrap();
         fs::write(path, b"{").unwrap();
-        assert_eq!(candidates(), nothing);
+        assert_eq!(candidates(), None);
+        assert!(!current.can_check_files());
         fs::write(
             path,
             br#"{"format":"unsaved song","version":999,"project":{},"sounds":{},"tapes":{}}"#,
         )
         .unwrap();
-        assert_eq!(candidates(), nothing);
+        assert_eq!(candidates(), None);
+        assert!(!current.can_check_files());
         fs::write(
             path,
             br#"{"format":"unsaved song","version":4,"sounds":{},"tapes":{}}"#,
         )
         .unwrap();
-        assert_eq!(candidates(), nothing);
+        assert_eq!(candidates(), None);
+        assert!(!current.can_check_files());
         other.forget().unwrap();
         drop((current, other));
         fs::remove_dir_all(&folder).unwrap();
@@ -122,10 +131,12 @@ mod tests {
         let last = folder.join("last.wav");
         let id = Id::new();
         let candidates = || {
-            current.unshared(
-                [tape.clone(), wave.clone(), last.clone()].into(),
-                [id].into(),
-            )
+            current
+                .unshared(
+                    [tape.clone(), wave.clone(), last.clone()].into(),
+                    [id].into(),
+                )
+                .expect("readable siblings")
         };
         let record = Unsaved {
             path: None,

@@ -89,6 +89,9 @@ pub(super) struct Inputs {
     /// Every tape that somebody could still want, by its number.
     pub(super) tapes: BTreeMap<u64, PathBuf>,
     pub(super) folder: Option<Folder>,
+    /// An earlier writer may still be about to open its first file.
+    /// Keep that directory alive, without inheriting the right to retire its files.
+    earlier: Option<Folder>,
     /// To remove after the keeper replaces the last copy that might need them.
     pub(super) retired: Vec<PathBuf>,
 }
@@ -144,7 +147,10 @@ impl Inputs {
         {
             *vault = Some(folder.to_owned());
         } else {
-            self.folder = Some(Folder::Kept(folder.to_owned()));
+            let prior = self.folder.replace(Folder::Kept(folder.to_owned()));
+            if matches!(prior, Some(Folder::Temporary { .. })) {
+                self.earlier = prior;
+            }
         }
     }
 

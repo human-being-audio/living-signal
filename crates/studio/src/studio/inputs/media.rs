@@ -222,6 +222,30 @@ fn only_the_sessions_own_private_folder_can_be_removed() {
 }
 
 #[test]
+fn a_second_record_keeps_room_for_a_writer_that_has_yet_to_open_its_tape() {
+    let target = Folder::passing().unwrap();
+    let second = Folder::passing().unwrap();
+    let mut s = setup(&Rehearsal::default());
+    let initial = Folder::passing().unwrap();
+    let original = initial.path().to_owned();
+    // The recorder already has its destination. Hold the file creation
+    // itself until both records have taken over.
+    let name = "0000000000000017.tape";
+    let tape = original.join(name);
+    s.inputs.folder = Some(initial);
+    s.keep_in(Vault::open(target.path()).unwrap());
+    s.keep_in(Vault::open(second.path()).unwrap());
+    let current = s.inputs.folder.as_ref().unwrap();
+    assert_eq!(current.path(), second.path());
+    assert!(!current.owns(&tape, name));
+    drop(fs::File::create_new(&tape).unwrap());
+    fs::remove_file(tape).unwrap();
+    s.close();
+    drop(s);
+    assert!(!original.exists());
+}
+
+#[test]
 fn a_replaced_record_keeps_its_tape_after_discard_in_the_new_one() {
     let target = Folder::passing().unwrap();
     let vault = || Vault::open(target.path()).expect("room");
@@ -287,4 +311,100 @@ fn a_discard_after_restart_cannot_take_a_different_records_audio() {
     capture(&mut earlier);
     check_audio(&earlier, false);
     earlier.close();
+}
+
+#[test]
+fn an_unreadable_record_keeps_the_tape_and_warns_before_and_after_close() {
+    let target = Folder::passing().unwrap();
+    let vault = || Vault::open(target.path()).expect("room");
+    let room = Rehearsal::default();
+    let mut s = setup(&room);
+    s.keep_in(vault());
+    begin(&mut s, &room);
+    stop(&mut s, &room);
+    assert!(s.settle());
+    let tape = s.inputs.tapes.values().next().unwrap().clone();
+    let damaged = target.path().join("older.kept");
+    fs::write(&damaged, b"{").unwrap();
+    s.act(Command::DiscardTakes);
+    assert!(s.settle());
+    assert!(s.waiting_takes().next().is_none());
+    assert!(s.takes().bytes > 0); // Undo still owns it.
+    assert_eq!(
+        s.problems().filter(|p| p.contains("Private files")).count(),
+        1
+    );
+    assert!(!s.problems().any(|p| p.contains("can't be kept")));
+    s.close();
+    assert!(s.problems().any(|p| p.contains("Private files")));
+    assert!(tape.is_file() && tape.with_extension("tape.moments").is_file());
+    let mut next = setup(&Rehearsal::default());
+    let v = vault();
+    let lost = v.lost().pop().unwrap();
+    next.resume(lost, v);
+    assert!(next.problems().any(|p| p.contains("can't be read")));
+    assert!(next.problems().any(|p| p.contains("Private files")));
+    assert_eq!(fs::read(&damaged).unwrap(), b"{");
+    next.close();
+    assert!(tape.exists());
+}
+
+#[test]
+fn a_retired_wave_can_be_checked_again_without_losing_a_successful_checkpoint() {
+    let target = Folder::passing().unwrap();
+    let vault = Vault::open(target.path()).unwrap();
+    let mut s = setup(&Rehearsal::default());
+    s.keep_in(vault);
+    let damaged = target.path().join("unknown.kept");
+    fs::write(
+        &damaged,
+        br#"{"format":"unsaved song","version":300,"project":{},"sounds":{},"tapes":{}}"#,
+    )
+    .unwrap();
+    let file = target.path().join("0000000000000001.wav");
+    fs::write(&file, b"ours").unwrap();
+    s.inputs.retired.push(file.clone());
+    s.settle();
+    assert!(file.is_file());
+    assert!(s.problems().any(|p| p.contains("Private files")));
+    fs::remove_file(damaged).unwrap();
+    s.settle();
+    assert!(!file.exists());
+    assert!(!s.problems().any(|p| p.contains("Private files")));
+}
+
+#[test]
+fn a_copy_damaged_after_discard_is_reported_even_on_the_last_write() {
+    let target = Folder::passing().unwrap();
+    let room = Rehearsal::default();
+    let mut s = setup(&room);
+    s.keep_in(Vault::open(target.path()).unwrap());
+    begin(&mut s, &room);
+    stop(&mut s, &room);
+    s.act(Command::DiscardTakes);
+    assert!(s.settle());
+    assert_eq!(s.problem(), None);
+    fs::write(target.path().join("other.kept"), b"{").unwrap();
+    s.close();
+    assert!(s.problems().any(|p| p.contains("Private files")));
+}
+
+#[test]
+fn an_occupied_name_is_left_alone_and_reported_separately_from_a_save_failure() {
+    let target = Folder::passing().unwrap();
+    let vault = Vault::open(target.path()).unwrap();
+    let mut s = setup(&Rehearsal::default());
+    s.keep_in(vault);
+    let file = target.path().join("0000000000000001.wav");
+    fs::create_dir(&file).unwrap();
+    fs::write(file.join("proof"), b"leave this").unwrap();
+    s.inputs.retired.push(file.clone());
+    s.settle();
+    assert_eq!(fs::read(file.join("proof")).unwrap(), b"leave this");
+    assert!(s.problems().any(|p| p.contains("couldn’t be removed")));
+    assert!(!s.problems().any(|p| p.contains("can't be kept")));
+    fs::remove_file(file.join("proof")).unwrap();
+    fs::remove_dir(file).unwrap();
+    s.settle();
+    assert_eq!(s.problem(), None);
 }

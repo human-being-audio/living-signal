@@ -540,6 +540,14 @@ What is done to the whole project is behind its name in the transport: `New`, `O
 
 What has gone wrong is told in the transport until somebody dismisses it. Where there is room that nothing else has, the first problem stands there in words, after `3 problems:` if there are more, and is cut where the room ends. With too little room for that, a small mark under the name of the project says `Problem`, or how many there are, because the first letters of a sentence tell nobody anything. Pressing either shows all of them in full, and so does `Problems` in the menu behind the name. A screen reader always hears the sentence. Nothing in the transport moves when a problem comes or goes.
 
+**Files left on disk.** Discard keeps a take for Undo until the
+song closes. If the keeper cannot check another recovery record, say
+“Private files may stay on disk. A recovery record can’t be checked.”
+in Problems. A failed removal is a separate problem from a failed
+save. Clear the cleanup warning after a successful retry. The size in
+Takes counts the takes of this song, including Undo. It says nothing
+about files left by earlier sessions.
+
 **A long take.** When a recovery checkpoint reaches three quarters of
 a [Capture limit](timing.md#note-chance), add one entry to Problems.
 “This take is nearly full. Stop and capture it soon.” Keep playing,

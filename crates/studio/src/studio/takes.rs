@@ -361,6 +361,9 @@ impl Studio {
         };
         let step = self.history.note(name);
         self.takes.discard(&ids, step);
+        if let Some(keeper) = &self.keeper {
+            keeper.keep(Keep::CheckDiscards);
+        }
     }
 
     pub(super) fn undo(&mut self) {

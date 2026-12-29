@@ -268,7 +268,9 @@ that exchange needs a lock.
   Include records in use. On a read error or unknown record, leave
   the files alone. Inspect references on the recovery worker only
   when there are files to retire. Never take a name from another
-  record as a request to delete it.
+  record as a request to delete it. Warn in Problems when cleanup
+  is unsafe or fails. Retry only with names this session already
+  owned. A later session cannot infer ownership from old paths.
 - A loop owns every recording of that run, even when the list of
   [passes](proposals/takes.md#passes-of-a-loop) fills up or the
   worker fails. On recovery, the checkpoint of a run owns every

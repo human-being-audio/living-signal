@@ -141,12 +141,12 @@ fn a_take_that_nobody_could_read_back_is_not_in_the_way_of_later_ones() {
     later.name = "Later".into();
     work.add(edited(&later, waiting(&[&next, &lost])));
     assert!(work.write(&mut vault).unwrap().kept);
-    work.retire(&vault);
+    work.retire(&vault, true);
     // Somebody is told as long as it waits.
     assert!(work.left_out().is_err_and(|why| why.contains("removed")));
     work.wait_for(waiting(&[&next]));
     assert!(work.write(&mut vault).unwrap().kept);
-    work.retire(&vault);
+    work.retire(&vault, true);
     assert_eq!(work.left_out(), Ok(()));
     drop((work, vault));
     let left = folder.vault().lost();
@@ -327,7 +327,7 @@ fn a_record_is_kept_without_what_it_says_about_passes() {
     }
     // It goes with the take.
     work.wait_for(waiting(&[]));
-    work.retire(&vault);
+    work.retire(&vault, true);
     assert_eq!(work.left_out(), Ok(()));
     drop((work, vault));
     let left = folder.vault().lost().pop().unwrap().read().unwrap();
@@ -468,7 +468,7 @@ fn retiring_a_recording_cannot_damage_the_copy_before_a_refusal() {
     work.add(Keep::Ended(2, Waiting::default()));
     work.retired.push(path.clone());
     assert!(work.write(&mut vault).unwrap().kept);
-    work.retire(&vault);
+    work.retire(&vault, true);
     drop((work, vault));
 
     let records = folder.vault().lost();
@@ -509,7 +509,7 @@ fn another_record_can_still_need_the_wave_and_the_take() {
     work.add(edited(&song, waiting(&[&later])));
     work.retired.extend([path.clone(), other.clone()]);
     assert!(work.write(&mut current).unwrap().kept);
-    work.retire(&current);
+    work.retire(&current, true);
     assert!(first.has_take(shared.label.id));
     assert_eq!(std::fs::read(&path).unwrap(), b"private wave");
     assert!(!other.exists());
@@ -517,7 +517,7 @@ fn another_record_can_still_need_the_wave_and_the_take() {
     a.add(edited(&song, Waiting::default()));
     a.retired.push(path.clone());
     assert!(a.write(&mut first).unwrap().kept);
-    a.retire(&first);
+    a.retire(&first, true);
     assert!(!first.has_take(shared.label.id));
     assert!(!path.exists());
 }

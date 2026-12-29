@@ -42,7 +42,11 @@ startup. A studio without a vault can already have a recording in
 progress or a private wave made by Capture. When a vault arrives,
 leave those files in place. Moving an open tape can separate its
 timing file from its samples or break the next read by the recorder.
-Subsequent recordings use the new folder. If recovery was never set
+Subsequent recordings use the new folder. If another record takes
+over, keep even an empty original directory until the studio closes.
+A recorder can already have a name there and still be about to
+create the file. The second record cannot retire it.
+If recovery was never set
 up, the temporary folder still goes when the session ends.
 
 There is no copy across disks. Keep the original path available
@@ -59,6 +63,15 @@ be removed. It skips their songs and does not follow any of their
 paths. If a record cannot be checked it leaves the files behind.
 This protects references within one recovery folder. It does not
 search other disks or folders.
+
+**When Discard cannot finish (LIV-161).** Check for an unreadable
+neighbour on Discard while Undo still keeps the actual files. Report
+the risk in Problems. Check again at removal. The keeper can retry
+the same private names when asked to settle and on close. If a
+record cannot be read on the next start, say that private files
+may have stayed behind. A subsequent session has no list of
+leftovers to erase. Keep the recovery folder for manual review.
+Do not guess from a name inside a damaged record.
 
 **Measured** on a Mac in an optimised test build. Checking the
 references in one 9,901,775-byte record took a median of 32 ms

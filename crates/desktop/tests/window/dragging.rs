@@ -422,6 +422,10 @@ fn moving_an_effect_to_the_first_gap_in_a_nested_chain_respects_rack_boundaries(
     assert_eq!(d.screen.state.studio.project(), &outer_before);
 
     hover(&mut d, from_echo, to_outer_gap);
+    assert_eq!(
+        d.get("Drop position").value,
+        "Move Echo 8 on Pair, position 2 of 3"
+    );
     assert!(gap_highlighted(&d, outer_gap));
     release(&mut d, to_outer_gap);
     assert!(!gap_highlighted(&d, outer_gap));
@@ -458,6 +462,10 @@ fn moving_an_effect_to_the_first_gap_in_a_nested_chain_respects_rack_boundaries(
 
     // Move Equalizer 4 into the first gap after Bass 2 inside Low.
     hover(&mut d, from_low_eq, to_nested_gap);
+    assert_eq!(
+        d.get("Drop position").value,
+        "Move Equalizer 4 on Pair · Instrument rack 1 · 1 Low, position 2 of 3"
+    );
     assert_eq!(d.screen.state.studio.project(), &nested_before);
     assert!(gap_highlighted(&d, nested_gap));
     release(&mut d, to_nested_gap);
@@ -488,6 +496,7 @@ fn moving_an_effect_to_the_first_gap_in_a_nested_chain_respects_rack_boundaries(
     d.screen.pointer_move(to_outer_gap.0, to_outer_gap.1);
     d.screen.frame(0.1);
     assert!(d.find(outer_gap).is_some());
+    assert!(d.find("Drop position").is_none());
     assert!(!gap_highlighted(&d, outer_gap));
     release(&mut d, to_outer_gap);
     assert_eq!(d.screen.state.studio.project(), &nested_before);

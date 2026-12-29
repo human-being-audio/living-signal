@@ -589,6 +589,14 @@ Right-click, Control-click on the Mac, the menu key and Shift+F10 ask what can b
 
 Drag the body of a Launcher clip to an empty slot to move it. Stop and Back to Arrangement are occupied. The same move is available from the destination's actions after selecting a clip. Live leaves whole cells for launching. Drag an effect by its header. The line at the left or right of a device shows where it will land. An instrument or the boundary of a rack stops the move. One drop is one edit. Escape, an invalid target or a change to the song before release leaves the drag unapplied.
 
+While a device is over the chain, keep its destination above the cards,
+even when the edge of a card has scrolled out of sight. Say which device
+will move, go in or be replaced, on which track and at which position.
+Count a rack as one card. Inside it, name the layer and count its cards.
+Lifting a device over its own place keeps it there. At a refused edge
+say what cannot go there. Announce changes once per destination. Keep
+the controls for moving a device with the keyboard.
+
 In Edit an arrow beside a Launcher clip or scene places it at Start. A scene lasts through its longest clip. The Arrangement opens with the new placements selected. In the other direction, **New scene from clips** opens the Launcher at the new name. These are explicit edits. The transport keeps running. [Taking a phrase across](proposals/editing.md#between-the-launcher-and-arrangement) describes which clips stay linked.
 
 A new name is kept by `Return` or by going on with anything else, and `Esc` drops it. Nothing can be left without a name. A song is called what its file is called.

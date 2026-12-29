@@ -232,12 +232,20 @@ fn ready(w: &Window) -> bool {
         && w.library.current(&w.studio)
 }
 
-pub(crate) fn plan(w: &Window, version: u64, at: usize, target: Destination) -> Option<Edit> {
+fn dragged(w: &Window, version: u64, at: usize) -> Option<&Item> {
     let b = &w.library;
     if b.version != version || !b.visible(at) || !ready(w) {
         return None;
     }
-    let item = &b.rows.get(at)?.item;
+    Some(&b.rows.get(at)?.item)
+}
+
+pub(crate) fn drag_name(w: &Window, version: u64, at: usize) -> Option<&str> {
+    Some(dragged(w, version, at)?.name())
+}
+
+pub(crate) fn plan(w: &Window, version: u64, at: usize, target: Destination) -> Option<Edit> {
+    let item = dragged(w, version, at)?;
     let place = locate(w, item, target)?;
     Some(place.edit(w, item))
 }

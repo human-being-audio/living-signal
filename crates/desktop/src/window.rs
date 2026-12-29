@@ -238,7 +238,7 @@ impl Window {
         self.studio.look();
         self.follow_bounce();
         if self.parts_at != self.studio.news() {
-            self.gestures.destination = None;
+            self.gestures.hover = crate::dragging::Hover::default();
             self.parts_at = self.studio.news();
             self.labels = grid::Labels::of(&self.studio);
             let after = Parts::of(self.studio.project(), self.studio.opened());

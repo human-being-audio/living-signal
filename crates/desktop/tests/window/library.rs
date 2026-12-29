@@ -507,3 +507,51 @@ fn start_a_vst_track_route_its_keys_and_share_an_effect_before_the_first_note() 
 
 mod destination;
 mod makers;
+#[test]
+fn a_drag_distinguishes_an_insert_from_an_instrument_replacement() {
+    for replace in [false, true] {
+        let mut d = instruments(jam());
+        d.click("Devices of Bass");
+        d.click(OPEN);
+        let before = d.screen.state.studio.project().clone();
+        let count = before.tracks[1].devices.len();
+        let (item, target, expected) = if replace {
+            d.click("VST3");
+            (
+                VST,
+                "Bass 1",
+                format!("Replace Bass 1 with Daybreak on Bass, position 1 of {count}"),
+            )
+        } else {
+            (
+                ECHO,
+                "Insert after Bass 1",
+                format!("Insert Echo on Bass, position 2 of {}", count + 1),
+            )
+        };
+        let [x, y, row_width, row_height] = d.get(item).bounds;
+        let [left, top, width, height] = d.get(target).bounds;
+        let (tx, ty) = (left + width / 2., top + height / 2.);
+        d.screen
+            .pointer_down(x + row_width / 2., y + row_height / 2.);
+        d.screen
+            .pointer_move(x + row_width / 2. + 14., y + row_height / 2.);
+        d.screen.frame(0.);
+        d.screen.take_announcements();
+        d.screen.pointer_move(tx, ty);
+        d.screen.frame(0.);
+        assert_eq!(d.get("Drop position").value, expected);
+        assert_eq!(d.screen.take_announcements()[0].0, expected);
+        assert_eq!(d.screen.state.studio.project(), &before);
+        d.screen.pointer_up(tx, ty);
+        d.screen.frame(0.);
+        assert!(d.find("Drop position").is_none());
+        let song = d.screen.state.studio.project();
+        if replace {
+            assert_eq!(song.plugins()[0].format, Format::Vst3);
+            assert_eq!(song.tracks[1].devices[1..], before.tracks[1].devices[1..]);
+        } else {
+            assert_eq!(song.tracks[1].devices[1].kind, "echo");
+        }
+    }
+}

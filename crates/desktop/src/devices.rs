@@ -3,7 +3,9 @@
 mod choices;
 mod controls;
 mod gestures;
+mod landing;
 pub(crate) mod pad;
+pub(crate) use landing::Cue;
 mod path;
 pub(crate) mod ports;
 pub(crate) mod racks;
@@ -172,7 +174,13 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
                 .h(2.0)
                 .fill(window.paint(Some(track), theme).signal),
         )
-        .child(top)
+        .child(
+            window
+                .gestures
+                .hover
+                .header(window, track, theme)
+                .map_or(top, |cue| row().w_full().h(30.).pl(inset).child(cue)),
+        )
         .child(
             row()
                 .w_full()

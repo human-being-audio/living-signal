@@ -635,3 +635,5 @@ fn refused_and_cancelled_moves_leave_chain_playback_selection_and_scroll_unchang
     d.key(Key::Escape, Mods::NONE);
     check_unchanged(&d, &at_end_project, at_end_scroll, at_end_undo);
 }
+
+mod drop_position;

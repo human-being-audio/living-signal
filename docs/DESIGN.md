@@ -245,7 +245,10 @@ X increases to the right and Y upwards. Assigning the same control to
 the other axis exchanges the two. A plugin setting without a lane says
 **Add lane**. Read the current value from the plugin before adding it.
 Show the **Sidechain** source at the device that hears it. A Ducker
-listens before volume. Plugin inputs offer the same taps and names as
+listens before volume. When its source needs a track number in the menu,
+put the number first on the card so it stays visible in a narrow space.
+Keep the full menu label in the tooltip and the spoken value.
+Plugin inputs offer the same taps and names as
 Connections. Keep the header for moving the device.
 
 Choose `Connections` beside `Automate mix` to see a track's

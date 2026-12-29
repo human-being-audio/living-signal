@@ -36,6 +36,13 @@ impl Window {
         format!("{name} {}", at + 1)
     }
 
+    /// A long source name may lose its end. Put the number first
+    /// whenever the full name in the menu has needed one.
+    pub(super) fn numbered_source(&self, index: usize) -> Option<String> {
+        let name = &self.studio.project().tracks.get(index)?.name;
+        (name != self.labels.tracks.get(index)?).then(|| format!("{} · {name}", index + 1))
+    }
+
     pub(crate) fn visible_instrument(&self, track: usize) -> Option<usize> {
         self.path(track).instrument
     }

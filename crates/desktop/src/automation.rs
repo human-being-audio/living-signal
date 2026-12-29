@@ -114,6 +114,12 @@ pub(crate) fn keys(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Beside the lane or a knob. Give a held control back in one action.
 pub(crate) fn mode(window: &Window, at: usize, theme: &Theme) -> El {
+    mode_for(window, at, "how", theme)
+}
+
+/// The same button beside another control of the same lane. Both can be
+/// in the window at once, so each place has a key of its own.
+pub(crate) fn mode_for(window: &Window, at: usize, place: &str, theme: &Theme) -> El {
     let lane = window.control_id(at);
     let name = window.control_name(at);
     let held = window.studio.is_held(at);
@@ -124,7 +130,7 @@ pub(crate) fn mode(window: &Window, at: usize, theme: &Theme) -> El {
         (format!("Automation for {name}"), called(mode))
     };
     let active = held || mode == Automation::Write;
-    let chip = button(&format!("how-{lane}"), &label, theme)
+    let chip = button(&format!("{place}-{lane}"), &label, theme)
         .press_on_return()
         .h(20.0)
         .w(48.0)

@@ -43,6 +43,36 @@ fn unsaved(name: &str) -> Unsaved {
 }
 
 #[test]
+fn an_unknown_xy_assignment_survives_save_and_recovery_after_more_work() {
+    let folder = Folder::new("future-axes");
+    let vault = Vault::open(&folder.0).unwrap();
+    let path = folder.0.join("Song");
+    let text = r#"{"format":"song","version":4,"master":{
+        "devices":[{"kind":"drive","xy":{"version":99}}]
+    }}"#;
+    let mut work = unsaved("axes");
+    work.project = Project::read(text).unwrap().project;
+    work.project.try_apply(&project::Edit::AddTrack).unwrap();
+    let saved = project::save(&path, &work.project);
+    let checkpoint = vault.keep(&work);
+    drop(vault);
+    saved.unwrap();
+    checkpoint.unwrap();
+
+    let file = project::open(&path).unwrap();
+    let next = Vault::open(&folder.0).unwrap();
+    let recovered = next.lost().pop().unwrap().read().unwrap();
+    for copy in [file.project, recovered.project] {
+        assert_eq!(copy, work.project);
+        assert_eq!(copy.tracks.len(), 1);
+        let device = &copy.master.devices[0];
+        assert_eq!(device.kind, "drive");
+        assert!(!device.can_assign_axes());
+        assert_eq!(device.unknown["xy"], serde_json::json!({"version":99}));
+    }
+}
+
+#[test]
 fn work_is_found_again_once_nobody_holds_it() {
     let folder = Folder::new("finding");
     let ours = Vault::open(&folder.0).unwrap();

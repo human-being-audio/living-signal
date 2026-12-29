@@ -233,6 +233,9 @@ where the point is, hold Shift for fine movement, or use the arrow keys.
 X increases to the right and Y upwards. Assigning the same control to
 the other axis exchanges the two. A plugin setting without a lane says
 **Add lane**. Read the current value from the plugin before adding it.
+Beside the value of an axis with a lane show `Touch`, `Latch` or
+`Write`, and `Return` while a hand holds it. Each axis goes back on
+its own.
 Show the **Sidechain** source at the device that hears it. A Ducker
 listens before volume. Plugin inputs offer the same taps and names as
 Connections. Keep the header for moving the device.

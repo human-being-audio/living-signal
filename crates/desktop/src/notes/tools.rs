@@ -7,7 +7,7 @@ use studio::{Command, length};
 use super::{Open, TOP, entry, first, groove, pins, sources};
 use crate::{
     Window, drops, naming, shape,
-    theme::{self, Theme},
+    theme::Theme,
     transport::{button, word},
 };
 
@@ -34,7 +34,7 @@ pub(super) fn clip_buttons(
         }
     };
     let small = |key: &str, name: &str, words: &str| {
-        button(key, name, theme).child(text(words).font(theme::label()).color(theme.text))
+        button(key, name, theme).child(text(words).font(theme.label()).color(theme.text))
     };
     let size_button = |key: &str, label: &str, add| {
         let button = if open.writing.is_some() {
@@ -61,9 +61,9 @@ pub(super) fn clip_buttons(
         .child(
             text(&clip.name)
                 .font(if beside {
-                    theme::heading()
+                    theme.heading()
                 } else {
-                    theme::label()
+                    theme.label()
                 })
                 .color(theme.text)
                 .shrink()
@@ -78,7 +78,7 @@ pub(super) fn clip_buttons(
         naming::field(window, named, limit.min(160.0), theme).unwrap_or(name),
         if beside {
             text(length(bars, meter))
-                .font(theme::number())
+                .font(theme.number())
                 .color(theme.text)
                 .truncate()
                 .shrink()
@@ -111,7 +111,7 @@ pub(super) fn bar(
     let separate = !clip.sounds.is_empty() && available < 1340.0;
     let index = open.clip;
     let small = |key: &str, name: &str, words: &str| {
-        button(key, name, theme).child(text(words).font(theme::label()).color(theme.text))
+        button(key, name, theme).child(text(words).font(theme.label()).color(theme.text))
     };
     let tools = row()
         .h(TOP)
@@ -193,7 +193,7 @@ pub(super) fn close_button(window: &Window, theme: &Theme) -> El {
         .children(
             window
                 .writing_first_clip()
-                .then(|| text("Close notes").font(theme::label()).color(theme.text)),
+                .then(|| text("Close notes").font(theme.label()).color(theme.text)),
         )
         .child(if window.writing_first_clip() {
             crate::glyph::close(theme.text)

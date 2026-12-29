@@ -8,11 +8,13 @@ use std::{cell::RefCell, collections::HashMap};
 
 use model::{Cut, SoundWindow};
 use project::{Clip, Placement};
-use rune::{Color, El, Pixels, Shape, canvas, el, row};
+use rune::{Color, El, Pixels, Shape, canvas, el};
 use studio::{Reading, Studio};
 use timing::{OutOfRange, Quarters};
 
 mod gaps;
+mod lane;
+pub(crate) use lane::lane;
 mod join;
 mod pad;
 pub(crate) use pad::pad;
@@ -30,9 +32,7 @@ pub(crate) use takes::lane_wave;
 use crate::{
     Window,
     arrangement::seen::Seen,
-    notes::{KEYS, Open, beats, head, ruled},
-    shape,
-    theme::Theme,
+    notes::beats,
     window::{GLANCE, LOOK},
 };
 
@@ -505,51 +505,6 @@ fn label(project: &project::Project, clip: &Clip, missing: bool, lost: Option<&s
     }
     let state = if missing { ", missing" } else { "" };
     format!("Sound {names}{state}")
-}
-
-/// The sounds of the clip that is open, in time with its notes. `None` if it has none.
-pub(crate) fn lane(window: &Window, open: &Open, clip: &Clip, theme: &Theme) -> Option<El> {
-    if clip.sounds.is_empty() {
-        return None;
-    }
-    // It isn't anywhere yet, so it goes as fast as the song does at first.
-    let whole = Placement {
-        length: clip.length,
-        ..Placement::default()
-    };
-    let (width, meter) = (beats(clip.length) * open.beat, window.clip_meter());
-    let lines = canvas(ruled(Shape::new(), (width, LANE), meter, open.beat, theme));
-    let lines = lines.absolute(0.0, 0.0).size(width, LANE).a11y_hidden();
-    let paint = window.paint_of(open.clip, theme);
-    let wave = view(
-        window,
-        clip,
-        &whole,
-        open.beat,
-        (2.0, LANE - 4.0),
-        (theme.ground, paint.signal),
-    );
-    let lost = lost(&window.studio, clip, &whole);
-    let project = window.studio.project();
-    let is_missing = is_missing(&window.studio, clip);
-    let missing = is_missing.then(|| shape::broken((width, LANE - 1.0), 1.0, theme.quiet));
-    let paper = el()
-        .key("sound-of-clip")
-        .role("img")
-        .label(label(project, clip, is_missing, lost.as_deref()))
-        .size(width, LANE)
-        .child(lines)
-        .children(wave)
-        .children(missing)
-        .child(head(open, LANE, theme));
-    let lane = row()
-        .sticky_top(crate::notes::ruler::HEIGHT)
-        .h(LANE)
-        .fill(theme.ground)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
-        .child(el().size(KEYS, LANE).sticky_left(0.0).fill(theme.ground))
-        .child(paper);
-    Some(lane)
 }
 
 #[cfg(test)]

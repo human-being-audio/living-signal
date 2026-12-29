@@ -5,11 +5,17 @@
 //! is muted. The mix is all of them together, which is white. Red is recording or over,
 //! and nothing else.
 
+mod direction;
+
 use project::HUES as OFFERED;
 use rune::{Color, TextStyle, oklch_mapped};
 
+pub(crate) use direction::{Look, Study};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
+    pub(crate) look: Look,
+    pub(crate) indexed: bool,
     /// Between everything.
     pub ground: Color,
     /// What things are on: the transport, the strips, an editor.
@@ -32,6 +38,7 @@ pub struct Theme {
     /// Recording, or over full scale. Nothing else.
     pub red: Color,
     is_dark: bool,
+    high_contrast: bool,
 }
 
 /// What a track looks like.
@@ -89,6 +96,9 @@ impl Theme {
         let gray = |lightness| oklch_mapped(lightness, 0.0, 0.0);
         if is_dark {
             Self {
+                look: Look::Original,
+                indexed: false,
+                high_contrast: false,
                 ground: gray(0.185),
                 panel: gray(0.225),
                 well: gray(0.145),
@@ -104,6 +114,9 @@ impl Theme {
             }
         } else {
             Self {
+                look: Look::Original,
+                indexed: false,
+                high_contrast: false,
                 ground: gray(0.91),
                 panel: gray(0.945),
                 well: gray(0.985),
@@ -130,9 +143,16 @@ impl Theme {
         } else {
             (gray(0.0), gray(0.25), gray(0.52))
         };
+        let red = match (self.look, self.is_dark) {
+            (Look::Original, _) => self.red,
+            (_, true) => oklch_mapped(0.81, 0.19, 25.0),
+            (_, false) => oklch_mapped(0.35, 0.16, 27.0),
+        };
         Self {
+            high_contrast: true,
             line,
             text,
+            red,
             quiet,
             ..self
         }
@@ -142,6 +162,9 @@ impl Theme {
     /// editor and its transport. The hue and contrast of a track stay
     /// the same in the Launcher. Increased-contrast edges stay put too.
     pub(crate) fn instrument(self) -> Self {
+        if self.look != Look::Original {
+            return self;
+        }
         let gray = |l| oklch_mapped(l, 0.008, 263.0);
         let [base, panel, well, control, hover, on] = if self.is_dark {
             [0.189, 0.23, 0.15, 0.275, 0.335, 0.385]
@@ -232,7 +255,7 @@ impl Theme {
             }
         }
         let signal = color(lightness, mix(1));
-        if self.is_dark {
+        let mut paint = if self.is_dark {
             Paint {
                 signal,
                 ink: oklch_mapped(0.16, 0.0, 0.0),
@@ -248,7 +271,11 @@ impl Theme {
                 over_idle: color(0.835, 0.055),
                 drawn: color(lightness - 0.08, mix(1)),
             }
+        };
+        if self.high_contrast && self.look != Look::Original {
+            paint.signal = self.note_ground(paint);
         }
+        paint
     }
 
     /// The same for one that nobody hears.

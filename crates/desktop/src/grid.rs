@@ -1,3 +1,4 @@
+mod identity;
 mod labels;
 mod strips;
 mod transfer;
@@ -48,10 +49,14 @@ pub(crate) fn view(window: &Window, height: f32, theme: &Theme) -> El {
     let outputs = outputs(window, theme);
     let inputs = inputs(window, theme);
     let lanes = most_controls(window);
-    let room = Room::of(height, {
+    let extras = {
         let rows = [&inputs, &outputs].into_iter().flatten().count();
         lanes + sends.len() + rows
-    });
+    };
+    let mut room = Room::of(height, extras);
+    if theme.look != theme::Look::Original && room.strips {
+        room.align(height, extras, rows);
+    }
     let places = (window.stage == Stage::Edit).then(|| Places::of(window));
     let places = places.as_ref();
     let mut grid = col()
@@ -124,6 +129,21 @@ struct Room {
 }
 
 impl Room {
+    /// When the mixer is pinned, fit one more whole scene above it if
+    /// doing so keeps the full travel of a short fader.
+    fn align(&mut self, height: f32, extras: usize, rows: usize) {
+        let top = if self.scopes { TOP } else { TOP - SCOPE };
+        let controls = f32::from(u16::try_from(extras + 3).unwrap_or(u16::MAX));
+        let free = height - top - controls * ROW - 1.0 - self.meter;
+        let count = f32::from(u16::try_from(rows).unwrap_or(u16::MAX));
+        if free > 0. && free < count * ROW {
+            let more = (free / ROW).ceil() * ROW - free;
+            if self.meter - more >= LOW {
+                self.meter -= more;
+            }
+        }
+    }
+
     /// What fits if the Launcher has this much of the window. The scopes go first, and then
     /// the strips have to be scrolled to.
     fn of(height: f32, rows: usize) -> Self {
@@ -160,7 +180,7 @@ fn top(window: &Window, which: Which, (width, room): (f32, Room), name: El, them
         .w(width)
         .fill(theme.panel)
         .border_sides([0.0, 1.0, 0.0, 0.0], theme.ground)
-        .child(el().size(width - 1.0, BAND).fill(paint.signal))
+        .child(identity::band(width - 1., paint, theme))
         .child(name)
         .children(sound)
 }
@@ -170,7 +190,7 @@ fn top(window: &Window, which: Which, (width, room): (f32, Room), name: El, them
 fn names(window: &Window, room: Room, places: Option<&Places>, theme: &Theme) -> El {
     let mix = row().w(SCENES).h(ROW).px(8.0).items_center();
     let mix = mix
-        .child(name("Mix", true, theme).font(theme::title()))
+        .child(name("Mix", true, theme).font(theme.strip_title()))
         .children(places.map(|p| p.header(theme)));
     let mix = top(window, None, (SCENES, room), mix, theme).sticky_left(0.0);
     let height = if room.scopes { TOP } else { TOP - SCOPE };
@@ -212,6 +232,7 @@ fn names(window: &Window, room: Room, places: Option<&Places>, theme: &Theme) ->
             .key(format!("track-{}", window.track_id(index)))
             .role("button")
             .label(format!("Keys play {}", window.labels.tracks[index]))
+            .help(window.labels.tracks[index].as_str())
             .checked(on)
             .focusable(true)
             .focus_ring(1.5, -1.0, theme.text)
@@ -221,7 +242,8 @@ fn names(window: &Window, room: Room, places: Option<&Places>, theme: &Theme) ->
             .items_center()
             .hover_fill(theme.over_control)
             .fill(if on { theme.on } else { theme.panel })
-            .child(name(&track.name, true, theme).font(theme::title()))
+            .children(identity::header(index, on, theme))
+            .child(name(&track.name, true, theme).font(theme.strip_title()))
             .on_press(move |window: &mut Window| {
                 let on = window.studio.plays_on() == Some(index);
                 window.act(Command::PlayOn((!on).then_some(index)));
@@ -316,6 +338,7 @@ pub(crate) fn small(key: &str, name: &str, inside: El, theme: &Theme) -> El {
         .h(ROW)
         .px(7.0)
         .items_center()
+        .radius(theme.mixer_edge())
         .fill(theme.control)
         .hover_fill(theme.over_control)
         .border(1.0, theme.ground)
@@ -324,7 +347,7 @@ pub(crate) fn small(key: &str, name: &str, inside: El, theme: &Theme) -> El {
 
 pub(crate) fn name(name: &str, loud: bool, theme: &Theme) -> El {
     text(name)
-        .font(theme::label())
+        .font(theme.label())
         .color(if loud { theme.text } else { theme.quiet })
         .truncate()
         .grow(1.0)
@@ -349,6 +372,11 @@ fn scene(window: &Window, index: usize, places: Option<&Places>, theme: &Theme) 
         .view(window, theme)
         .child(shape::play(theme.text))
         .child(name(called, true, theme));
+    let button = if theme.indexed && index.is_multiple_of(4) {
+        button.child(el().absolute(0., 0.).size(SCENES - 2., 1.).fill(theme.line))
+    } else {
+        button
+    };
     let button = if let Some(places) = places {
         let (what, delete) = (Named::Scene(index), Edit::RemoveScene(index));
         changing(window, what, called, delete, SCENES, places, theme)
@@ -412,7 +440,7 @@ fn slot_mark(
     }
 }
 
-fn slot_name(called: &str, mark: Mark, writing: bool, joined: bool) -> El {
+fn slot_name(called: &str, mark: Mark, writing: bool, joined: bool, theme: &Theme) -> El {
     let words = if writing && mark == Mark::Ready {
         text(format!("Launch {called}"))
     } else if joined {
@@ -422,7 +450,9 @@ fn slot_name(called: &str, mark: Mark, writing: bool, joined: bool) -> El {
     };
     words
         .font(if writing {
-            theme::title()
+            theme.title()
+        } else if theme.indexed {
+            theme.label()
         } else {
             theme::label()
         })
@@ -466,14 +496,14 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     // A clip has the color of its track, and in full only while it is heard.
     let clip = studio.clip(track, index);
     let joined = clip.is_some_and(|clip| clip.sounds.iter().any(|cut| cut.crossfade.is_some()));
-    let words = slot_name(called, mark, writing, joined);
+    let words = slot_name(called, mark, writing, joined, theme);
     let mut slot = cell
         .view(window, theme)
         .h(height)
         .a11y_value(state)
         .child(drawn);
     if writing {
-        slot = slot.clip_rounded(6.0).px(11.0).gap(10.0);
+        slot = slot.clip_rounded(theme.edge(6.0)).px(11.0).gap(10.0);
     }
     if joined && window.stage != Stage::Map {
         slot = slot.description_static("Crossfade");
@@ -488,9 +518,7 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
             .hover_fill(signal)
             .child(words.color(paint.ink).grow(1.0))
     } else if has_clip {
-        slot.fill(paint.idle)
-            .hover_fill(paint.over_idle)
-            .child(words.color(theme.text).grow(1.0))
+        identity::idle(slot, theme, paint, height).child(words.color(theme.text).grow(1.0))
     } else {
         slot.child(name(called, mark != Mark::Ready, theme))
     };
@@ -602,8 +630,17 @@ impl Cell {
             .px(7.0)
             .gap(6.0)
             .items_center()
-            .fill(theme.control)
+            .fill(if theme.look == theme::Look::Folio {
+                theme.panel
+            } else {
+                theme.control
+            })
             .hover_fill(theme.over_control)
+            .radius(if theme.look == theme::Look::Orbit {
+                6.0
+            } else {
+                0.0
+            })
             .border(1.0, theme.ground);
         window.on_stage(cell, does, theme)
     }

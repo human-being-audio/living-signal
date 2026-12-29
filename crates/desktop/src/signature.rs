@@ -8,7 +8,7 @@ use timing::Meter;
 
 use crate::{
     Window,
-    theme::{self, Theme},
+    theme::{Look, Theme},
     window::Menu,
 };
 
@@ -82,13 +82,17 @@ pub(crate) fn field(window: &Window, theme: &Theme) -> El {
         .focus_ring(1.5, -1.0, theme.text)
         .w(44.0)
         .h(36.0)
-        .radius(6.0)
+        .radius(theme.edge(6.0))
         .items_center()
         .justify_center()
-        .fill(theme.well)
+        .fill(if theme.look == Look::Folio {
+            theme.panel
+        } else {
+            theme.well
+        })
         .press_fill(theme.on)
         .hover_fill(theme.over_control)
-        .child(text(words.as_str()).font(theme::number()).color(theme.text))
+        .child(text(words.as_str()).font(theme.number()).color(theme.text))
         .on_press(|window: &mut Window, tx: &mut Tx| {
             window.signature.clear();
             window.open_menu(Menu::Signature, tx);

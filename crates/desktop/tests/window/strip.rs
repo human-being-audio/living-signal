@@ -92,7 +92,7 @@ fn strip(desk: &Desk) -> Vec<(String, String, [f32; 4])> {
 
 /// Nothing leaves the window or lies over something else, and a finger finds everything.
 #[track_caller]
-fn fits(desk: &Desk, window: f32, state: &str) {
+pub(super) fn fits(desk: &Desk, window: f32, state: &str) {
     let strip = strip(desk);
     let edge = window - MARGIN;
     let mut end = 0.0;

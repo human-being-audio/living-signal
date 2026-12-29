@@ -8,6 +8,7 @@ mod app;
 mod arrangement;
 mod automation;
 mod bars;
+mod comparison;
 mod comping;
 mod demo;
 mod devices;
@@ -41,6 +42,7 @@ mod window;
 mod zoom;
 
 pub use app::app;
+pub use comparison::compare;
 pub use demo::{crowd, jam};
 pub use notes::NoteLane;
 pub use venue::Speakers;

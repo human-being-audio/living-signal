@@ -318,7 +318,7 @@ fn header(window: &Window, index: usize, away: bool, theme: &Theme) -> El {
         window.on_stage(back, does, theme)
     });
     let words = text(track.name.as_str())
-        .font(theme::title())
+        .font(theme.title())
         .color(theme.text)
         .truncate()
         .grow(1.0);
@@ -482,10 +482,10 @@ fn block(
         .focus_ring(1.5, 0.0, theme.text)
         .absolute(x, 1.0)
         .size(shown, ROW - 3.0)
-        .radius(2.0)
+        .radius(theme.edge(2.0))
         .fill(fill)
         .cursor(Cursor::ResizeEw)
-        .clip_rounded(2.0)
+        .clip_rounded(theme.edge(2.0))
         .children(wave)
         .children(notes)
         .child(caption.words)

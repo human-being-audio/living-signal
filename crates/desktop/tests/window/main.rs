@@ -9,6 +9,7 @@ mod clips;
 #[cfg(not(target_family = "wasm"))]
 mod comping;
 mod controls;
+mod directions;
 mod editing;
 mod follow;
 mod groove;

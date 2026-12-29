@@ -1,5 +1,6 @@
 mod buffers;
 mod clock;
+mod keys;
 mod outputs;
 
 use std::cmp::Reverse;
@@ -12,7 +13,7 @@ use studio::{Command, Studio, latency};
 
 use crate::{
     Window, glyph, inputs, shape, takes,
-    theme::{self, Theme},
+    theme::{self, Look, Theme},
     window::{self, Menu, Showing, Stage},
 };
 
@@ -66,11 +67,16 @@ pub(crate) fn view(window: &Window, cx: &Cx<Window>, theme: &Theme) -> El {
         .children(clock::place(window, cx, theme))
         .child(
             row()
+                .key("select-view")
                 .px(2.0)
                 .py(2.0)
                 .gap(1.0)
-                .fill(theme.ground)
-                .radius(7.0)
+                .fill(if theme.look == Look::Folio {
+                    theme.panel
+                } else {
+                    theme.ground
+                })
+                .radius(theme.edge(7.0))
                 .children(views(window, wide, theme)),
         )
         .children(crate::arrangement::slicing::opener(window, theme))
@@ -119,7 +125,7 @@ fn problem_button(window: &Window, has_room: bool, theme: &Theme) -> Option<El> 
         .expanded(window.problem_open)
         .on_press(|window: &mut Window| window.problem_open = !window.problem_open);
     Some(if has_room {
-        let words = text(whole.as_str()).font(theme::label()).color(theme.text);
+        let words = text(whole.as_str()).font(theme.label()).color(theme.text);
         button.shrink().child(words.truncate())
     } else {
         let words = text(short.as_str()).font(theme::tiny()).color(theme.panel);
@@ -139,14 +145,14 @@ fn capture(window: &Window, theme: &Theme) -> El {
     let capture = button("capture", "Capture", theme)
         .px(5.0)
         .gap(5.0)
-        .radius(5.0)
+        .radius(theme.edge(5.0))
         .fill(theme.panel)
         .press_fill(theme.on)
         .child(glyph::capture(ink));
     if window.stage != Stage::Map && !window.studio.can_capture() {
         return capture.disabled(true).child(word("Capture", theme));
     }
-    let capture = capture.child(text("Capture").font(theme::label()).color(theme.text));
+    let capture = capture.child(text("Capture").font(theme.label()).color(theme.text));
     let capture = window.on_stage(capture, Does::Capture, theme);
     if window.stage == Stage::Map {
         let mapped = window.mapped(Does::Capture);
@@ -160,21 +166,32 @@ fn capture(window: &Window, theme: &Theme) -> El {
 fn views(window: &Window, wide: bool, theme: &Theme) -> [El; 2] {
     let view = |name: &str, showing: Showing| {
         let on = window.showing == showing;
-        let ink = if on { theme.text } else { theme.quiet };
+        let (fill, ink) = match (theme.look, on) {
+            (Look::Relay | Look::Orbit, true) => (theme.text, theme.well),
+            (Look::Folio, active) => (theme.panel, if active { theme.text } else { theme.quiet }),
+            (_, true) => (theme.on, theme.text),
+            (_, false) => (theme.ground, theme.quiet),
+        };
         button(&format!("show-{name}"), &format!("Show {name}"), theme)
             .h(30.0)
             .px(if wide { 10.0 } else { 6.0 })
             .gap(7.0)
-            .radius(5.0)
+            .radius(theme.edge(5.0))
             .checked(on)
-            .fill(if on { theme.on } else { theme.ground })
-            .hover_fill(if on { theme.on } else { theme.over_control })
-            .press_fill(theme.on)
+            .fill(fill)
+            .hover_fill(if on { fill } else { theme.over_control })
+            .press_fill(if on { fill } else { theme.on })
+            .children((on && theme.look == Look::Folio).then(|| {
+                el().pin(Some(6.), None, Some(6.), Some(0.))
+                    .h(2.)
+                    .fill(theme.text)
+                    .a11y_hidden()
+            }))
             .children(wide.then(|| match showing {
                 Showing::Launcher => glyph::launcher(ink),
                 Showing::Arrangement => glyph::arrangement(ink),
             }))
-            .child(text(name).font(theme::label()).color(ink))
+            .child(text(name).font(theme.label()).color(ink))
             .on_press(move |window: &mut Window, tx: &mut Tx| {
                 window.show(showing);
                 crate::notes::first::focus(window, tx);
@@ -191,9 +208,17 @@ fn switch(key: &str, name: &str, on: bool, theme: &Theme) -> El {
         .help(name)
         .size(31.0, 32.0)
         .px(0.0)
-        .radius(6.0)
+        .radius(theme.edge(6.0))
         .checked(on)
-        .fill(if on { theme.text } else { theme.panel })
+        .fill(if on {
+            theme.text
+        } else {
+            match theme.look {
+                Look::Relay => theme.control,
+                Look::Orbit => theme.ground,
+                _ => theme.panel,
+            }
+        })
         .hover_fill(if on {
             theme.over_key()
         } else {
@@ -219,7 +244,7 @@ fn song(window: &Window, wide: bool, theme: &Theme) -> [El; 5] {
             .w(if wide { 57.0 } else { 35.0 })
             .gap(5.0)
             .children(wide.then(|| icon(ink)))
-            .child(text(name).font(theme::label()).color(ink))
+            .child(text(name).font(theme.label()).color(ink))
     };
     let map = mode("Map", mapping, glyph::map)
         .on_press(|window: &mut Window| window.map(window.stage != Stage::Map));
@@ -244,7 +269,7 @@ fn song(window: &Window, wide: bool, theme: &Theme) -> [El; 5] {
         };
         button(&name.to_lowercase(), name, theme)
             .size(28.0, 32.0)
-            .radius(5.0)
+            .radius(theme.edge(5.0))
             .px(0.0)
             .fill(theme.panel)
             .press_fill(theme.on)
@@ -257,7 +282,7 @@ fn song(window: &Window, wide: bool, theme: &Theme) -> [El; 5] {
     let (undo, redo) = (studio.undo_name(), studio.redo_name());
     let project = button("project", "Project", theme)
         .h(24.0)
-        .radius(5.0)
+        .radius(theme.edge(5.0))
         .press_fill(theme.on)
         .description(called.as_str())
         .help("Project")
@@ -273,7 +298,7 @@ fn song(window: &Window, wide: bool, theme: &Theme) -> [El; 5] {
         .pr(6.0)
         .child(
             text(name.as_str())
-                .font(theme::label())
+                .font(theme.label())
                 .color(theme.text)
                 .min_w(0.0)
                 .shrink()
@@ -298,7 +323,7 @@ pub(crate) fn project(window: &Window, height: f32, theme: &Theme) -> El {
             .press_on_return()
             .w_full()
             .justify_start()
-            .child(text(name).font(theme::label()).color(theme.text))
+            .child(text(name).font(theme.label()).color(theme.text))
             .on_press(move |window: &mut Window, tx: &mut Tx| {
                 window.menu = None;
                 act(window, tx);
@@ -390,7 +415,7 @@ fn export(studio: &Studio, both: bool, room: bool, theme: &Theme) -> Option<El> 
 fn said((key, name): (&str, &str), words: &str, short: &str, has_room: bool, theme: &Theme) -> El {
     let button = button(key, name, theme).description(words);
     if has_room {
-        let words = text(words).font(theme::label()).color(theme.text);
+        let words = text(words).font(theme.label()).color(theme.text);
         button.child(words.truncate())
     } else {
         let short = text(short).font(theme::small()).color(theme.text);
@@ -411,7 +436,7 @@ pub(crate) fn latencies(window: &Window, buffers: Buffers, height: f32, theme: &
             .justify_between()
             .child(
                 text(name)
-                    .font(theme::label())
+                    .font(theme.label())
                     .color(theme.text)
                     .shrink()
                     .truncate(),
@@ -482,7 +507,7 @@ pub(crate) fn problem(window: &Window, theme: &Theme) -> Option<El> {
         return None;
     }
     let words = |problem| {
-        let words = text(problem).font(theme::label()).color(theme.text);
+        let words = text(problem).font(theme.label()).color(theme.text);
         words.w_full().wrap()
     };
     // Whoever presses it has seen all that are here.
@@ -516,7 +541,7 @@ pub(crate) fn list(key: &str, by: &str, (side, align): (Side, Align), theme: &Th
         .anchored(by.to_owned(), side, align, 4.0)
         .padding(10.0)
         .gap(2.0)
-        .radius(3.0)
+        .radius(theme.edge(3.0))
         .fill(theme.control)
         .border(1.0, theme.line)
 }
@@ -525,7 +550,11 @@ fn status(key: &str, words: &str, theme: &Theme) -> El {
     text(words)
         .key(key.to_owned())
         .role("status")
-        .font(theme::label())
+        .font(if theme.look == Look::Orbit {
+            theme.number()
+        } else {
+            theme.label()
+        })
         .color(theme.text)
         .shrink()
         .truncate()
@@ -551,7 +580,7 @@ fn late(studio: &Studio) -> Option<String> {
 }
 
 pub(crate) fn word(words: &str, theme: &Theme) -> El {
-    text(words).font(theme::label()).color(theme.quiet)
+    text(words).font(theme.label()).color(theme.quiet)
 }
 
 /// Something to press, with a name for those who can't see it.
@@ -564,7 +593,7 @@ pub(crate) fn button(key: &str, name: &str, theme: &Theme) -> El {
         .focus_ring(1.5, 1.0, theme.text)
         .h(24.0)
         .px(8.0)
-        .radius(3.0)
+        .radius(theme.edge(3.0))
         .fill(theme.control)
         .hover_fill(theme.over_control)
         .items_center()
@@ -574,7 +603,7 @@ pub(crate) fn button(key: &str, name: &str, theme: &Theme) -> El {
 fn word_button(name: &str, enabled: bool, theme: &Theme, press: fn(&mut Window, &mut Tx)) -> El {
     let color = if enabled { theme.text } else { theme.quiet };
     button(&name.to_lowercase(), name, theme)
-        .child(text(name).font(theme::label()).color(color))
+        .child(text(name).font(theme.label()).color(color))
         .disabled(!enabled)
         .on_press(press)
 }

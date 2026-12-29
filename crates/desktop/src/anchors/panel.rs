@@ -16,9 +16,11 @@ pub(crate) fn opener(clip: &project::Clip, compact: bool, theme: &Theme) -> Opti
         let name = format!("Beat anchors for {}", clip.name);
         let words = if compact { "Anchors" } else { "Beat anchors" };
         button(BUTTON, &name, theme)
+            .gap(5.)
+            .children((theme.look != theme::Look::Original).then(|| waveform::pin(theme)))
             .has_popup(HasPopup::Dialog)
             .help("Put beats on frames of this recording")
-            .child(text(words).font(theme::label()).color(theme.text))
+            .child(text(words).font(theme.label()).color(theme.text))
             .on_press(|window: &mut Window, tx: &mut Tx| open(window, Target::Clip, tx))
     })
 }
@@ -28,11 +30,11 @@ pub(super) fn word(key: &str, name: &str, enabled: bool, theme: &Theme) -> El {
         .disabled(!enabled)
         .press_on_return()
         .fill(theme.well)
-        .child(text(name).font(theme::label()).color(if enabled {
-            theme.text
-        } else {
-            theme.quiet
-        }))
+        .child(
+            text(name)
+                .font(theme.label())
+                .color(if enabled { theme.text } else { theme.quiet }),
+        )
 }
 
 fn arrow(key: &str, name: &str, next: bool, enabled: bool, theme: &Theme) -> El {
@@ -68,10 +70,14 @@ fn title(p: &Preview, theme: &Theme) -> El {
         .h(24.0)
         .items_center()
         .gap(6.0)
-        .child(text("Beat anchors").font(theme::label()).color(theme.text))
+        .child(
+            text("Beat anchors")
+                .font(theme.device_title())
+                .color(theme.text),
+        )
         .child(
             text(name)
-                .font(theme::label())
+                .font(theme.label())
                 .color(theme.quiet)
                 .shrink()
                 .truncate()
@@ -159,7 +165,7 @@ fn controls(p: &Preview, theme: &Theme) -> El {
             .press_on_return()
             .disabled(!enabled)
             .fill(theme.well)
-            .child(text(s).font(theme::label()).color(if enabled {
+            .child(text(s).font(theme.label()).color(if enabled {
                 theme.text
             } else {
                 theme.quiet
@@ -238,7 +244,7 @@ fn summary(window: &Window, p: &Preview, theme: &Theme) -> El {
     let status = text(value)
         .key("anchor-status")
         .role("status")
-        .font(theme::label())
+        .font(theme.label())
         .h(18.0)
         .shrink()
         .help(value)
@@ -260,7 +266,7 @@ fn actions(p: &Preview, theme: &Theme) -> El {
     let mut bar = row().w_full().items_center().gap(5.0);
     let mark = || {
         text("✓")
-            .font(theme::label())
+            .font(theme.label())
             .color(theme.text)
             .a11y_hidden()
     };

@@ -15,7 +15,7 @@ use timing::{Meter, MeterMap};
 use super::pages::Page;
 use super::{Held, Open, Window, beats, edge, pins, pulling::take, row_of};
 use crate::selection::key;
-use crate::theme::{Paint, Theme};
+use crate::theme::{Look, Paint, Theme};
 
 pub(crate) struct Shown {
     pub(crate) hit: Hit,
@@ -183,6 +183,14 @@ pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &
     } else {
         handle
     };
+    let study = open.writing.is_some() && theme.look != Look::Original && width >= 12.;
+    let radius = if study {
+        theme.edge(5.)
+    } else if open.writing.is_some() {
+        4.
+    } else {
+        2.
+    };
     el().key(format!("pitch-{key}"))
         .role("option")
         .label(name.as_str())
@@ -197,12 +205,18 @@ pub(super) fn note_view(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &
         .focus_ring(1.5, 0.0, theme.text)
         .absolute(x, row_of(note.key.into(), height))
         .size(width, height)
-        .clip_rounded(if open.writing.is_some() { 4.0 } else { 2.0 })
-        .fill(if shown.active { paint.idle } else { theme.well })
+        .clip_rounded(radius)
+        .fill(if study {
+            theme.ground
+        } else if shown.active {
+            paint.idle
+        } else {
+            theme.well
+        })
         .border(1.0, if shown.active { theme.ground } else { outline })
         .cursor(Cursor::Pointer)
         .children(shown.active.then(|| {
-            if open.writing.is_some() && width >= 42.0 {
+            if study || (open.writing.is_some() && width >= 42.0) {
                 face(shown, width - 2.0, height - 2.0, theme)
             } else {
                 pins::inside(note, *selected, height - 2.0, (paint, theme))
@@ -238,6 +252,17 @@ fn face(shown: &Shown, width: f32, height: f32, theme: &Theme) -> El {
     } else {
         (paint.idle, theme.text, paint.drawn)
     };
+    if theme.look != Look::Original {
+        return super::marks::Key {
+            width,
+            height,
+            velocity,
+            face: ground,
+            ink,
+            signal: accent,
+        }
+        .view(&key_name(note.key), theme);
+    }
     let up = (height - 4.0) * velocity;
     let mut marks = rune::Shape::new()
         .rounded_rect([2.0, 2.0, 2.5, height - 4.0], 1.0, accent.alpha(0.24))

@@ -2,6 +2,7 @@
 
 mod drag;
 mod lanes;
+mod scale;
 pub(crate) use lanes::{Faders, accessible};
 
 use project::{Does, Edit, Mix, What};
@@ -13,7 +14,7 @@ use crate::{
     Window,
     lane::{is_number, keyed},
     notes::beats,
-    theme::{self, Theme},
+    theme::{self, Look, Theme},
     window::Stage,
 };
 
@@ -423,14 +424,6 @@ pub(crate) fn fader(window: &Window, which: Which, knob: Knob, width: f32, theme
         Knob::Control(control) => format!("control-{}", window.control_id(control)),
         _ => key,
     };
-    let inside = width - 2.0;
-    // Volume fills up from the left, and pan reaches out from the middle.
-    let at = knob.share(value) * inside;
-    let (from, to) = match knob {
-        Knob::Volume | Knob::Send(_) | Knob::Control(_) => (0.0, at),
-        Knob::Pan => (at.min(inside / 2.0), at.max(inside / 2.0)),
-        Knob::Tempo => (0.0, 0.0),
-    };
     let short = which.map(|track| u32::try_from(track).unwrap_or(u32::MAX));
     let does = match knob {
         Knob::Volume => Some(Does::Volume(short)),
@@ -443,14 +436,8 @@ pub(crate) fn fader(window: &Window, which: Which, knob: Knob, width: f32, theme
     if let Some(does) = does.filter(|_| window.stage == Stage::Map) {
         return target(window, does, &key, &name, &words, width, theme);
     }
-    let fill = el()
-        .absolute(from, 0.0)
-        .size((to - from).max(1.0), HEIGHT - 2.0)
-        .fill(match knob {
-            // It is the sound of this track that goes there.
-            Knob::Send(_) => window.paint(which, theme).over_idle,
-            _ => theme.on,
-        });
+    let clear = typed.is_none() && !automated;
+    let fill = scale::filling(window, which, knob, value, width, clear, theme);
     let fader = row()
         .key(key)
         .role("slider")
@@ -464,16 +451,21 @@ pub(crate) fn fader(window: &Window, which: Which, knob: Knob, width: f32, theme
         .items_center()
         .fill(theme.control)
         .border(1.0, theme.ground)
-        .clip_rounded(0.0)
+        .clip_rounded(theme.mixer_edge())
         .cursor(Cursor::ResizeEw)
         .children((knob != Knob::Tempo).then_some(fill));
     let (mark, shown) = short_value(window, knob, &words, typed.is_some(), theme);
     let (fader, words) = if knob == Knob::Tempo {
-        (tempo_field(fader, theme), text(shown).font(theme::number()))
+        (tempo_field(fader, theme), text(shown).font(theme.number()))
     } else {
         (fader, text(shown).font(theme::small()))
     };
     let words = words.color(theme.text);
+    let words = if knob == Knob::Pan && clear && matches!(theme.look, Look::Relay | Look::Folio) {
+        words.pb(3.0)
+    } else {
+        words
+    };
     let turned = window.turning.as_ref();
     let is_free = turned.is_none_or(|turned| (turned.which, turned.knob) != (which, knob));
     let words = if knob == Knob::Tempo && typed.is_none() && is_free {
@@ -512,11 +504,15 @@ fn tempo_field(fader: El, theme: &Theme) -> El {
         .px(3.0)
         .gap(2.0)
         .justify_center()
-        .fill(theme.well)
+        .fill(if theme.look == Look::Folio {
+            theme.panel
+        } else {
+            theme.well
+        })
         .hover_fill(theme.control)
         .press_fill(theme.over_control)
         .border(0.0, theme.well)
-        .clip_rounded(6.0)
+        .clip_rounded(theme.edge(6.0))
 }
 
 /// The full value is spoken. Leave room for the name on a narrow strip.
@@ -613,12 +609,17 @@ pub(crate) fn switch(window: &Window, which: Which, solo: bool, width: f32, them
         .h(HEIGHT)
         .items_center()
         .justify_center()
-        .fill(if on { theme.text } else { theme.control })
-        .hover_fill(if on { theme.quiet } else { theme.over_control })
+        .fill(if on { theme.text } else { theme.stepper() })
+        .hover_fill(match (on, theme.look) {
+            (true, Look::Original) => theme.quiet,
+            (true, _) => theme.over_key(),
+            _ => theme.over_control,
+        })
+        .radius(theme.mixer_edge())
         .border(1.0, theme.ground)
         .child(
             text(letter)
-                .font(theme::label())
+                .font(theme.label())
                 .color(if on { theme.ground } else { theme.quiet }),
         )
         .children(automated.then(|| {

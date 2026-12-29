@@ -24,12 +24,13 @@ pub(super) fn stops(window: &Window, theme: &Theme) -> El {
             width: width / 2.0,
             does,
         };
-        with_note(
-            cell.view(window, theme).child(mark),
-            window,
-            does,
-            ("", theme.text),
-        )
+        let face = cell.view(window, theme).child(mark);
+        let face = if theme.indexed && window.stage != Stage::Map {
+            face.justify_center()
+        } else {
+            face
+        };
+        with_note(face, window, does, ("", theme.text))
     };
     let all = first(theme)
         .child(button(
@@ -52,17 +53,40 @@ pub(super) fn stops(window: &Window, theme: &Theme) -> El {
         let on = now.and_then(|now| now.tracks.get(index));
         let away = on.is_some_and(|on| on.source != Source::Arrangement);
         let track = short(index);
+        // A repeated track number belongs to the strip, outside both
+        // transport targets. Mapping needs the full width for pad names.
+        let width = if theme.indexed && window.stage != Stage::Map {
+            let signal = window.paint(Some(index), theme).signal;
+            // A plain label passes pointer presses to the clip scrolled
+            // behind it. Absorb both launch and open without a new control.
+            let number = row()
+                .on_press(|_: &mut Window| {})
+                .on_secondary_press(|_: &mut Window, _, _| {})
+                .role("group")
+                .focusable(false)
+                .a11y_hidden()
+                .size(30., ROW)
+                .pl(8.)
+                .items_center()
+                .fill(theme.panel)
+                .child(el().absolute(7., 0.).size(16., 2.).fill(signal))
+                .children(super::identity::header(index, false, theme));
+            stops = stops.child(number);
+            TRACK - 30.
+        } else {
+            TRACK
+        };
         let stop = button(
             format!("stop-{}", window.track_id(index)),
             format!("Stop {name}"),
-            TRACK,
+            width,
             Does::StopTrack(track),
             shape::stop(theme.quiet),
         );
         let back = button(
             format!("back-{}", window.track_id(index)),
             format!("{name} back to Arrangement"),
-            TRACK,
+            width,
             Does::BackToArrangement(Some(track)),
             shape::back(if away { theme.text } else { theme.quiet }),
         );
@@ -194,13 +218,25 @@ fn chain(window: &Window, index: usize, whose: &str, width: f32, theme: &Theme) 
     {
         let called = window.chain_of(index);
         let on = window.chain == Some(index);
-        let inside = name(&called, false, theme);
+        let words = if called.is_empty() && theme.look != theme::Look::Original {
+            "Devices"
+        } else {
+            &called
+        };
+        let inside = name(words, on && theme.look != theme::Look::Original, theme);
         let key = format!("chain-{}", window.track_id(index));
         small(&key, &format!("Devices of {whose}"), inside, theme)
             .w(width)
             .a11y_value(called.as_str())
             .checked(on)
             .fill(if on { theme.on } else { theme.control })
+            .children((theme.look != theme::Look::Original).then(|| {
+                if on {
+                    shape::unfolded(theme.text)
+                } else {
+                    shape::folded(theme.quiet)
+                }
+            }))
             .on_press(move |window: &mut Window| {
                 if window.chain == Some(index) {
                     window.chain = None;

@@ -4,6 +4,8 @@
 
 #[path = "stills/comping.rs"]
 mod comping;
+#[path = "stills/directions.rs"]
+mod directions;
 #[path = "stills/faders.rs"]
 mod faders;
 #[path = "stills/first.rs"]
@@ -685,6 +687,9 @@ fn map(window: &mut Window) {
 fn main() {
     let name = std::env::args().skip_while(|arg| arg != "--still").nth(1);
     let name = name.unwrap_or_default();
+    if name.starts_with("directions") {
+        return directions::run(&name);
+    }
     if name == "first-review" {
         return first::review();
     }

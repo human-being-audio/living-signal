@@ -7,7 +7,7 @@ use studio::Command;
 use super::{Open, Window, inspector};
 use crate::{
     arrangement, glyph, grid,
-    theme::{self, Theme},
+    theme::{self, Look, Theme},
     transport::{self, button},
     window::{Showing, Stage},
 };
@@ -104,6 +104,7 @@ impl Window {
 /// notes until the player chooses New clip.
 fn matrix(theme: &Theme) -> El {
     let ink = theme.quiet.alpha(0.14);
+    let look = theme.look;
     canvas_with(move |[w, h], _| {
         let mut drawing = Shape::new();
         for y in 0..128_u16 {
@@ -111,12 +112,27 @@ fn matrix(theme: &Theme) -> El {
             if top >= h {
                 break;
             }
+            if look == Look::Folio {
+                if y % 8 < 5 {
+                    drawing = drawing.rect([0., top, w, 1.], ink);
+                }
+                continue;
+            }
             for x in 0..256_u16 {
                 let left = f32::from(x) * 24.0 + 12.0;
                 if left >= w {
                     break;
                 }
-                drawing = drawing.rect([left, top, 1.5, 1.5], ink);
+                drawing = match look {
+                    Look::Relay if x % 4 == 0 && y % 4 == 0 => drawing
+                        .rect([left - 3., top, 7., 1.], ink)
+                        .rect([left, top - 3., 1., 7.], ink),
+                    Look::Orbit if x % 2 == y % 2 => {
+                        drawing.rounded_rect([left, top, 2., 2.], 1., ink)
+                    }
+                    Look::Orbit => drawing,
+                    _ => drawing.rect([left, top, 1.5, 1.5], ink),
+                };
             }
         }
         drawing
@@ -125,6 +141,27 @@ fn matrix(theme: &Theme) -> El {
     .w_full()
     .h_full()
     .a11y_hidden()
+}
+
+/// Repeat the first action's four attacks in the track header.
+fn motif(t: &Theme, ink: rune::Color) -> El {
+    if t.look == Look::Original {
+        return glyph::keys(ink);
+    }
+    let mut shape = Shape::new();
+    for (n, y) in (0..4_u8).zip([10., 4., 13., 7.]) {
+        let x = 8. * f32::from(n);
+        shape = match t.look {
+            Look::Relay => shape
+                .rect([x, y, 5., 12.], ink)
+                .rect([x, y - 4., 5., 2.], ink),
+            Look::Folio => shape
+                .rounded_rect([x, y + 6., 6., 6.], 3., ink)
+                .rect([x + 4.5, y - 3., 1.5, 12.], ink),
+            _ => shape.rounded_rect([x, y - 2., 6., 16.], 3., ink),
+        };
+    }
+    rune::canvas(shape).size(30., 28.).a11y_hidden()
 }
 
 pub(crate) fn start(window: &Window, (width, height): (f32, f32), theme: &Theme) -> Option<El> {
@@ -148,20 +185,20 @@ pub(crate) fn start(window: &Window, (width, height): (f32, f32), theme: &Theme)
         .help("New clip")
         .h(68.0)
         .w(252.0)
-        .radius(10.0)
+        .radius(theme.edge(10.0))
         .focus_ring(1.5, 4.0, theme.text)
-        .focus_ring_radius(11.0)
+        .focus_ring_radius(theme.edge(11.0))
         .fill(theme.text)
         .hover_fill(theme.over_key())
         .press_fill(theme.quiet)
         .gap(18.0)
-        .child(glyph::keys(theme.well))
+        .child(motif(theme, theme.well))
         .child(
             col()
                 .gap(1.0)
                 .w(96.0)
-                .child(text("New clip").font(theme::heading()).color(theme.well))
-                .child(text("Bass · 1 bar").font(theme::label()).color(theme.well))
+                .child(text("New clip").font(theme.heading()).color(theme.well))
+                .child(text("Bass · 1 bar").font(theme.label()).color(theme.well))
                 .a11y_hidden(),
         )
         .child(
@@ -169,9 +206,9 @@ pub(crate) fn start(window: &Window, (width, height): (f32, f32), theme: &Theme)
                 .px(6.0)
                 .h(24.0)
                 .items_center()
-                .radius(5.0)
+                .radius(theme.edge(5.0))
                 .border(1.0, theme.well.alpha(0.45))
-                .child(text("Enter").font(theme::keycap()).color(theme.well))
+                .child(text("Enter").font(theme.keycap()).color(theme.well))
                 .a11y_hidden(),
         )
         .on_press(move |window: &mut Window, tx: &mut Tx| {
@@ -221,14 +258,23 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
         Showing::Launcher => window.studio.project().scenes.get(0)?.name.as_str(),
         Showing::Arrangement => "Arrangement",
     };
+    let margin = beside && theme.look == Look::Folio;
     let title = row()
+        .key("first-title")
         .w(inspector::WIDTH)
         .h_full()
         .px(12.0)
         .items_center()
         .gap(10.0)
-        .border_sides([0.0, 1.0, 0.0, 0.0], theme.line)
-        .child(glyph::keys(paint.drawn))
+        .border_sides(
+            if margin {
+                [0., 0., 0., 1.]
+            } else {
+                [0., 1., 0., 0.]
+            },
+            theme.line,
+        )
+        .child(motif(theme, paint.drawn))
         .child(
             col()
                 .w(92.0)
@@ -236,7 +282,7 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
                 .shrink()
                 .child(
                     text(&track.name)
-                        .font(theme::title())
+                        .font(theme.title())
                         .truncate()
                         .color(theme.text),
                 )
@@ -250,7 +296,7 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
         .child(el().grow(1.0))
         .child(
             text(name)
-                .font(theme::label())
+                .font(theme.label())
                 .truncate()
                 .color(theme.quiet)
                 .max_w(90.0),
@@ -267,7 +313,7 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
             .child(
                 super::tools::close_button(window, theme)
                     .h(32.0)
-                    .radius(5.0)
+                    .radius(theme.edge(5.0))
                     .fill(theme.panel),
             )
     } else {
@@ -280,19 +326,22 @@ pub(super) fn strip(window: &Window, open: &Open, beside: bool, theme: &Theme) -
         .h(30.0)
         .grow(1.0)
         .min_w(0.0)
-        .clip_rounded(5.0);
+        .clip_rounded(theme.edge(5.0));
+    let mut title = Some(title);
     Some(
         row()
             .w_full()
             .h(STRIP)
-            .pr(10.0)
+            .pl(if margin { 10.0 } else { 0.0 })
+            .pr(if margin { 0.0 } else { 10.0 })
             .items_center()
             .fill(theme.panel)
             .gap(10.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
-            .child(title)
+            .children(if margin { None } else { title.take() })
             .children(launcher.then(|| grid::first_slot(window, theme)))
             .child(scope)
-            .child(controls.key(if beside { "first-zoom" } else { "first-fields" })),
+            .child(controls.key(if beside { "first-zoom" } else { "first-fields" }))
+            .children(title),
     )
 }

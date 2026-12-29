@@ -173,9 +173,19 @@ pub(super) fn add_button(path: &Path, t: &Theme) -> El {
     } else {
         "New device"
     };
-    button("add-device", title, t)
-        .child(shape::add(t.text))
-        .on_press(move |w: &mut Window, tx: &mut Tx| new_device(w, notes, tx))
+    let key = button("add-device", title, t);
+    let key = if t.look == theme::Look::Original {
+        key.child(shape::add(t.text))
+    } else {
+        key.gap(6.)
+            .px(10.)
+            .fill(t.text)
+            .hover_fill(t.over_key())
+            .press_fill(t.over_key())
+            .child(shape::add(t.well))
+            .child(text(title).font(t.label()).color(t.well))
+    };
+    key.on_press(move |w: &mut Window, tx: &mut Tx| new_device(w, notes, tx))
 }
 
 pub(super) fn empty(id: Id, notes: bool, t: &Theme) -> El {

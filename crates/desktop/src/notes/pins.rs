@@ -10,7 +10,7 @@ use timing::Meter;
 use super::{Held, KEYS, NoteLane, Open, Shown, Window, beats, head, ruled};
 use crate::{
     selection::key,
-    theme::{self, Paint, Theme},
+    theme::{self, Look, Paint, Theme},
     transport::button,
 };
 
@@ -103,7 +103,17 @@ impl NoteLane {
 
     pub(super) fn mark(self, active: bool, compact: bool, beside: bool, theme: &Theme) -> El {
         let lane = self.name();
-        let ink = if active { theme.text } else { theme.quiet };
+        let ink = match (theme.look, active) {
+            (Look::Relay | Look::Orbit, true) => theme.well,
+            (_, true) => theme.text,
+            _ => theme.quiet,
+        };
+        let ground = match (theme.look, active) {
+            (Look::Relay | Look::Orbit, true) => theme.text,
+            (Look::Folio, _) => theme.panel,
+            (_, true) => theme.on,
+            (_, false) => theme.control,
+        };
         let symbol = |ink| match self {
             Self::Velocity => crate::glyph::velocity(ink),
             Self::Release => crate::glyph::release(ink),
@@ -114,14 +124,17 @@ impl NoteLane {
             .role("radio")
             .checked(active)
             .px(if compact { 4.0 } else { 6.0 })
-            .radius(2.0)
-            .fill(if active { theme.on } else { theme.control })
+            .radius(theme.edge(2.0))
+            .fill(ground)
+            .hover_fill(if active { ground } else { theme.over_control })
             .gap(if beside { 8.0 } else { 0.0 })
             .children(beside.then(|| symbol(ink)))
-            .child(text(lane).font(theme::label()).color(ink))
+            .child(text(lane).font(theme.label()).color(ink))
             .children(beside.then(|| el().grow(1.0)))
             .children(active.then(|| {
-                if beside {
+                if beside && theme.look == Look::Orbit {
+                    el().absolute(89., 11.).size(6., 6.).radius(3.).fill(ink)
+                } else if beside {
                     el().absolute(0.0, 6.0)
                         .size(2.0, 16.0)
                         .radius(1.0)
@@ -279,11 +292,29 @@ fn spans(mut paper: Shape, width: f32, open: &Open, notes: &[Shown], theme: &The
         let top = lane.origin() - high.max(0.0);
         let width = (beats(note.length) * open.beat - 3.0).max(1.0);
         let ink = ink(shown.selected, (shown.paint, theme));
-        paper = paper.rect([left + 1.0, top, width, high.abs()], ink.alpha(0.16));
-        paper = paper.rect(
-            [left + 1.0, lane.origin() - high - 1.0, width, 2.0],
-            ink.alpha(0.52),
-        );
+        let end = lane.origin() - high;
+        paper = match theme.look {
+            Look::Relay => {
+                let mut rise = paper.rect([left + 1., top, width, high.abs()], ink.alpha(0.34));
+                for at in 1..=12_u8 {
+                    let offset = 4. * f32::from(at);
+                    if offset < high.abs() {
+                        let y = lane.origin() - offset * high.signum();
+                        rise = rise.rect([left + 1., y, width, 1.], theme.ground);
+                    }
+                }
+                rise.rect([left + 1., end - 1., width, 2.], ink)
+            }
+            Look::Folio => paper
+                .rect([left + 1., end, width, 1.], ink)
+                .rect([left + width, end - 2., 1., 5.], ink),
+            Look::Orbit => paper
+                .rounded_rect([left + 1., top, width, high.abs()], 4., ink.alpha(0.2))
+                .rounded_rect([left + 2., end - 1.5, width, 3.], 1.5, ink.alpha(0.72)),
+            Look::Original => paper
+                .rect([left + 1., top, width, high.abs()], ink.alpha(0.16))
+                .rect([left + 1., end - 1., width, 2.], ink.alpha(0.52)),
+        };
     }
     paper
 }
@@ -319,7 +350,11 @@ fn pin(notes: &Rc<[Shown]>, index: usize, open: &Open, theme: &Theme) -> El {
             if open.writing.is_some() && height == PIN {
                 el().absolute(INSET, (y - 2.5).clamp(0.0, LANE - CAP))
                     .size(CAP, CAP)
-                    .radius(CAP / 2.0)
+                    .radius(if theme.look == Look::Relay {
+                        0.
+                    } else {
+                        CAP / 2.
+                    })
                     .fill(ink)
                     .border(1.0, theme.ground)
             } else {
@@ -393,8 +428,12 @@ pub(super) fn fader(
     let slider = if let Some(signal) = dial {
         slider
             .w_full()
-            .h(88.0)
-            .radius(7.0)
+            .h(if theme.look == Look::Orbit {
+                124.0
+            } else {
+                88.0
+            })
+            .radius(theme.edge(7.0))
             .hover_fill(theme.ground)
             .cursor(Cursor::ResizeNs)
             .child(super::dial::view(

@@ -8,7 +8,7 @@ use timing::MeterMap;
 use super::{NoteLane, Open, Window, entry, pins};
 use crate::{
     glyph,
-    theme::{self, Theme},
+    theme::{self, Look, Theme},
     transport::button,
 };
 
@@ -67,11 +67,11 @@ impl Field {
             .description_static(shortcut)
             .help(format!("{label} ({shortcut})"))
             .size(if beside { 30.0 } else { 24.0 }, 30.0)
-            .fill(theme.control)
+            .fill(theme.stepper())
             .hover_fill(theme.over_control)
             .press_fill(theme.on)
             .px(0.0)
-            .radius(5.0)
+            .radius(theme.edge(5.0))
             .press_on_return()
             .child(icon)
             .on_press(move |w: &mut Window, tx: &mut Tx| self.nudge(w, add, tx))
@@ -88,13 +88,13 @@ impl Field {
         let readout = col()
             .w(width)
             .h(30.0)
-            .fill(theme.well)
+            .fill(theme.readout())
             .items_center()
             .justify_center()
             .children((!beside).then(|| text(self.name()).font(theme::small()).color(theme.quiet)))
             .child(
                 text(value)
-                    .font(theme::number())
+                    .font(theme.number())
                     .color(theme.text)
                     .max_w(width)
                     .truncate(),
@@ -102,13 +102,20 @@ impl Field {
         let step = row()
             .items_center()
             .gap(1.0)
-            .fill(theme.well)
-            .border(1.0, theme.line)
-            .radius(6.0)
+            .fill(theme.readout())
+            .border(if theme.look == Look::Folio { 0. } else { 1. }, theme.line)
+            .radius(theme.edge(6.0))
             .help(format!("{} {value}", self.name()))
             .child(self.step(false, beside, theme))
             .child(readout)
-            .child(self.step(true, beside, theme));
+            .child(self.step(true, beside, theme))
+            .children((theme.look == Look::Folio).then(|| {
+                el().absolute(0., 29.)
+                    .w_full()
+                    .h(1.)
+                    .fill(theme.line)
+                    .a11y_hidden()
+            }));
         if beside {
             field(self.name(), step, theme)
         } else {
@@ -157,7 +164,7 @@ fn field(label: &str, widget: El, theme: &Theme) -> El {
     row()
         .w_full()
         .items_center()
-        .child(text(label).font(theme::label()).color(theme.quiet))
+        .child(text(label).font(theme.label()).color(theme.quiet))
         .child(el().grow(1.0))
         .child(widget)
 }
@@ -168,18 +175,36 @@ fn lanes(open: &Open, span: (i32, i32), dial: Option<rune::Color>, theme: &Theme
             .px(10.0)
             .w(102.0)
             .h(28.0)
-            .radius(5.0)
-            .press_fill(theme.on)
+            .radius(theme.edge(5.0))
+            .press_fill(
+                if open.lane == one && matches!(theme.look, Look::Relay | Look::Orbit) {
+                    theme.over_key()
+                } else {
+                    theme.on
+                },
+            )
     };
     let value = pins::fader(open, span, dial, theme);
+    let group = col().role("radiogroup").label("Note lane").gap(4.0);
+    if dial.is_some() && theme.look == Look::Orbit {
+        let modes = [
+            NoteLane::Velocity,
+            NoteLane::Release,
+            NoteLane::Tuning,
+            NoteLane::Chance,
+        ];
+        return row()
+            .key("note-values")
+            .items_center()
+            .gap(6.0)
+            .child(group.children(modes.map(lane)))
+            .child(row().key("value-label").w(100.0).child(value));
+    }
     col()
         .key("note-values")
         .gap(8.0)
         .child(
-            col()
-                .role("radiogroup")
-                .label("Note lane")
-                .gap(4.0)
+            group
                 .child(
                     row()
                         .gap(4.0)
@@ -228,7 +253,8 @@ pub(super) fn panel(
     let key = |button: El| {
         button
             .size(size, size)
-            .radius(5.0)
+            .fill(theme.stepper())
+            .radius(theme.edge(5.0))
             .px(0.0)
             .press_fill(theme.on)
     };
@@ -239,7 +265,7 @@ pub(super) fn panel(
             .gap(6.0)
             .h(size)
             .fill(theme.panel)
-            .radius(5.0)
+            .radius(theme.edge(5.0))
             .child(glyph::edit(theme.quiet))
             .child(el().grow(1.0))
     };
@@ -248,9 +274,9 @@ pub(super) fn panel(
         .gap(4.0)
         .w(144.0)
         .justify_center()
-        .fill(theme.well)
+        .fill(theme.readout())
         .h(size)
-        .radius(5.0)
+        .radius(theme.edge(5.0))
         .child(key(shorter))
         .child(row().w(74.0).justify_center().child(length))
         .child(key(longer));
@@ -268,7 +294,14 @@ pub(super) fn panel(
         .w(WIDTH)
         .h_full()
         .fill(theme.panel)
-        .border_sides([0.0, 1.0, 0.0, 0.0], theme.line)
+        .border_sides(
+            if theme.look == Look::Folio {
+                [0., 0., 0., 1.]
+            } else {
+                [0., 1., 0., 0.]
+            },
+            theme.line,
+        )
         .child(
             section(theme)
                 .child(
@@ -279,7 +312,7 @@ pub(super) fn panel(
                         .child(
                             sound
                                 .h(size)
-                                .radius(5.0)
+                                .radius(theme.edge(5.0))
                                 .gap(6.0)
                                 .child(glyph::sound(theme.text)),
                         ),
@@ -289,7 +322,7 @@ pub(super) fn panel(
                 .child(
                     grid.w_full()
                         .h(size)
-                        .radius(5.0)
+                        .radius(theme.edge(5.0))
                         .gap(10.0)
                         .px(9.0)
                         .press_fill(theme.on)
@@ -298,7 +331,7 @@ pub(super) fn panel(
         )
         .child(
             section(theme)
-                .child(text(title).font(theme::legend()).color(theme.quiet))
+                .child(text(title).font(theme.legend()).color(theme.quiet))
                 .child(controls(window, open, true, theme)),
         )
         .child(el().grow(1.0))

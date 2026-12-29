@@ -573,7 +573,7 @@ Third-party editors are native windows that sit above our own drawing.
 - Every color lives in one theme file, with light and dark both complete. No color literals in views. A song only has a hue, and the theme decides how light it has to be.
 
 ### 15. Only sound moves
-Playheads, meters, clip progress and things under the pointer move. View switches are instant. Queued clips may blink on the beat, but nothing flashes more than three times a second, so above 180 BPM blink every other beat.
+Playheads, meters, clip progress and things under the pointer move. In Orbit, the default drawing, each mark around Play starts a beat. The point follows the same position as the clock and goes round once per bar. View switches are instant. Queued clips may blink on the beat, but nothing flashes more than three times a second, so above 180 BPM blink every other beat.
 
 ### 16. Accessibility is tested
 - Every control has a role and a name that a screen reader can use. Tests find controls by that same name.

@@ -1,5 +1,7 @@
 //! How loud each track is, and the mix, with the fader of its volume inside it.
 
+mod scale;
+
 use project::{Does, Mix};
 use rune::{Cursor, Drag, El, Live, el, text};
 
@@ -199,6 +201,63 @@ pub(crate) fn strip(
         return target(window, does, &key, &name, &words, width, theme).h(height);
     }
     let inside = height - 2.0 * EDGE;
+    let paint = window.paint(which, theme);
+    let slider = el()
+        .key(key)
+        .role("slider")
+        .label(name)
+        .a11y_value(words.as_str())
+        .focusable(true)
+        .focus_ring(1.5, -1.0, theme.text)
+        .size(width, height)
+        .fill(theme.panel)
+        .border_sides([0.0, 1.0, 0.0, 0.0], theme.ground)
+        .cursor(Cursor::ResizeNs);
+    let slider = if theme.look == theme::Look::Original {
+        original(
+            slider,
+            &window.meters,
+            number,
+            inside,
+            value,
+            &words,
+            (paint, theme),
+        )
+    } else {
+        let scale = scale::Scale::new(width, theme);
+        let meter = window
+            .meters
+            .view(number, (scale.side, inside), paint, theme);
+        slider.child(scale.face(meter, inside, value, &words, theme))
+    };
+    let slider = slider.children(automated.then(|| {
+        let mark = text(if held { "H" } else { "A" })
+            .font(theme::tiny())
+            .color(theme.text);
+        if theme.indexed {
+            mark.absolute(40., (inside * 0.5).round())
+        } else {
+            mark.pin(None, Some(6.0), Some(8.0), None)
+        }
+    }));
+    let slider = crate::automation::held(slider, held);
+    crate::mixer::accessible(slider, which, knob, value)
+        .on_drag(move |window: &mut Window, drag: &mut Drag, _| {
+            window.turn(which, knob, drag, -drag.dy, inside);
+        })
+        .on_key(move |window: &mut Window, key, _| window.key_on_fader(which, knob, key))
+}
+
+fn original(
+    slider: El,
+    meters: &Meters,
+    number: usize,
+    inside: f32,
+    value: f32,
+    words: &str,
+    (paint, theme): (Paint, &Theme),
+) -> El {
+    let knob = Knob::Volume;
     let place = |value: f32| EDGE + (1.0 - knob.share(value)) * inside;
     let scale = labels(inside).map(|mark| {
         let words = text(mark.unsigned_abs().to_string())
@@ -213,8 +272,7 @@ pub(crate) fn strip(
             .size(5.0, 1.0)
             .fill(theme.line)
     });
-    let paint = window.paint(which, theme);
-    let meter = window.meters.view(number, (SIDE, inside), paint, theme);
+    let meter = meters.view(number, (SIDE, inside), paint, theme);
     // It reaches over both sides, so that it can be seen in front of a full meter.
     let cap = el()
         .absolute(LEFT - 4.0, (place(value) - 2.5).round())
@@ -222,40 +280,18 @@ pub(crate) fn strip(
         .radius(1.5)
         .fill(theme.text)
         .border(1.0, theme.ground);
-    let shown = text(words.as_str())
-        .font(theme::small())
-        .color(theme.text)
-        .pin(None, None, Some(8.0), Some(5.0));
-    let slider = el()
-        .key(key)
-        .role("slider")
-        .label(name)
-        .a11y_value(words.as_str())
-        .focusable(true)
-        .focus_ring(1.5, -1.0, theme.text)
-        .size(width, height)
-        .fill(theme.panel)
-        .border_sides([0.0, 1.0, 0.0, 0.0], theme.ground)
-        .cursor(Cursor::ResizeNs)
+    let shown =
+        text(words)
+            .font(theme::small())
+            .color(theme.text)
+            .pin(None, None, Some(8.0), Some(5.0));
+    slider
         .child(el().absolute(LEFT, EDGE).child(meter))
         .children(ticks)
         .children(scale)
         .child(cap)
         .child(shown)
-        .children(automated.then(|| {
-            text(if held { "H" } else { "A" })
-                .font(theme::tiny())
-                .color(theme.text)
-                .pin(None, Some(6.0), Some(8.0), None)
-        }));
-    let slider = crate::automation::held(slider, held);
-    crate::mixer::accessible(slider, which, knob, value)
-        .on_drag(move |window: &mut Window, drag: &mut Drag, _| {
-            window.turn(which, knob, drag, -drag.dy, inside);
-        })
-        .on_key(move |window: &mut Window, key, _| window.key_on_fader(which, knob, key))
 }
-
 #[cfg(test)]
 mod tests {
     use rune::{Env, Runtime};

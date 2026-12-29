@@ -8,31 +8,58 @@ use super::{
 /// rehearsal. Discard its output here. No real audio device is involved.
 pub(super) fn review() {
     let room = Rehearsal::default();
-    let stage = room.clone();
+    let window = Window::new(Studio::new(
+        project::Project::default(),
+        Box::new(room.clone()),
+    ));
+    rehearse(desktop::app(move || window), vec![room], || 0);
+}
+
+pub(super) fn rehearse(
+    app: rune::App<Window>,
+    rooms: Vec<Rehearsal>,
+    selected: impl Fn() -> usize + 'static,
+) {
     let mut last = None;
+    let mut active = selected();
     let mut due = 0_u128;
-    desktop::app(move || Window::new(Studio::new(project::Project::default(), Box::new(stage))))
-        .on_frame_encoded(move |frame| {
-            if !room.is_on() {
-                last = None;
-                due = 0;
-                return;
-            }
-            // Keep the remainder. wait renders only whole blocks, and
-            // their size can change. Never catch up a long hidden window.
-            let now = frame.at();
-            let Some(then) = last.replace(now) else {
-                return;
+    // A movie can take much less or much more wall time than its duration.
+    // Rune reports a frame per virtual tick but stamps it in real time.
+    let movie = std::env::args_os().any(|a| a == "--frames" || a == "--video" || a == "--strip");
+    let mut count = 0_u32;
+    app.on_frame_encoded(move |frame| {
+        let at = selected();
+        let room = &rooms[at];
+        let now = frame.at();
+        let previous = last.replace(now);
+        if at != active || !room.is_on() {
+            active = at;
+            last = None;
+            count = 0;
+            due = 0;
+            return;
+        }
+        // Keep the remainder. wait renders only whole blocks, and
+        // their size can change. Never catch up a long hidden window.
+        let nanos = if movie && let Some(rate) = frame.refresh_hz() {
+            // Round absolute instants, not the length of every frame.
+            let time = |n: u32| {
+                std::time::Duration::try_from_secs_f64(f64::from(n) / rate)
+                    .unwrap_or_default()
+                    .as_nanos()
             };
-            let nanos = now
-                .saturating_duration_since(then)
+            let before = time(count);
+            count = count.saturating_add(1);
+            time(count).saturating_sub(before)
+        } else {
+            now.saturating_duration_since(previous.unwrap_or(now))
                 .as_nanos()
-                .min(100_000_000);
-            due += nanos * u128::from(Rehearsal::SAMPLE_RATE);
-            room.wait(usize::try_from(due / 1_000_000_000).unwrap_or_default());
-            due -= room.heard().len() as u128 * 1_000_000_000;
-        })
-        .run();
+        };
+        due += nanos.min(100_000_000) * u128::from(Rehearsal::SAMPLE_RATE);
+        room.wait(usize::try_from(due / 1_000_000_000).unwrap_or_default());
+        due -= room.heard().len() as u128 * 1_000_000_000;
+    })
+    .run();
 }
 
 pub(super) fn still(name: &str) -> Window {
@@ -58,6 +85,17 @@ pub(super) fn still(name: &str) -> Window {
     if name == "first-clip" || name == "first-manual" {
         return window;
     }
+    phrase(&mut window, name == "first-note");
+    if name == "first-play" {
+        window.act(Command::Perform(Gesture::LaunchScene(0)));
+        listen(&mut window, &room, 91);
+    } else if matches!(name, "first-note" | "first-notes" | "first-manual-notes") {
+        window.show_notes(0, true);
+    }
+    window
+}
+
+pub(super) fn phrase(window: &mut Window, single: bool) {
     let step = |n| Quarters::new(n, 4).expect("sixteenths");
     let positions = [
         (0, 3, 57, 98),
@@ -71,11 +109,7 @@ pub(super) fn still(name: &str) -> Window {
     ];
     let add = positions
         .into_iter()
-        .take(if name == "first-note" {
-            1
-        } else {
-            positions.len()
-        })
+        .take(if single { 1 } else { positions.len() })
         .map(|(at, length, key, attack)| Note {
             at: step(at),
             length: step(length),
@@ -89,11 +123,4 @@ pub(super) fn still(name: &str) -> Window {
         remove: vec![],
         add,
     }));
-    if name == "first-play" {
-        window.act(Command::Perform(Gesture::LaunchScene(0)));
-        listen(&mut window, &room, 91);
-    } else if matches!(name, "first-note" | "first-notes" | "first-manual-notes") {
-        window.show_notes(0, true);
-    }
-    window
 }

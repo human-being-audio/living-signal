@@ -9,6 +9,7 @@ pub(crate) mod groove;
 mod inspector;
 mod keyboard;
 mod layers;
+mod marks;
 mod pages;
 mod pins;
 mod tools;
@@ -32,7 +33,7 @@ use timing::{Meter, Quarters};
 use crate::{
     Window, drops,
     selection::key,
-    theme::{self, Theme},
+    theme::{self, Look, Theme},
     transport::button,
     waves,
 };
@@ -329,7 +330,7 @@ pub(crate) fn view(
     }
     let head = head(open, f32::from(COUNT) * open.row_height(), theme);
     let cursor = ruler::cursor(open, f32::from(COUNT) * open.row_height(), theme);
-    let sounds = waves::lane(window, open, clip, theme);
+    let sounds = waves::lane(window, open, clip, height, theme);
     let pins = pins::lane(open, &shown, (width, meter), theme);
     let scroll = el()
         .key("notes")
@@ -418,13 +419,13 @@ fn editor(
         } else {
             (col(), tools())
         };
-        let page = page
-            .key("note-page")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(controls)
-            .child(scroll.shrink().min_w(0.0));
+        let page = page.key("note-page").w_full().grow(1.0).min_h(0.0);
+        let roll = scroll.shrink().min_w(0.0);
+        let page = if beside && theme.look == Look::Folio {
+            page.child(roll).child(controls)
+        } else {
+            page.child(controls).child(roll)
+        };
         editor
             .children(first::strip(window, open, beside, theme))
             .child(page)

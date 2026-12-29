@@ -127,6 +127,8 @@ pub(super) fn resize(window: &mut Window, [width, height]: [f32; 2], tx: &mut Tx
         let rows = height - ruler::HEIGHT - pins::LANE;
         let row = writing.row_height();
         let y = (row_of(f32::from(pitch), row) + (row - rows) / 2.0).max(0.0);
+        // Start on a whole key. Free scrolling is unchanged.
+        let y = (y / row).round() * row;
         if writing.fit || last[1] == 0.0 {
             tx.scroll_to_instant("notes", 0.0, y);
         } else {
@@ -149,11 +151,11 @@ pub(super) fn fit(open: &Open, beside: bool, theme: &Theme) -> Option<El> {
             .help("Fit clip")
             .h(if beside { 32.0 } else { 24.0 })
             .gap(5.0)
-            .radius(5.0)
+            .radius(theme.edge(5.0))
             .press_fill(theme.on)
             .children(beside.then(|| glyph::fit(theme.text)))
             .fill(if writing.fit { theme.on } else { theme.control })
-            .child(text("Fit").font(theme::label()).color(theme.text))
+            .child(text("Fit").font(theme.label()).color(theme.text))
             .on_press(|window: &mut Window, tx: &mut Tx| {
                 let Some(open) = &mut window.open else { return };
                 let Some(writing) = &mut open.writing else {
@@ -328,7 +330,7 @@ pub(super) fn marker(window: &Window, open: &Open, theme: &Theme) -> Option<El> 
     Some(
         el().absolute(x, y)
             .size((beats(step) * open.beat).max(3.0), open.row_height())
-            .radius(4.0)
+            .radius(theme.edge(4.0))
             .border(1.5, theme.text)
             .items_center()
             .justify_center()
@@ -357,13 +359,13 @@ pub(super) fn action(window: &Window, open: &Open, theme: &Theme) -> El {
             .description(format!("{} at {point}. Enter", key_name(key)))
             .disabled(at >= clip.length)
             .size(132.0, 32.0)
-            .radius(6.0)
+            .radius(theme.edge(6.0))
             .fill(theme.text)
             .press_fill(theme.quiet)
             .hover_fill(theme.over_key())
             .gap(6.0)
             .children((!select).then(|| glyph::add(theme.well)))
-            .child(text(label).font(theme::label()).color(theme.well))
+            .child(text(label).font(theme.label()).color(theme.well))
             .child(el().grow(1.0).min_w(1.0))
             .child(
                 rune::row()
@@ -371,8 +373,8 @@ pub(super) fn action(window: &Window, open: &Open, theme: &Theme) -> El {
                     .h(20.0)
                     .items_center()
                     .border(1.0, theme.well.alpha(0.38))
-                    .radius(4.0)
-                    .child(text("Enter").font(theme::keycap()).color(theme.well)),
+                    .radius(theme.edge(4.0))
+                    .child(text("Enter").font(theme.keycap()).color(theme.well)),
             )
             .on_press(enter)
     } else {
@@ -381,13 +383,13 @@ pub(super) fn action(window: &Window, open: &Open, theme: &Theme) -> El {
             .press_on_return()
             .help("Clear note selection (Esc)")
             .size(132.0, 32.0)
-            .radius(6.0)
+            .radius(theme.edge(6.0))
             .press_fill(theme.on)
             .gap(6.0)
             .child(glyph::close(theme.text))
             .child(
                 text(format!("{count} selected"))
-                    .font(theme::label())
+                    .font(theme.label())
                     .color(theme.text),
             )
             .child(el().grow(1.0))

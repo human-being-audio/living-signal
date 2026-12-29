@@ -6,7 +6,7 @@ use studio::key_name;
 use timing::{Meter, Quarters};
 
 use super::{COUNT, KEYS, Open, Window, beats, row_of, steps_in};
-use crate::theme::{self, Theme};
+use crate::theme::{Look, Paint, Theme};
 
 const fn sharp(key: u8) -> bool {
     matches!(key % 12, 1 | 3 | 6 | 8 | 10)
@@ -24,6 +24,9 @@ pub(super) fn keys(window: &Window, open: &Open, theme: &Theme) -> El {
         .first()
         .map_or(writing.pitch, |hit| hit.note.key);
     let paint = window.paint_of(open.clip, theme);
+    if theme.look != Look::Original {
+        return register(pitch, row, paint, theme);
+    }
     let mut face = Shape::new();
     for key in 0..COUNT {
         let y = row_of(f32::from(key), row);
@@ -60,12 +63,85 @@ pub(super) fn keys(window: &Window, open: &Open, theme: &Theme) -> El {
                 .child(
                     text(key_name(key))
                         .font(if marked {
-                            theme::number()
+                            theme.number()
                         } else {
-                            theme::keycap()
+                            theme.keycap()
                         })
                         .color(if key == pitch { paint.ink } else { dark }),
                 )
+                .a11y_hidden(),
+        );
+    }
+    board
+}
+
+fn register(pitch: u8, row: f32, paint: Paint, t: &Theme) -> El {
+    let (bed, dark, cap) = t.piano();
+    let height = f32::from(COUNT) * row;
+    let mut board = el().w(KEYS).h(height).sticky_left(0.0).fill(t.panel);
+    let mut face = Shape::new();
+    for key in 0..COUNT {
+        let y = row_of(f32::from(key), row);
+        let octave = key.is_multiple_of(12);
+        let whole = [0., y, KEYS, row];
+        face = match t.look {
+            Look::Relay | Look::Original => {
+                let surface = if sharp(key) { t.well } else { t.control };
+                let length = if octave { 8. } else { 4. };
+                face.rect(whole, surface)
+                    .rect([0., y + row - 1., KEYS, 1.], t.ground)
+                    .rect([KEYS - length, y + row / 2., length, 1.], t.quiet)
+            }
+            Look::Folio if sharp(key) => face
+                .rect([0., y + row / 2., KEYS, 1.], t.line)
+                .rect([0., y + 3., 22., row - 6.], t.text),
+            Look::Folio => {
+                if octave || key % 12 == 5 {
+                    face.rect([0., y + row - 1., KEYS, 1.], t.line)
+                } else {
+                    face
+                }
+            }
+            Look::Orbit if sharp(key) => face
+                .rect(whole, bed)
+                .rect([0., y + row / 2., KEYS, 1.], dark)
+                .rounded_rect_corners([0., y + 1., 30., row - 2.], [0., 5., 5., 0.], dark)
+                .rounded_rect_corners([0., y + 3., 26., row - 6.], [0., 3., 3., 0.], cap),
+            Look::Orbit => {
+                face = face.rect(whole, bed);
+                if octave || key % 12 == 5 {
+                    face = face.rect([0., y + row - 1., KEYS, 1.], dark);
+                }
+                face
+            }
+        };
+    }
+    let y = row_of(f32::from(pitch), row);
+    face = face
+        .rect([0., y, KEYS, row], t.note_ground(paint))
+        .rect([KEYS - 4., y + 3., 2., row - 6.], paint.ink);
+    board = board.child(canvas(face).size(KEYS, height).a11y_hidden());
+    for key in (0..COUNT).filter(|&k| k == pitch || !sharp(k) || t.look == Look::Relay) {
+        let ink = if key == pitch {
+            paint.ink
+        } else if t.look == Look::Orbit {
+            dark
+        } else if sharp(key) {
+            t.quiet
+        } else {
+            t.text
+        };
+        let font = if key == pitch || key.is_multiple_of(12) {
+            t.number()
+        } else {
+            t.keycap()
+        };
+        board = board.child(
+            el().absolute(0., row_of(key.into(), row))
+                .size(KEYS, row)
+                .items_center()
+                .justify_center()
+                .child(text(key_name(key)).font(font).color(ink))
                 .a11y_hidden(),
         );
     }
@@ -98,7 +174,7 @@ pub(super) fn grid(width: f32, open: &Open, meter: Meter, step: Quarters, theme:
     let height = f32::from(COUNT) * row;
     let mut shape = Shape::new().rect([0.0, 0.0, width, height], theme.ground);
     let spacing = beats(meter.beat()) * beat;
-    if spacing >= 8.0 && width / spacing <= 16_384.0 {
+    if spacing >= 8.0 && width / spacing <= 16_384.0 && theme.look != Look::Folio {
         for i in (1..=16_384_u16).step_by(2) {
             let left = f32::from(i) * spacing;
             if left >= width {
@@ -112,8 +188,23 @@ pub(super) fn grid(width: f32, open: &Open, meter: Meter, step: Quarters, theme:
     }
     for key in 0..COUNT {
         let y = row_of(f32::from(key), row);
-        if sharp(key) {
-            shape = shape.rect([0.0, y, width, row], theme.well.alpha(0.68));
+        if theme.look == Look::Folio {
+            let ink = if key.is_multiple_of(12) {
+                theme.line
+            } else {
+                theme.quiet.alpha(0.14)
+            };
+            shape = shape.rect([0., y + row - 1., width, 1.], ink);
+            if sharp(key) {
+                shape = shape.rect([0., y, width, row - 1.], theme.control.alpha(0.46));
+            }
+        } else if sharp(key) {
+            let amount = if theme.look == Look::Orbit {
+                0.45
+            } else {
+                0.68
+            };
+            shape = shape.rect([0.0, y, width, row], theme.well.alpha(amount));
         } else if matches!(key % 12, 0 | 5) {
             let color = if key % 12 == 0 {
                 theme.over_control
@@ -195,7 +286,7 @@ pub(super) fn preview(window: &Window, open: &Open, theme: &Theme) -> Option<El>
         el().absolute(0.0, 0.0)
             .size(width, open.row_height())
             .live_offset(&writing.hover)
-            .clip_rounded(4.0)
+            .clip_rounded(theme.edge(4.0))
             .fill(theme.control)
             .border(1.0, theme.quiet)
             .justify_center()
@@ -204,7 +295,7 @@ pub(super) fn preview(window: &Window, open: &Open, theme: &Theme) -> Option<El>
                     .w(width - 10.0)
                     .absolute(7.0, (open.row_height() - 16.0) / 2.0)
                     .max_lines(1)
-                    .font(theme::keycap())
+                    .font(theme.keycap())
                     .color(theme.text)
                     .live_text(&writing.at_pointer)
             }))

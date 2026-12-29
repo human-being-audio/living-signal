@@ -101,12 +101,15 @@ pub(crate) enum Showing {
 /// What is on screen.
 pub struct Window {
     pub studio: Studio,
+    pub(crate) comparison: Option<Box<crate::comparison::Comparison>>,
     /// Part identities at the last command or update from the studio.
     pub(crate) parts: Parts,
     pub(crate) labels: grid::Labels,
     parts_at: u64,
     /// Where the song is. It moves without anything being laid out again.
     pub(crate) place: LiveText,
+    pub(crate) bar_hand: Live<[f32; 2]>,
+    pub(crate) bar_phase: Live<f32>,
     /// How fast it goes there, which moves in the same way.
     pub(crate) tempo: LiveText,
     /// A time signature that is being typed.
@@ -179,11 +182,14 @@ impl Window {
     #[must_use]
     pub fn new(studio: Studio) -> Self {
         let mut window = Self {
+            comparison: None,
             parts: Parts::of(studio.project(), studio.opened()),
             parts_at: studio.news(),
             labels: grid::Labels::of(&studio),
             studio,
             place: LiveText::new(place(Quarters::ZERO, &MeterMap::default())),
+            bar_hand: Live::new([0., -18.]),
+            bar_phase: Live::new(0.),
             tempo: LiveText::new(String::new()),
             signature: String::new(),
             progress: vec![],
@@ -387,6 +393,8 @@ impl Window {
         self.progress.resize_with(self.size().0, || Live::new(0.0));
         let now = self.studio.now();
         let position = self.studio.position();
+        let bar = self.bar();
+        self.follow_bar(position, bar);
         self.place.set(place(position, self.studio.meters()));
         self.tempo.set(self.tempo_words());
         for (track, live) in self.progress.iter().enumerate() {
@@ -414,7 +422,7 @@ impl Window {
         let news = self.studio.news();
         let exporting = [self.studio.exporting(), self.studio.bouncing()];
         self.sounding = self.heard_clips();
-        let seen = (still, self.bar(), news, exporting, self.sounding.clone());
+        let seen = (still, bar, news, exporting, self.sounding.clone());
         let mut changed = seen != self.seen || measuring != self.measuring_pitch();
         self.seen = seen;
         if let Some(before) = &mut self.buffers {
@@ -544,17 +552,14 @@ pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
 
 #[must_use]
 pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
-    let theme = Theme::of(cx.system_dark());
-    let theme = if cx.system_increased_contrast() {
-        theme.stronger()
-    } else {
-        theme
-    };
+    let (theme, size) = crate::comparison::surface(window, cx);
     window.waves.turn();
     window.mix_paints(&theme);
-    let size = cx.window_size();
     let room = size.1 - transport::HEIGHT - devices::height(window, size.1);
-    let editor = notes::height(window, room);
+    let mut editor = notes::height(window, room);
+    if theme.look != crate::theme::Look::Original {
+        editor = editor.min(room.max(0.));
+    }
     let height = room - editor;
     // Only sound moves.
     let whole = col()
@@ -607,7 +612,7 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     if let Some(pause) = window.waves.again() {
         cx.wake_at_wall_time(cx.wall_time() + Duration::from_secs_f64(pause));
     }
-    whole
+    crate::comparison::frame(window, whole, size.1, &theme)
 }
 
 #[cfg(test)]

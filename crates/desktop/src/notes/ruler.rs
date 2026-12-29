@@ -59,11 +59,21 @@ fn rail(window: &Window, open: &Open, width: f32, theme: &Theme) -> El {
             }
             let end = (x + step).min(width);
             let strong = ((x / beat).round() * beat - x).abs() < 0.01;
-            rail = rail.rounded_rect(
-                [x + 2.0, HEIGHT - 4.0, end - x - 4.0, 2.0],
-                0.75,
-                if strong { theme.quiet } else { theme.on },
-            );
+            let ink = if strong { theme.quiet } else { theme.on };
+            let h = if strong { 8. } else { 4. };
+            rail = match theme.look {
+                theme::Look::Relay => rail
+                    .rect([x, HEIGHT - h, 1., h], ink)
+                    .rect([x + 3., HEIGHT - 3., end - x - 4., 2.], ink),
+                theme::Look::Folio if theme.indexed && strong => rail
+                    .rect([x, HEIGHT - h, 1., h], ink)
+                    .rect([x, HEIGHT - 2., 6., 2.], ink),
+                theme::Look::Folio => rail.rect([x, HEIGHT - h, 1., h], ink),
+                theme::Look::Orbit => rail.rounded_rect([x, HEIGHT - 5., 3., 3.], 1.5, ink),
+                theme::Look::Original => {
+                    rail.rounded_rect([x + 2., HEIGHT - 4., end - x - 4., 2.], 0.75, ink)
+                }
+            };
         }
     }
     let x = beats(open.cursor) * open.beat;
@@ -160,7 +170,7 @@ pub(crate) fn ruler(window: &Window, open: &Open, width: f32, theme: &Theme) -> 
         .on_step_limit(move |window: &mut Window, last, tx| {
             move_to(window, if last { end } else { Quarters::ZERO }, end, tx);
         });
-    if open.writing.is_some() {
+    if open.writing.is_some() || theme.look != theme::Look::Original {
         strip = beats_between(strip, &meters, width, beat, theme);
     }
     let inset = if open.writing.is_some() { 4.0 } else { 3.0 };
@@ -169,7 +179,7 @@ pub(crate) fn ruler(window: &Window, open: &Open, width: f32, theme: &Theme) -> 
             text(words)
                 .absolute(x + inset, 1.0)
                 .font(if open.writing.is_some() {
-                    theme::number()
+                    theme.number()
                 } else {
                     theme::small()
                 })
@@ -222,7 +232,7 @@ fn beats_between(mut strip: El, meters: &MeterMap, width: f32, scale: f32, theme
             strip = strip.child(
                 text(exact_point(at, meters))
                     .absolute(x + 4.0, 1.0)
-                    .font(theme::number())
+                    .font(theme.number())
                     .color(theme.quiet)
                     .a11y_hidden(),
             );

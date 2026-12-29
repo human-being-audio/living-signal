@@ -15,7 +15,7 @@ use timing::{Latency, Meter, Quarters};
 
 use crate::{
     Window, shape,
-    theme::{self, Theme},
+    theme::{self, Look, Theme},
     transport::{button, word},
     window::Menu,
 };
@@ -130,7 +130,11 @@ pub(crate) fn view(window: &Window, (width, whole): (f32, f32), theme: &Theme) -
         .items_center()
         .child(
             text(name)
-                .font(theme::label())
+                .font(if theme.look == Look::Original {
+                    theme::label()
+                } else {
+                    theme.title()
+                })
                 .color(theme.text)
                 .truncate()
                 .shrink(),
@@ -204,12 +208,7 @@ fn long(beats: Quarters) -> String {
 fn opens(key: &str, name: &str, words: &str, menu: Menu, theme: &Theme) -> El {
     button(key, name, theme)
         .justify_start()
-        .child(
-            text(words)
-                .font(theme::label())
-                .color(theme.text)
-                .truncate(),
-        )
+        .child(text(words).font(theme.label()).color(theme.text).truncate())
         .on_press(move |window: &mut Window, tx: &mut Tx| window.open_menu(menu, tx))
 }
 
@@ -248,7 +247,7 @@ fn device(
         .shrink()
     } else {
         text(title)
-            .font(theme::label())
+            .font(theme.device_title())
             .color(theme.text)
             .truncate()
             .shrink()
@@ -256,6 +255,11 @@ fn device(
     let press = |what: &str, mark: El, enabled: bool, change: Chain| {
         button(&format!("{what}-{at}"), &format!("{what} {called}"), theme)
             .px(6.0)
+            .fill(if theme.look == Look::Original {
+                theme.control
+            } else {
+                theme.panel
+            })
             .child(mark)
             .disabled(!enabled)
             .on_press(move |window: &mut Window| {
@@ -265,8 +269,7 @@ fn device(
     };
     let color = |enabled| if enabled { theme.text } else { theme.quiet };
     let (earlier, later) = (back.is_some(), next.is_some());
-    let mut top = row().w_full().h(24.0).gap(2.0).items_center().child(name);
-    top = top.child(el().grow(1.0));
+    let mut top = device_header(name, at, is_instrument, theme);
     if !is_instrument {
         let to = back.unwrap_or(at);
         top = top
@@ -314,13 +317,44 @@ fn device(
     } else {
         box_ = box_.children(turn).child(with_level(status, loud));
     }
+    let unavailable = missing || studio.condition(track, at) == Some(Condition::Missing);
+    enclosure(box_, sound, scope, unavailable, theme)
+}
+
+fn enclosure(controls: El, sound: El, scope: f32, missing: bool, t: &Theme) -> El {
+    let height = CONTROLS + scope;
     col()
         .w(WIDTH)
-        .h(CONTROLS + scope)
-        .fill(theme.panel)
-        .clip_rounded(3.0)
-        .child(box_)
+        .h(height)
+        .fill(t.panel)
+        .clip_rounded(t.edge(3.0))
+        .child(controls)
         .child(sound)
+        .children(
+            (missing && t.look != Look::Original)
+                .then(|| shape::broken((WIDTH, height), 1., t.quiet)),
+        )
+}
+
+fn device_header(name: El, at: usize, instrument: bool, t: &Theme) -> El {
+    let header = row().w_full().h(24.).gap(2.).items_center();
+    let number = || {
+        text(format!("{:02}", at + 1))
+            .font(t.index())
+            .color(t.quiet)
+            .a11y_hidden()
+    };
+    match t.look {
+        _ if t.indexed || t.look == Look::Relay => header
+            .child(number().w(15.))
+            .child(name)
+            .child(el().grow(1.)),
+        Look::Orbit if instrument => header
+            .child(name)
+            .child(shape::unfolded(t.quiet))
+            .child(el().grow(1.)),
+        _ => header.child(name).child(el().grow(1.)),
+    }
 }
 
 fn with_level(info: Option<El>, level: Option<El>) -> El {

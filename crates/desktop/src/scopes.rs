@@ -8,7 +8,7 @@ use rune::{El, LineCap, LiveText, Pixels, Shape, canvas, canvas_with, el};
 use studio::{COLUMNS, Seen, Studio, Trace, Traces, decibels};
 
 use crate::{
-    theme::{Paint, Theme},
+    theme::{Look, Paint, Theme},
     waves,
 };
 
@@ -175,6 +175,11 @@ fn framed(
         let _always = write!(lines, "M{x} 0 V{height} ");
     }
     let lines = Shape::new().stroke_svg(&lines, 1.0, LineCap::Butt, theme.line);
+    let lines = if theme.look != Look::Original && height >= 20. {
+        reference(lines, width, height, beats, theme)
+    } else {
+        lines
+    };
     let lines = canvas(lines).absolute(0.0, 0.0).size(width, height);
     let sound = scope.map(|scope| {
         el().absolute(0.0, 0.0)
@@ -187,6 +192,29 @@ fn framed(
         .a11y_hidden()
         .child(lines)
         .children(sound)
+}
+
+/// Midline and half-beats in the actual bar. The trace always draws last.
+fn reference(mut lines: Shape, width: f32, height: f32, beats: u8, t: &Theme) -> Shape {
+    let y = (height / 2.).floor();
+    let step = width / f32::from(beats.max(1));
+    if t.look != Look::Orbit {
+        lines = lines.rect([0., y, width, 1.], t.line);
+    }
+    if step >= 10. {
+        for i in 0..beats {
+            let x = ((f32::from(i) + 0.5) * step).floor();
+            lines = match t.look {
+                Look::Orbit => lines.rounded_rect([x - 1., y - 1., 2., 2.], 1., t.line),
+                _ if t.indexed || t.look == Look::Relay => lines
+                    .rect([x, y - 2., 1., 5.], t.line)
+                    .rect([x, 0., 1., 3.], t.line)
+                    .rect([x, height - 3., 1., 3.], t.line),
+                _ => lines.rect([x, height - 4., 1., 4.], t.line),
+            };
+        }
+    }
+    lines
 }
 
 impl Scope {

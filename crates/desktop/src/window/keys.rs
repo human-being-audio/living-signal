@@ -27,6 +27,9 @@ fn device_keys(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> Option<bool>
 }
 
 fn menu_keys(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> Option<bool> {
+    if crate::comparison::key(window, key) {
+        return Some(true);
+    }
     if matches!(window.menu, Some(super::Menu::Automation(_))) {
         return Some(crate::automation::keys(window, key, tx));
     }

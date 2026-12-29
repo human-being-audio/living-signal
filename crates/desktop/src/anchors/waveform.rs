@@ -1,13 +1,35 @@
 //! The waveform stays in the original file's order. One slider
 //! controls the frame of the selected anchor, even in a dense map.
 
-use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, Tx, el, text};
+use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, Shape, Tx, canvas, el, text};
 
 use super::{Preview, WAVE, WIDTH, Window, apply, input::number};
 use crate::{
     theme::{self, Theme},
     waves,
 };
+
+/// The same handle identifies the tool and the anchor being moved.
+pub(super) fn pin(t: &Theme) -> El {
+    handle(t, 6.)
+}
+
+// Keep the stem on the selected frame even when the head of the
+// handle would fall outside the picture.
+fn handle(t: &Theme, stem: f32) -> El {
+    use theme::Look;
+    let tip = Shape::new().rect([stem - 1., 4., 2., 9.], t.text);
+    let mark = match t.look {
+        Look::Relay => tip
+            .rect([1., 1., 10., 6.], t.text)
+            .rect([3., 3., 6., 2.], t.well),
+        Look::Folio => tip.fill([[0., 0.], [12., 0.], [stem, 8.]], t.text),
+        Look::Orbit | Look::Original => tip
+            .rounded_rect([1., 0., 10., 10.], 5., t.text)
+            .rounded_rect([4., 3., 4., 4.], 2., t.well),
+    };
+    canvas(mark).size(12., 14.).a11y_hidden()
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Grab {
@@ -158,7 +180,7 @@ fn marks(mut area: El, p: &Preview, height: f32, theme: &Theme) -> El {
         let width = 8.0 * f32::from(u16::try_from(words.len()).unwrap_or(8).min(8)) + 2.0;
         text(words)
             .font(if active {
-                theme::label()
+                theme.label()
             } else {
                 theme::small()
             })
@@ -191,19 +213,30 @@ fn marks(mut area: El, p: &Preview, height: f32, theme: &Theme) -> El {
         }
     }
     let at = selected.clamp(1.0, WIDTH - 1.0);
-    area.child(label(p.point().beat, at, true))
-        .child(
-            el().absolute(at - 1.0, 17.0)
-                .size(2.0, height - 17.0)
-                .fill(theme.text)
-                .a11y_hidden(),
-        )
-        .child(
-            el().absolute((at - 5.0).clamp(0.0, WIDTH - 10.0), 16.0)
-                .size(10.0, 5.0)
-                .fill(theme.text)
-                .a11y_hidden(),
-        )
+    let area = area.child(label(p.point().beat, at, true));
+    if theme.look != theme::Look::Original {
+        let x = (at - 6.).clamp(0., WIDTH - 12.);
+        return area
+            .child(
+                el().absolute(at - 1., 18.)
+                    .size(2., height - 18.)
+                    .fill(theme.text)
+                    .a11y_hidden(),
+            )
+            .child(handle(theme, at - x).absolute(x, 15.));
+    }
+    area.child(
+        el().absolute(at - 1.0, 17.0)
+            .size(2.0, height - 17.0)
+            .fill(theme.text)
+            .a11y_hidden(),
+    )
+    .child(
+        el().absolute((at - 5.0).clamp(0.0, WIDTH - 10.0), 16.0)
+            .size(10.0, 5.0)
+            .fill(theme.text)
+            .a11y_hidden(),
+    )
 }
 
 #[expect(
@@ -235,7 +268,7 @@ pub(super) fn view(window: &Window, p: &Preview, height: f32, theme: &Theme) -> 
         .focus_ring(1.5, 1.0, theme.text)
         .size(WIDTH, height)
         .fill(theme.well)
-        .clip_rounded(2.0)
+        .clip_rounded(theme.edge(2.0))
         .cursor(Cursor::ResizeEw)
         .child(
             el().absolute(0.0, f32::midpoint(height, 18.0))

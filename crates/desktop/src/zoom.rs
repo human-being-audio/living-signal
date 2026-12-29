@@ -7,7 +7,7 @@ use crate::{
     Window,
     arrangement::HEADER,
     notes::{KEYS, beats},
-    theme::{self, Theme},
+    theme::Theme,
     transport::{button, word},
 };
 
@@ -127,11 +127,11 @@ fn controls(compact: bool, beside: bool, theme: &Theme) -> El {
                 if beside { 32.0 } else { 24.0 },
             )
             .px(0.0)
-            .radius(if beside { 5.0 } else { 3.0 })
+            .radius(theme.edge(if beside { 5.0 } else { 3.0 }))
             .press_fill(theme.on)
             .press_on_return()
             .child(if !beside {
-                text(words).font(theme::label()).color(theme.text)
+                text(words).font(theme.label()).color(theme.text)
             } else if closer {
                 crate::glyph::add(theme.text)
             } else {

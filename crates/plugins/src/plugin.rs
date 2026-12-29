@@ -447,13 +447,14 @@ impl Plugin {
     /// this worker. Do not wait for the reader to notice the exit.
     pub fn stall_cause(&mut self) -> Trouble {
         let status = self.worker.process.as_mut().map(Child::try_wait);
-        if matches!(status, Some(Ok(Some(_)))) {
+        let cause = if matches!(status, Some(Ok(Some(_)))) {
             self.link.give_up();
-            // A last refusal may have arrived since the previous poll.
-            self.collect_replies().err().unwrap_or(Trouble::Gone)
+            Trouble::Gone
         } else {
             Trouble::Hangs
-        }
+        };
+        // A last refusal can reach us before the operating system sees the exit.
+        self.collect_replies().err().unwrap_or(cause)
     }
 
     /// The number of its process.
@@ -603,6 +604,18 @@ mod tests {
             }
             assert_eq!(link.ask(&Piece::default(), &[[0.0; 2]; 64], &[]), Some(0));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_report_can_arrive_before_an_exit_is_visible() {
+        let (reader, mut plugin) = fake(0);
+        assert_eq!(plugin.stall_cause(), Trouble::Hangs);
+        let why = "audio refused".to_owned();
+        reader
+            .send((Report::Stopped { why: why.clone() }, vec![]))
+            .unwrap();
+        assert_eq!(plugin.stall_cause(), Trouble::Refused(why));
     }
 
     #[cfg(unix)]

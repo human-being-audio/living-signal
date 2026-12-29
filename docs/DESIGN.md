@@ -238,6 +238,15 @@ Above where a track goes stands what it listens to, `No input` or `Scarlett 1`, 
 
 The names of a track's devices stand under its mixer strip, and those of the whole mix under its own. Pressing them opens the chain at the bottom of the window, in the order the sound goes through it, each device with what it delays. An instrument is always first, and a track can do without one. Controls and pads stay with their device when it moves, and go when it goes. A change that can't be played, such as two tracks listening to each other in a circle, doesn't happen, and the transport says why.
 
+In the device chain, Return opens the focused control, chooser or
+plugin window once. Escape closes the chooser or control panel and
+returns focus to its opener. Space still plays or stops outside text
+fields. After **Start again**, focus the named device card while the
+plugin starts. Keep that focus if the plugin stops again, away from
+Delete and the next device. If its button disappears on its own,
+return to the same card. If the card goes too, prefer **New device**
+while that chain stays in view.
+
 In [Device View](proposals/device-view.md), put a two-axis pad on devices
 with two suitable controls. Label each axis and show its value. Drag from
 where the point is, hold Shift for fine movement, or use the arrow keys.

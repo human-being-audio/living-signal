@@ -15,6 +15,64 @@ use project::{Chain, Edit, Id};
 use rune::{El, PointerPress, Tx};
 use studio::Command;
 
+/// Keep the original device as the target while the worker can change
+/// state between drawing the button and receiving the press.
+#[derive(Clone, Copy)]
+pub(super) enum PluginAction {
+    Open,
+    Restart,
+}
+
+impl PluginAction {
+    pub(super) fn button(
+        self,
+        w: &Window,
+        (track, device): (usize, usize),
+        id: Id,
+        name: &str,
+        t: &Theme,
+    ) -> El {
+        let song = w.studio.opened();
+        let prefix = match self {
+            Self::Open => "open",
+            Self::Restart => "start",
+        };
+        button(&format!("{prefix}-{}", id.get()), name, t)
+            .focus_return(path::card_key(id))
+            .press_on_return()
+            .on_press(move |w: &mut Window, tx: &mut Tx| {
+                let here = w
+                    .studio
+                    .project()
+                    .strip(track)
+                    .and_then(|strip| strip.devices.get(device))
+                    .map(|d| d.id);
+                if w.chain != Some(track) || w.studio.opened() != song || here != Some(id) {
+                    return;
+                }
+                match self {
+                    Self::Open if w.studio.has_editor(track, device) => {
+                        w.act(Command::ShowPlugin { track, device });
+                    }
+                    Self::Restart
+                        if matches!(
+                            w.studio.condition(track, device),
+                            Some(studio::Condition::Stopped(_))
+                        ) =>
+                    {
+                        w.act(Command::StartAgain { track, device });
+                        // Start again disappears even while the plugin starts.
+                        // Its card survives both success and another failure.
+                        let card = path::card_key(id);
+                        tx.focus(card.clone(), true);
+                        tx.scroll_into_view_in("chain", card);
+                    }
+                    Self::Open | Self::Restart => {}
+                }
+            })
+    }
+}
+
 pub(super) fn heading(
     Place {
         track,

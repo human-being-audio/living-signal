@@ -39,7 +39,7 @@ use project::{
     Chain, Device, Does, Edit, Format, LaneEdit, MeterChange, Note, Placement, Project, Region,
     Step, TempoPoint, What,
 };
-use studio::{Command, Condition, Gesture, GivenUp, Listed, Midi, Rehearsal, Studio, Understudies};
+use studio::{Command, Condition, Gesture, Midi, Rehearsal, Studio, Understudies};
 use timing::Quarters;
 use touch::{Tuning, Velocity};
 
@@ -481,6 +481,30 @@ fn stopped(name: &str) -> Window {
 }
 
 fn without_sound(name: &str) -> Window {
+    match name {
+        "routing" => routed(false),
+        "routes" => routed(true),
+        "plugins" => library::plugged(),
+        "library" => library::open(),
+        "choosing" => library::choosing(),
+        "mapping" => {
+            let mut window = after(jam(), &[]);
+            map(&mut window);
+            window
+        }
+        "signal" => signal(),
+        "recording" => recording(false),
+        "recorded" => recording(true),
+        "inactive" | "inactive-arranged" => inactive(name == "inactive-arranged"),
+        "inputs" => inputs(),
+        "monitor" | "monitor-arranged" | "monitor-crowd" | "monitor-delay" | "buffer-crowd" => {
+            monitoring(name)
+        }
+        _ => session(name),
+    }
+}
+
+fn session(name: &str) -> Window {
     let mut window = after(jam(), &[]);
     match name {
         "problem" => {
@@ -547,20 +571,6 @@ fn without_sound(name: &str) -> Window {
         }
         "controls-kick" => window.show_controls(0, 0),
         "controls-drive" => window.show_controls(1, 1),
-        "routing" => window = routed(false),
-        "routes" => window = routed(true),
-        "plugins" => window = plugged(),
-        "library" => window = library::open(),
-        "choosing" => window = choosing(),
-        "mapping" => map(&mut window),
-        "signal" => window = signal(),
-        "recording" => window = recording(false),
-        "recorded" => window = recording(true),
-        "inactive" | "inactive-arranged" => window = inactive(name == "inactive-arranged"),
-        "inputs" => window = inputs(),
-        "monitor" | "monitor-arranged" | "monitor-crowd" | "monitor-delay" | "buffer-crowd" => {
-            window = monitoring(name);
-        }
         _ => {}
     }
     window
@@ -595,69 +605,6 @@ fn routed(editing: bool) -> Window {
     if editing {
         window.edit();
     }
-    window
-}
-
-/// Plugins on a track: one that runs, one that starts, and one that has stopped.
-fn plugged() -> Window {
-    let plugins = [
-        ("Pro-Q 4", false),
-        ("Silver Room", false),
-        ("Tape", false),
-        ("Voice", true),
-    ];
-    let rack = Understudies::of(&plugins, &[("Old Reverb.clap", "it crashed")]);
-    rack.set(Format::Clap, "Silver Room", &Condition::Starting);
-    rack.set(
-        Format::Clap,
-        "Tape",
-        &Condition::Stopped("it crashed".into()),
-    );
-    let room = Rehearsal::default();
-    let studio = Studio::new(jam(), Box::new(room)).with(Box::new(rack));
-    let plugins = studio.plugins();
-    let effects = plugins.iter().filter(|plugin| !plugin.is_instrument);
-    let effects: Vec<_> = effects.map(Listed::device).collect();
-    let mut window = Window::new(studio);
-    for device in effects {
-        let (at, control) = (usize::MAX, None);
-        let change = Chain::Add {
-            at,
-            device,
-            control,
-        };
-        window.act(Command::Edit(Edit::Chain { track: 0, change }));
-    }
-    window.show_devices(0);
-    window
-}
-
-/// The list of effects, with plugins that are there in one format or in both.
-fn choosing() -> Window {
-    let one = |format, name: &str, vendor: &str| Listed {
-        format,
-        id: format!("{name}, {vendor}"),
-        name: name.into(),
-        vendor: vendor.into(),
-        is_instrument: false,
-    };
-    let listed = vec![
-        one(Format::Vst3, "Pro-Q 4", "FabFilter"),
-        one(Format::Clap, "Pro-Q 4", "FabFilter"),
-        one(Format::Vst3, "Abbey Road Chambers Stereo", "Waves"),
-        one(Format::Clap, "Silver Room", "Tests"),
-        one(Format::Vst3, "Raum", "Native Instruments"),
-    ];
-    let given_up = vec![GivenUp {
-        name: "Old Reverb.vst3".into(),
-        why: "it crashed".into(),
-    }];
-    let rack = Understudies::having(listed, given_up);
-    let room = Rehearsal::default();
-    let studio = Studio::new(jam(), Box::new(room)).with(Box::new(rack));
-    let mut window = Window::new(studio);
-    window.show_devices(1);
-    window.show_choices("");
     window
 }
 

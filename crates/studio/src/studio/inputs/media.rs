@@ -583,3 +583,33 @@ fn even_an_unreadable_second_record_must_leave_the_active_keeper_alone() {
     let saved = records.iter().find_map(|r| r.read().ok()).unwrap();
     assert_eq!(saved.project.speed, Quarters::whole(133));
 }
+
+#[test]
+fn recovery_waits_for_the_take_after_stop_even_before_the_first_keeper() {
+    let folder = Folder::passing().unwrap();
+    let vault = || Vault::open(folder.path()).expect("vault");
+    let mut older = setup(&Rehearsal::default());
+    older.keep_in(vault());
+    older.act(Command::Tempo(Quarters::whole(132)));
+    older.close();
+    let earlier = vault().lost().remove(0).read().unwrap();
+
+    let room = Rehearsal::default();
+    let mut current = setup(&room);
+    begin(&mut current, &room);
+    current.act(Command::Stop);
+    // Don't poll between Stop and recovery. The performance hasn't arrived.
+    assert!(!current.is_playing());
+    assert!(!current.can_capture());
+    let refused = current.recover(earlier.clone()).unwrap_err();
+    assert_eq!(*refused, earlier);
+    assert_eq!(current.project().speed, Quarters::whole(120));
+    current.act(Command::Dismiss);
+    room.wait(24_000);
+    until(&mut current, |s| {
+        s.can_capture() && !s.finishing_recording()
+    });
+    capture(&mut current);
+    check_audio(&current, false);
+    current.close();
+}

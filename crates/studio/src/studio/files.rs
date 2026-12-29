@@ -80,6 +80,7 @@ impl Studio {
         if self.keeper.is_none()
             && self.path.is_none()
             && !self.is_playing()
+            && self.on.as_ref().is_none_or(|line| line.stopping.is_none())
             && self.why_not_open().is_none()
         {
             return true;

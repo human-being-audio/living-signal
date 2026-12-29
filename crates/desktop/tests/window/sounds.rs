@@ -586,3 +586,28 @@ fn a_copied_groove_belongs_only_to_the_current_song() {
     assert!(desk.get("Apply groove").disabled);
     assert!(!desk.get("Copy groove").disabled);
 }
+
+#[test]
+fn a_stack_of_files_cannot_bury_an_unavailable_action() {
+    let folder = Folder::new("unavailable");
+    let files: Vec<_> = ["One", "Two", "Three", "Four"]
+        .iter()
+        .map(|name| folder.sound(&format!("{name}.wav"), 1))
+        .collect();
+    let mut file: serde_json::Value = serde_json::from_str(&super::jam().to_text()).unwrap();
+    let track = file["tracks"][0]["id"].as_str().unwrap().to_owned();
+    file["scenes"][2]["slots"][track] = serde_json::json!({"does":"breathe"});
+    let project = Project::read(&file.to_string()).unwrap().project;
+    let mut desk = Desk::with(project, (1100., 640.));
+    let before = desk.screen.state.studio.project().clone();
+    let [x, y, width, height] = desk.get("Select Drums, Rolling").bounds;
+    desk.screen
+        .drop_files(files, Some((x + width / 2., y + height / 2.)));
+    desk.screen.frame(0.);
+    assert_eq!(desk.screen.state.studio.reads(), 0);
+    assert_eq!(desk.screen.state.studio.project(), &before);
+    assert_eq!(
+        desk.screen.state.studio.problem(),
+        Some("A slot keeps an unavailable action. Drop these sounds elsewhere.")
+    );
+}

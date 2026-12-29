@@ -95,7 +95,15 @@ impl Window {
         let project = self.studio.project();
         let (tracks, rows) = (project.tracks.len(), project.scenes.len());
         let room = match onto {
-            Onto::Slot { row, .. } => {
+            Onto::Slot { track, row } => {
+                // Check the whole drop before growing the song or queuing the first read.
+                if (row..row + files.len()).any(|r| project.kept_slot(track, r)) {
+                    self.studio.report(
+                        "A slot keeps an unavailable action. Drop these sounds elsewhere."
+                            .to_owned(),
+                    );
+                    return;
+                }
                 for _ in rows..row + files.len() {
                     self.act(Command::Edit(Edit::AddScene));
                 }

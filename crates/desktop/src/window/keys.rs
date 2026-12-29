@@ -27,7 +27,12 @@ fn device_keys(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> Option<bool>
 }
 
 fn menu_keys(window: &mut Window, key: &KeyEvent, tx: &mut Tx) -> Option<bool> {
-    if window.gestures.popup.is_some() {
+    if let Some(menu) = &mut window.gestures.popup {
+        // Space belongs to transport. The popup keeps Return and the arrows.
+        if matches!(&key.key, Key::Text(letter) if letter == " ") && !key.mods.cmd {
+            menu.transport = Some((window.studio.undo_step(), window.studio.redo_step()));
+            return Some(crate::automation::transport_key(window, " ", tx));
+        }
         return Some(false);
     }
     if crate::comparison::key(window, key) {

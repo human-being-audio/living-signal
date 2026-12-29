@@ -314,22 +314,6 @@ record and report the failure. The example
 old boundaries and the full set. See the
 [checkpoint measurements](proposals/takes.md#keeping-a-long-performance-with-chance).
 
-**A sound on the same clip (LIV-150).** A draw changes notes only.
-Share cuts together with their file positions. Count every cut on
-every inspection and charge the first copy of each distinct result
-for all its notes and cuts. Keep the placement and its phase separate.
-Correct the start of each sound for a loop return afterwards, on its
-own copy. The same applies to the other side of a crossfade. Extra
-fields still cost their full amount on every written turn.
-
-One cut per bar in the same 64-track set costs 55,680 × 18 =
-1,002,240 inspections and at most 55,680 + 128 × 17 = 57,856 shared
-units. At 16 tracks warn by bar 2,731 and refuse 3,641. At 64 tracks
-warn by 683 and refuse 911. Four cuts instead need 21 inspections
-per bar and track. Then 64 tracks fit 780 bars and refuse 781.
-[Long takes](../crates/model/tests/long_takes.rs) checks both sides
-of those boundaries and the notes and cuts of the 20-minute set.
-
 The warning belongs to the run whose checkpoint was verified. Include
 the work of unpacking fields on notes and sound cuts, including both
 sides of a crossfade. Count the fields that actually reach the captured
@@ -355,6 +339,22 @@ Bar 68 costs 195,840, just below 196,608. Warn by 69. Bar 91 still
 fits at 262,080. Refuse 92. The [recovery tests](../crates/studio/tests/recovery/long.rs)
 reach the same limit with shorter turns, then stop, reopen and capture.
 Count these costs on the keeper thread while the player performs.
+
+**A sound on the same clip (LIV-150).** A draw changes notes only.
+Share cuts together with their file positions. Count every cut on
+every inspection and charge the first copy of each distinct result
+for all its notes and cuts. Keep the placement and its phase separate.
+Correct the start of each sound for a loop return afterwards, on its
+own copy. The same applies to the other side of a crossfade. Extra
+fields still cost their full amount on every written turn.
+
+One cut per bar in the same 64-track set costs 55,680 × 18 =
+1,002,240 inspections and at most 55,680 + 128 × 17 = 57,856 shared
+units. At 16 tracks warn by bar 2,731 and refuse 3,641. At 64 tracks
+warn by 683 and refuse 911. Four cuts instead need 21 inspections
+per bar and track. Then 64 tracks fit 780 bars and refuse 781.
+[Long takes](../crates/model/tests/long_takes.rs) checks both sides
+of those boundaries and the notes and cuts of the 20-minute set.
 
 While a clip with chance is playing, a note edit or *Roll again*
 starts at the first frame still to be handed over on that track.

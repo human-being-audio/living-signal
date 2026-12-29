@@ -91,6 +91,13 @@ pub(crate) fn map(ink: Color) -> El {
     )
 }
 
+pub(crate) fn devices(ink: Color) -> El {
+    line(
+        "M1.5 3H7V13H1.5Z M10 3H14.5V13H10Z M4 6H4.5 M12 6H12.5",
+        ink,
+    )
+}
+
 pub(crate) fn sound(ink: Color) -> El {
     line("M2 7V9 M5 4V12 M8 1.5V14.5 M11 6V10 M14 4.5V11.5", ink)
 }

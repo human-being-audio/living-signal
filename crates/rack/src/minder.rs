@@ -464,7 +464,7 @@ impl Mind {
             if link.is_stuck() {
                 let since = *stuck.get_or_insert(now);
                 if now.duration_since(since) > STUCK {
-                    return End::Stopped(Trouble::Hangs);
+                    return End::Stopped(plugin.stall_cause());
                 }
             } else {
                 stuck = None;

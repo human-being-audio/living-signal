@@ -1,5 +1,7 @@
 //! Plugins that are looked for, chosen, opened and that fail.
 
+mod return_key;
+
 use desktop::jam;
 use project::Format;
 use rune::{Key, Mods};

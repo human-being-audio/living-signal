@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Studio, inputs::Folder};
+use super::Studio;
 use project::Id;
 
 impl Studio {
@@ -60,13 +60,13 @@ impl Studio {
 
     /// The hashes of the files that were made here, and where they are.
     fn own_files(&self, which: impl Fn(&String) -> bool) -> Vec<(String, PathBuf)> {
-        let folder = self.inputs.folder.as_ref().map(Folder::path);
+        let folder = self.inputs.folder.as_ref();
         // Recovery can name other files. Only retire the names we create.
         let is_own = |path: &PathBuf| {
             let id = private_wave(path);
             folder
                 .zip(id)
-                .is_some_and(|(dir, id)| dir.join(format!("{id:016x}.wav")) == *path)
+                .is_some_and(|(dir, id)| dir.owns(path, &format!("{id:016x}.wav")))
         };
         let origins = self.library.origins().iter();
         let own = origins.filter(|(hash, path)| is_own(path) && which(hash));

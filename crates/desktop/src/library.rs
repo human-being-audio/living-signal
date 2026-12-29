@@ -11,7 +11,7 @@ use std::{collections::HashSet, sync::Arc};
 use studio::{Listed, Studio};
 
 pub(crate) use panel::{browse, dock, opener, width};
-pub(crate) use place::{apply, plan};
+pub(crate) use place::{apply, drag_name, plan};
 pub(crate) use targets::{clip, end, first, instrument, marker, new_track, track};
 const TOGGLE: &str = "device-browser";
 const DOCK: &str = "library";
@@ -161,7 +161,7 @@ pub(crate) fn toggle(w: &mut Window, tx: &mut Tx) {
 pub(crate) fn close(w: &mut Window, tx: &mut Tx) {
     w.library.open = false;
     w.library.gap = None;
-    w.gestures.destination = None;
+    w.gestures.hover = crate::dragging::Hover::default();
     tx.focus(TOGGLE, true);
 }
 

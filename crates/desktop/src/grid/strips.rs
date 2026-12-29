@@ -146,13 +146,7 @@ fn chain(window: &Window, index: usize, whose: &str, width: f32, theme: &Theme) 
         };
         let inside = name(words, on && theme.look != theme::Look::Original, theme);
         let key = format!("chain-{}", window.track_id(index));
-        small(&key, &format!("Devices of {whose}"), inside, theme)
-            .on_secondary_press(move |w: &mut Window, point, tx| {
-                let mut p =
-                    crate::context::Popup::new("Devices", format!("chain-{}", w.track_id(index)));
-                super::gestures::devices(&mut p, index);
-                p.open(w, point, tx);
-            })
+        let button = small(&key, &format!("Devices of {whose}"), inside, theme)
             .w(width)
             .a11y_value(called.as_str())
             .checked(on)
@@ -163,15 +157,38 @@ fn chain(window: &Window, index: usize, whose: &str, width: f32, theme: &Theme) 
                 } else {
                     shape::folded(theme.quiet)
                 }
-            }))
-            .on_press(move |window: &mut Window| {
-                if window.chain == Some(index) {
-                    window.chain = None;
-                } else {
-                    window.show_devices(index);
-                }
-            })
+            }));
+        target(button, window, index)
     }
+}
+
+/// The same way in on both grids. An edit between press and release
+/// must not open another track that took this one's place.
+pub(super) fn target(button: El, window: &Window, index: usize) -> El {
+    let song = window.studio.opened();
+    let id = window.track_id(index);
+    let current = move |w: &Window| song == w.studio.opened() && w.track_id(index) == id;
+    button
+        .on_secondary_press(move |w: &mut Window, point, tx| {
+            if current(w) {
+                let mut p = crate::context::Popup::new("Devices", format!("chain-{id}"));
+                super::gestures::devices(&mut p, index);
+                p.open(w, point, tx);
+            }
+        })
+        .on_press(move |w: &mut Window, tx: &mut rune::Tx| {
+            if !current(w) {
+                return;
+            }
+            if w.chain == Some(index) {
+                w.close_chain(tx);
+            } else {
+                w.show_devices(index);
+                if w.showing == crate::window::Showing::Arrangement {
+                    tx.scroll_into_view(format!("track-{id}"));
+                }
+            }
+        })
 }
 
 /// How many there are on the track with the most, or on the mix.

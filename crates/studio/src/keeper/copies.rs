@@ -8,6 +8,7 @@ use project::{Project, Unsaved, Vault};
 pub(super) struct SongCopy {
     pub(super) project: Option<Project>,
     pub(super) path: Option<PathBuf>,
+    pub(super) revision: Option<project::SongRevision>,
     pub(super) sounds: BTreeMap<String, PathBuf>,
 }
 
@@ -44,6 +45,7 @@ impl Copies {
         let next = Unsaved {
             project: project.clone(),
             path: song.path.clone(),
+            revision: song.revision.clone(),
             sounds: song.sounds.clone(),
             before: None,
             taken: None,

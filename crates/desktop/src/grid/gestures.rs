@@ -73,7 +73,7 @@ fn slot_actions(
         p.add("Place at Start", move |w, tx| {
             w.place_at_start(scene, Some(track), tx);
         });
-    } else if w.studio.slot(track, scene) == project::Slot::Empty {
+    } else if w.studio.project().vacant_slot(track, scene) {
         if let Some(from) = selection(w)
             && let Some(edit) = crate::dragging::move_slot(w, from, (track, scene))
         {
@@ -216,6 +216,33 @@ fn selection(w: &Window) -> Option<(usize, usize)> {
     let column = project.tracks.iter().position(|t| t.id == track)?;
     let row = project.scenes.iter().position(|s| s.id == scene)?;
     selected(w, column, row).then_some((column, row))
+}
+
+/// This action is saved but cannot be launched, filled or overwritten by a drop.
+pub(super) fn unavailable(w: &Window, track: usize, scene: usize, t: &Theme) -> El {
+    let slot = row()
+        .key(slot_key(w, track, scene))
+        .size(TRACK, ROW)
+        .px(6.)
+        .items_center()
+        .fill(t.panel)
+        .border(1., t.ground)
+        .role("group")
+        .focusable(true)
+        .focus_ring(1.5, -1., t.text)
+        .label(format!(
+            "Unavailable action on {} in {}",
+            w.labels.tracks[track], w.labels.scenes[scene]
+        ))
+        .description("This action is kept in the song. Choose another slot.")
+        .help("This action is kept in the song. Choose another slot.")
+        .child(
+            text("Unavailable")
+                .font(t.label())
+                .color(t.quiet)
+                .truncate(),
+        );
+    actions(crate::drops::unavailable(slot), track, scene)
 }
 
 pub(super) fn empty(view: El, w: &Window, track: usize, scene: usize, t: &Theme) -> El {

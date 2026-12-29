@@ -78,7 +78,9 @@ impl Project {
         }
         let left = |on: u32| without(on, gone);
         for track in self.tracks.iter_mut() {
-            track.into = track.into.and_then(|into| left(into).or(left(further?)));
+            track.into = track
+                .into
+                .and_then(|into| left(into).or_else(|| further.and_then(left)));
             track.sends.retain_mut(|send| {
                 let to = left(send.to);
                 send.to = to.unwrap_or(send.to);

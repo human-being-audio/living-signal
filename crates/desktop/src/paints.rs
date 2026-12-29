@@ -1,6 +1,6 @@
 //! Which track has which color, and whether it is heard at all.
 
-use project::{Slot, Strip};
+use project::{Project, Slot};
 
 use crate::{
     Window,
@@ -8,30 +8,54 @@ use crate::{
     theme::{Paint, Theme},
 };
 
+/// Which tracks can reach the mix under the current faders, mutes
+/// and solos, even when no clip is playing. Follow each open route
+/// backwards from the mix at most once.
+fn heard(project: &Project) -> Vec<bool> {
+    let mix = project.tracks.len();
+    // First the tracks and the master, then the sends of each track.
+    let gains = project.gains().into_iter();
+    let mut open = gains.map(|gain| gain.iter().any(|&side| side > 0.0));
+    let mut into = vec![vec![]; mix + 1];
+    let mut lead = |from: usize, to: usize, is_open: Option<bool>| {
+        if let Some(ways) = into.get_mut(to).filter(|_| is_open == Some(true)) {
+            ways.push(from);
+        }
+    };
+    for (at, track) in project.tracks.iter().enumerate() {
+        lead(at, track.into.map_or(mix, |to| to as usize), open.next());
+    }
+    let is_mix_open = open.next() == Some(true);
+    for (at, track) in project.tracks.iter().enumerate() {
+        for send in &track.sends {
+            lead(at, send.to as usize, open.next());
+        }
+    }
+    let mut heard = vec![false; mix];
+    let mut ready = if is_mix_open { vec![mix] } else { vec![] };
+    while let Some(at) = ready.pop() {
+        for &from in &into[at] {
+            if !std::mem::replace(&mut heard[from], true) {
+                ready.push(from);
+            }
+        }
+    }
+    heard
+}
+
 impl Window {
     /// Work out what every track looks like, before anything is drawn.
     pub(crate) fn mix_paints(&self, theme: &Theme) {
         let project = self.studio.project();
-        let count = project.tracks.len();
-        let mixed = project.mixed();
-        let is_open = |strip: Strip| {
-            let mut gains = mixed.iter().filter(|(other, _)| *other == strip);
-            gains.any(|(_, gains)| gains.iter().any(|&gain| gain > 0.0))
-        };
-        // One that goes into a group is only heard if that is.
-        let is_heard = |track: usize| {
-            let on = |&at: &usize| project.tracks.get(at)?.into.map(|into| into as usize);
-            let mut way = std::iter::successors(Some(track), on).take(count);
-            way.all(|at| is_open(Strip::Track(project.tracks[at].id))) && is_open(Strip::Mix)
-        };
+        let heard = heard(project);
         let paint = |track: usize| {
-            if is_heard(track) {
+            if heard[track] {
                 theme.paint(project.hue(track))
             } else {
                 theme.hushed()
             }
         };
-        *self.paints.borrow_mut() = (0..count).map(paint).collect();
+        *self.paints.borrow_mut() = (0..heard.len()).map(paint).collect();
     }
 
     /// What a track looks like. The mix is all of them together, which is white.
@@ -100,5 +124,70 @@ mod tests {
         grouped.apply(&Edit::Group(vec![1]));
         let group = grouped.tracks[1].id;
         assert_eq!(colored(&grouped, &[mute(group)]), [true, false, false]);
+    }
+
+    /// Drums and Bass, a return, a second return and a group with Drums in it.
+    fn routed() -> Project {
+        let mut song = jam();
+        for _ in 0..2 {
+            song.apply(&Edit::AddReturn);
+        }
+        song.apply(&Edit::AddTrack);
+        song.tracks[0].into = Some(4);
+        song
+    }
+
+    fn share(track: usize, to: usize, volume: f32, before_volume: bool) -> Edit {
+        Edit::Send {
+            track,
+            to,
+            volume: Some(volume),
+            before_volume,
+        }
+    }
+
+    /// The headless routing tests hear the same ways.
+    #[test]
+    fn a_track_is_colored_while_any_way_to_the_speakers_is_open() {
+        let song = routed();
+        let id = |track: usize| song.tracks[track].id;
+        let mute = |part| Edit::set(part, What::MUTED, true);
+        let drums = |edits: &[Edit]| colored(&song, edits)[0];
+        let group = mute(id(4));
+        assert!(!drums(std::slice::from_ref(&group)));
+        let send = share(0, 2, 0.0, false);
+        let both = [group.clone(), send.clone()];
+        assert!(drums(&both));
+        let and = |more: &[Edit]| drums(&[&both[..], more].concat());
+        assert!(!and(&[mute(id(2))]), "the return is muted");
+        assert!(!and(&[Edit::set(id(2), What::VOLUME, -60.0)]));
+        assert!(!and(&[mute(id(0))]), "mute closes every share");
+        assert!(!and(&[mute(song.master.id)]));
+        assert!(!and(&[Edit::set(id(0), What::VOLUME, -60.0)]));
+        // One closed way does not hide another.
+        assert!(and(&[mute(id(2)), share(0, 3, -12.0, false)]));
+        // A return can go on into another one.
+        let onward = [
+            Edit::set(id(2), What::VOLUME, -60.0),
+            share(2, 3, 0.0, true),
+        ];
+        assert!(and(&onward));
+        assert!(!and(&[&onward[..], &[mute(id(3))]].concat()));
+        // Solo of the other track closes the share as well. Solo of the
+        // return keeps what feeds it.
+        assert!(!and(&[Edit::Solo { track: 1, on: true }]));
+        assert!(and(&[Edit::Solo { track: 2, on: true }]));
+    }
+
+    #[test]
+    fn a_share_from_before_the_volume_keeps_the_color_with_the_fader_down() {
+        let song = routed();
+        let down = Edit::set(song.tracks[1].id, What::VOLUME, -60.0);
+        let bass = |edits: &[Edit]| colored(&song, edits)[1];
+        assert!(!bass(std::slice::from_ref(&down)));
+        assert!(!bass(&[down.clone(), share(1, 2, 0.0, false)]));
+        assert!(bass(&[down.clone(), share(1, 2, 0.0, true)]));
+        let mute = Edit::set(song.tracks[1].id, What::MUTED, true);
+        assert!(!bass(&[down, share(1, 2, 0.0, true), mute]));
     }
 }

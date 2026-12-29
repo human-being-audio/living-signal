@@ -1893,6 +1893,15 @@ still on stage. On the editing thread only, allow the same
 500 ms as Save to collect the settings of all affected running
 plugins together. If that fails keep the current connections.
 
+When Undo restores a removed plugin and its worker has already
+finished, pick up its last unread settings before starting a new
+worker for that exact assignment. For example, if an editor moved
+from 0.25 to 0.75 just before removal, the replacement and the song
+both receive 0.75. Take at most one saved state from that worker,
+on the editing thread, without waiting for a worker or requesting
+another save. Late messages cannot replace it. [Rack tests](../crates/rack/src/minder/tests.rs)
+check Undo before and after retirement and a second replacement.
+
 **Bounds and checks.** At most eight extra inputs and eight extra
 outputs on one device, one stereo pair apiece, 64 saved connections
 in a song. One job carries up to 1,024 frames. No per-piece allocation

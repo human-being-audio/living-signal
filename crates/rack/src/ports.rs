@@ -36,6 +36,16 @@ impl Source {
 }
 
 impl Notice {
+    pub(crate) fn saved_by(&self, source: &Source, number: u64) -> Option<project::Memory> {
+        if let Heard::Remembers(id, memory) = &self.news
+            && *id == number
+            && Arc::ptr_eq(&self.source.retired, &source.retired)
+        {
+            return Some(memory.clone());
+        }
+        None
+    }
+
     pub(crate) fn read(self) -> Option<Heard> {
         self.source.current().then_some(self.news)
     }

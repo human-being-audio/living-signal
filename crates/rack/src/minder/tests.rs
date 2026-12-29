@@ -222,3 +222,136 @@ fn a_retiring_engine_can_still_hold_the_running_device_across_undo() {
     assert!(mind.retire_if_unused());
     assert!(!minder.take_back());
 }
+
+// A real channel and a real rack. The old worker is driven by hand.
+fn with_unread_save(library: &Library) -> (crate::Plugins, Wanted, Mind) {
+    let mut rack = crate::Plugins::new(library.clone());
+    let (sample, _, _) = pair(library);
+    let wanted = sample.wanted.clone();
+    let (minder, mind) = Minder::pair(wanted.clone(), library.clone(), false, rack.line_for_test());
+    rack.insert_for_test(minder);
+    rack.run(vec![]);
+    mind.tell(Heard::Remembers(7, Memory::of(&[5])));
+    mind.tell(Heard::Remembers(7, Memory::of(&[9])));
+    assert!(!mind.wait(|| true));
+    (rack, wanted, mind)
+}
+
+#[test]
+fn undo_after_retirement_gives_the_last_edit_to_the_new_worker_and_song_once() {
+    let library = Library::unlisted();
+    let (mut rack, wanted, old) = with_unread_save(&library);
+    rack.run(vec![wanted.clone()]);
+    assert_eq!(rack.memory_for_test(7), Some(Memory::of(&[9])));
+    assert!(!old.source.current());
+    old.tell(Heard::Remembers(7, Memory::of(&[11])));
+    rack.run(vec![wanted]);
+    let saves = |rack: &mut crate::Plugins| {
+        rack.news()
+            .into_iter()
+            .filter(|message| matches!(message, Heard::Remembers(..)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(saves(&mut rack), [Heard::Remembers(7, Memory::of(&[9]))]);
+    assert_eq!(saves(&mut rack), Vec::<Heard>::new());
+}
+
+#[test]
+fn a_different_assignment_cannot_receive_a_retired_save() {
+    for change in 0..4 {
+        let (mut rack, mut wanted, _old) = with_unread_save(&Library::unlisted());
+        match change {
+            0 => wanted.id = "someone else".into(),
+            1 => wanted.format = Format::Vst3,
+            2 => wanted.rate = 44_100,
+            _ => wanted.patch.inputs.push(project::Port {
+                number: 2,
+                name: "Key".into(),
+                channels: 2,
+                auxiliary: true,
+            }),
+        }
+        wanted.memory = Some(Memory::of(&[13]));
+        rack.run(vec![wanted]);
+        assert_eq!(rack.memory_for_test(7), Some(Memory::of(&[13])));
+        assert!(
+            !rack
+                .news()
+                .iter()
+                .any(|message| matches!(message, Heard::Remembers(..)))
+        );
+    }
+}
+
+#[test]
+fn a_replacement_cannot_forward_an_old_edit_over_a_new_assignment() {
+    let (mut rack, mut wanted, _old) = with_unread_save(&Library::unlisted());
+    rack.run(vec![wanted.clone()]);
+    wanted.id = "someone else".into();
+    wanted.memory = Some(Memory::of(&[13]));
+    rack.run(vec![wanted]);
+    assert_eq!(rack.memory_for_test(7), Some(Memory::of(&[13])));
+    assert!(
+        !rack
+            .news()
+            .iter()
+            .any(|message| matches!(message, Heard::Remembers(..)))
+    );
+}
+
+#[test]
+fn a_save_already_heard_by_the_song_cannot_overwrite_a_newer_edit() {
+    let (mut rack, mut wanted, _old) = with_unread_save(&Library::unlisted());
+    assert!(rack.news().contains(&Heard::Remembers(7, Memory::of(&[9]))));
+    wanted.memory = Some(Memory::of(&[15]));
+    rack.run(vec![wanted]);
+    assert_eq!(rack.memory_for_test(7), Some(Memory::of(&[15])));
+    assert!(
+        !rack
+            .news()
+            .iter()
+            .any(|message| matches!(message, Heard::Remembers(..)))
+    );
+}
+
+#[test]
+fn undo_uses_the_sending_worker_and_keeps_another_devices_news_in_order() {
+    let (mut rack, wanted, _old) = with_unread_save(&Library::unlisted());
+    let other = Source::default();
+    let stale = Source::default();
+    let tell = rack.line_for_test();
+    let a = Heard::Remembers(8, Memory::of(&[1]));
+    let b = Heard::Remembers(8, Memory::of(&[2]));
+    tell.send(other.notice(a.clone())).expect("rack");
+    // Even the right number does not identify the source.
+    tell.send(stale.notice(Heard::Remembers(7, Memory::of(&[88]))))
+        .expect("rack");
+    rack.run(vec![wanted]);
+    stale.retire();
+    tell.send(other.notice(b.clone())).expect("rack");
+    assert_eq!(rack.memory_for_test(7), Some(Memory::of(&[9])));
+    let events: Vec<_> = rack
+        .news()
+        .into_iter()
+        .filter(|h| matches!(h, Heard::Remembers(..)))
+        .collect();
+    assert_eq!(events, [a, Heard::Remembers(7, Memory::of(&[9])), b]);
+}
+
+#[test]
+fn a_late_save_cannot_find_its_way_back_when_the_old_rate_returns() {
+    let (mut rack, mut wanted, old) = with_unread_save(&Library::unlisted());
+    wanted.rate = 44_100;
+    rack.run(vec![wanted.clone()]);
+    old.tell(Heard::Remembers(7, Memory::of(&[11])));
+    wanted.rate = 48_000;
+    wanted.memory = Some(Memory::of(&[15]));
+    rack.run(vec![wanted]);
+    assert_eq!(rack.memory_for_test(7), Some(Memory::of(&[15])));
+    assert!(
+        !rack
+            .news()
+            .iter()
+            .any(|h| matches!(h, Heard::Remembers(..)))
+    );
+}

@@ -183,7 +183,10 @@ paths, including the product of successive splits.
   that Undo checks when taking back a device. If Undo comes first,
   keep that host. If the host leaves first, start a replacement and
   ignore late messages from the old instance. An engine that can
-  still play the device keeps it alive.
+  still play the device keeps it alive. Only an unread final save
+  sent before that host finished can follow the same assignment on
+  Undo. Match its actual sender as well as the device number, format,
+  plugin id, ports and rate. Forward no other messages.
 - Scan plugins in a separate process, with a time limit, from the first version. One that crashes or hangs is quarantined, shown to the user, and can be retried.
 - **Not settled:** in releases, plugins should run outside the main process, so a crash costs one device or a small group and never the song. In-process would be an option for small buffers. Measured on macOS, isolation adds no latency and costs a small share of a buffer, and editors can stay inline: see the proposal in [decision 0002](decisions/0002-plugin-isolation.md). Until it is settled we run every plugin in a process of its own, and nothing else.
 - One that stops comes back once by itself, set up as it last was. If it stops again within a minute, it waits for somebody to say so. An effect that doesn't run lets the sound through.

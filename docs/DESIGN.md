@@ -184,6 +184,10 @@ bring the requested rows into view. Right-click a track and choose
 or `I/O` under the name, shows that track's path beside its devices.
 Use the same names, delay, faders and feedback exclusions in both views.
 Give tracks with the same name their numbers in destination lists.
+If a track goes straight into a muted group or a muted mix, say
+`Muted` before the name, so that it doesn't take color to see it.
+For two destinations with the same name, keep the track number beside
+`Muted` even when the name is too long. Speak the full name and number.
 
 Every visible return has a row of faders under the mixer, one for each track that could give it something. At the bottom, which is where they start, they give nothing and say nothing. Above the volume faders stands where each track goes, `Mix` or a group, as soon as any goes somewhere else, and always while editing. Pressing it lists what it can go into, and `New group`, which comes in front of the track. What would send a track round in a circle isn't in the list. Count sends, groups, sidechains and additional plugin outputs together, even while a plugin is missing. If the bass ducker listens to Drums, let Drums receive the bass only after that sidechain is disconnected. Groups and returns are tracks like any other, with devices, volume, mute and solo.
 
@@ -609,7 +613,7 @@ In the Launcher, press the body of a clip to select it, double-click to edit it 
 
 Right-click, Control-click on the Mac, the menu key and Shift+F10 ask what can be done here. Keep a selection when the pointer is inside it. Otherwise target the object under the pointer. Opening or dismissing a menu never fires a clip or changes the song. Arrows and Home and End move among available actions. Return performs one, Escape returns focus. See [working with clips, notes and devices](proposals/gestures.md).
 
-Drag the body of a Launcher clip to an empty slot to move it. Stop and Back to Arrangement are occupied. The same move is available from the destination's actions after selecting a clip. Live leaves whole cells for launching. Drag an effect by its header. The line at the left or right of a device shows where it will land. An instrument or the boundary of a rack stops the move. One drop is one edit. Escape, an invalid target or a change to the song before release leaves the drag unapplied.
+Drag the body of a Launcher clip to an empty slot to move it. Stop and Back to Arrangement are occupied. A slot with an action this version cannot read says **Unavailable**. Keep the action in the song. Leave the track’s device actions available. Do not offer a new clip or a drop there. If several sound files would reach this slot, refuse the whole drop before adding scenes or reading the files. The same move is available from the destination's actions after selecting a clip. Live leaves whole cells for launching. Drag an effect by its header. The line at the left or right of a device shows where it will land. An instrument or the boundary of a rack stops the move. One drop is one edit. Escape, an invalid target or a change to the song before release leaves the drag unapplied.
 
 In Edit an arrow beside a Launcher clip or scene places it at Start. A scene lasts through its longest clip. The Arrangement opens with the new placements selected. In the other direction, **New scene from clips** opens the Launcher at the new name. These are explicit edits. The transport keeps running. [Taking a phrase across](proposals/editing.md#between-the-launcher-and-arrangement) describes which clips stay linked.
 
@@ -654,7 +658,7 @@ Third-party editors are native windows that sit above our own drawing.
 ## Visual grammar
 
 ### 14. Color is signal
-- What belongs to the program is gray. A track has a color, and it is where its sound is: in full where it is heard right now, dimmed where a clip waits, and gone where it is muted, also by the solo of another or by its group. So one look from across a stage says who is sounding. The mix is all of them together, which is white, or black on a light ground.
+- What belongs to the program is gray. A track shows its color in full where it plays and dimmed where a clip waits. It loses its color when every route to the mix is closed. A track feeding a muted group keeps its color if a send still reaches the mix. The mix is white, or black on a light ground.
 - The color belongs to the musician. New tracks get the one that the fewest have, and `Edit` offers the others at the top of the track.
 - Color is never all there is. What plays, waits or is missing also has a shape, and every track its name.
 - Red means recording or over, and nothing else. No track is offered a color that looks like it.

@@ -189,13 +189,10 @@ impl Project {
         let Ok(clip) = u32::try_from(self.clips.len()) else {
             return;
         };
-        let Some(slot) = self
-            .slot_mut(track, row)
-            .filter(|slot| **slot == Slot::Empty)
-        else {
+        if !self.vacant_slot(track, row) {
             return;
-        };
-        *slot = Slot::Clip(clip);
+        }
+        self.set_slot(track, row, Slot::Clip(clip));
         self.clips.push(empty);
     }
 

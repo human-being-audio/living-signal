@@ -80,7 +80,7 @@ fn launch_recover_capture_reopen_and_export_all_read_the_same_clock() {
     let vault = Vault::open(&vault.0).unwrap();
     let lost = vault.lost().into_iter().next().unwrap().read().unwrap();
     let (mut second, _) = studio(empty());
-    second.recover(lost);
+    second.recover(lost).expect("fresh studio");
     read(&mut second);
     assert_eq!(second.problem(), None);
     assert_eq!(second.project().maps, maps);
@@ -232,7 +232,7 @@ fn a_learned_slice_survives_recovery_and_capture_and_plays_the_original_hit() {
         .read()
         .unwrap();
     let (mut second, _) = studio(empty());
-    second.recover(lost);
+    second.recover(lost).expect("fresh studio");
     read(&mut second);
     assert_eq!(second.project().banks[0], bank);
     assert_eq!(second.trigger(does), Some(midi.trigger()));
@@ -314,7 +314,7 @@ fn recovery_and_save_as_keep_a_broken_bank_and_its_clock_inactive() {
         .read()
         .unwrap();
     let (mut second, _) = studio(empty());
-    second.recover(lost);
+    second.recover(lost).expect("fresh studio");
     read(&mut second);
     assert!(second.trigger(does).is_none());
     let other = folder.0.join("Rescued.song");
@@ -515,17 +515,7 @@ fn the_live_checkpoint_keeps_a_launch_that_undo_has_just_removed() {
     tick(&mut s, &room, 480);
     assert!(s.is_playing());
     assert!(s.settle(), "{:?}", s.problem());
-    // Read only what was on disk before Stop.
-    for entry in fs::read_dir(&vault.0).unwrap() {
-        let file = entry.unwrap();
-        if file
-            .path()
-            .extension()
-            .is_some_and(|ext| ext == "kept" || ext == "take")
-        {
-            fs::copy(file.path(), snapshot.0.join(file.file_name())).unwrap();
-        }
-    }
+    vault.snapshot(&snapshot).unwrap();
     drop(s);
     let saved = Vault::open(&snapshot.0).unwrap();
     let lost = saved.lost().pop().expect("a live checkpoint");

@@ -1,16 +1,21 @@
 //! What can be chosen from a list, and the search in it.
 
 mod kinds;
+mod scan;
+pub(crate) use kinds::Chooser;
 
 use project::{Address, Device, Edit, HUES, read_beat};
 use rune::{
     Align, El, Key, KeyEvent, ScrollSpec, Side, TextEdit, Tx, col, el, row, text, text_input,
 };
 use serde_json::Value;
-use studio::{Command, GivenUp, Listed, Setting};
+use studio::{Command, Listed, Setting};
 use timing::Meter;
 
-use super::long;
+use super::{
+    long,
+    query::{Search, clean_maker, maker_label},
+};
 use crate::{
     Window,
     grid::swatch,
@@ -31,6 +36,7 @@ pub(crate) const ROWS: usize = 200;
 
 /// Something that can be chosen from a list.
 struct Choice {
+    key: Option<String>,
     pub(super) name: String,
     /// What tells it from others of the same name: who made it, first of all.
     pub(super) beside: Vec<String>,
@@ -61,6 +67,7 @@ impl Choice {
         Self {
             name,
             beside: vec![],
+            key: None,
             on,
             command,
             track: None,
@@ -87,10 +94,12 @@ fn beside(all: &[Listed], index: usize) -> Vec<String> {
     let Some((one, after)) = rest.split_first() else {
         return vec![];
     };
-    let (name, vendor) = (one.name.to_lowercase(), one.vendor.to_lowercase());
+    let maker = clean_maker(&one.vendor);
+    let (name, vendor) = (one.name.to_lowercase(), maker.to_lowercase());
     let has_name = |other: &&Listed| other.name.to_lowercase() == name;
     let is_twin = |other: &&Listed| {
-        other.is_instrument == one.is_instrument && other.vendor.to_lowercase() == vendor
+        other.is_instrument == one.is_instrument
+            && clean_maker(&other.vendor).to_lowercase() == vendor
     };
     let before = before.iter().rev().take_while(has_name).filter(is_twin);
     let after = after.iter().take_while(has_name).filter(is_twin);
@@ -99,8 +108,10 @@ fn beside(all: &[Listed], index: usize) -> Vec<String> {
     let same = before.filter(|twin| twin.format == one.format).count();
     let format = has_both.then(|| one.format.name().to_owned());
     let number = (same > 0).then(|| (same + 1).to_string());
-    let vendor = Some(one.vendor.clone()).filter(|vendor| !vendor.is_empty());
-    vendor.into_iter().chain(format).chain(number).collect()
+    std::iter::once(maker_label(&maker))
+        .chain(format)
+        .chain(number)
+        .collect()
 }
 
 /// The group of a setting, unless that is what its name begins with already.
@@ -117,6 +128,9 @@ impl Window {
     /// Open a list of things to choose from.
     pub(crate) fn open_menu(&mut self, menu: Menu, tx: &mut Tx) {
         self.menu = Some(menu);
+        if menu.is_device() {
+            self.begin_choices();
+        }
         self.search = TextEdit::default();
         if menu.is_searched() {
             tx.focus(SEARCH, false);
@@ -126,6 +140,7 @@ impl Window {
     /// Show the devices that can be added to the chain, as if this had been typed.
     pub fn show_choices(&mut self, words: &str) {
         self.menu = Some(Menu::Add);
+        self.begin_choices();
         self.search = TextEdit::new(words);
     }
 
@@ -142,7 +157,8 @@ impl Window {
     }
 
     fn choose(&mut self, command: Command, tx: &mut Tx) {
-        self.menu = None;
+        let menu = self.menu.take();
+        let before = self.studio.undo_step();
         let project = self.studio.project();
         let owner = match &command {
             Command::Automate { track, .. } => Some(*track),
@@ -173,6 +189,8 @@ impl Window {
         self.act(command);
         if let Some((id, count)) = addition {
             super::racks::added(self, id, count, tx);
+        } else if self.studio.undo_step() != before {
+            self.reveal_choice(menu, tx);
         }
     }
 
@@ -359,9 +377,6 @@ impl Window {
         if menu == Menu::Mixer {
             return self.faders();
         }
-        if let Menu::Setting(at) = menu {
-            return self.turnable(at, None);
-        }
         if let Menu::Color(track) = menu {
             return self.colors(track);
         }
@@ -383,8 +398,11 @@ impl Window {
             | Menu::Controls(_)
             | Menu::Connections(_)
             | Menu::Racks(_)
-            | Menu::Setting(_)
             | Menu::Color(_) => Choices::default(),
+            Menu::Setting(id) => devices
+                .iter()
+                .position(|d| d.id == id)
+                .map_or_default(|at| self.turnable(at, None)),
             Menu::Axis(part, axis) => devices
                 .iter()
                 .position(|d| d.id == part)
@@ -478,6 +496,33 @@ fn monitor(window: &Window, track: usize, theme: &Theme) -> El {
         })
 }
 
+fn choice_button(window: &Window, index: usize, choice: Choice, theme: &Theme) -> El {
+    let Choice { on, .. } = choice;
+    let is_alone = choice.beside.is_empty();
+    let beside = (!is_alone).then(|| word(&choice.beside.join(" "), theme));
+    let title = choice
+        .track
+        .map_or(choice.name.as_str(), |i| window.labels.tracks[i].as_str());
+    let id = choice
+        .key
+        .clone()
+        .unwrap_or_else(|| format!("choice-{index}"));
+    button(&id, &choice.whole(window), theme)
+        .role("menuitemradio")
+        .checked(on)
+        .w_full()
+        .justify_start()
+        .gap(12.0)
+        .fill(if on { theme.on } else { theme.control })
+        .children(choice.hue.map(|hue| swatch(hue, theme)))
+        .child(text(title).font(theme::label()).color(theme.text))
+        .child(el().grow(1.0))
+        .children(beside)
+        .on_press(move |window: &mut Window, tx: &mut Tx| {
+            window.choose(choice.command.clone(), tx);
+        })
+}
+
 /// The list that is open under a button of a device.
 pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> El {
     let (under, name) = match menu {
@@ -501,7 +546,7 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         Menu::Connections(page) => return super::ports::panel(window, page, height, theme),
         Menu::Controls(id) => return super::controls::panel(window, id, theme),
         Menu::Mixer => ("automate-mix".into(), "What to automate in the mix"),
-        Menu::Setting(at) => (format!("automate-{at}"), "What to automate"),
+        Menu::Setting(id) => (super::path::automate_key(id), "What to automate"),
         Menu::Axis(id, axis) => (
             super::pad::key(id, axis),
             if axis == project::Axis::X {
@@ -529,9 +574,15 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         .modal(true, |window: &mut Window| window.menu = None);
     let Choices { shown, more } = window.choices(menu);
     // It stays in sight while the rest is scrolled.
-    let search = menu
-        .is_searched()
-        .then(|| search(&window.search, shown.first(), theme));
+    let empty = shown.is_empty();
+    let search = menu.is_searched().then(|| {
+        let field = search(&window.search, shown.first(), theme);
+        if menu.is_device() {
+            scan::field(field, menu, theme)
+        } else {
+            field
+        }
+    });
     let mut rows = col()
         .key("rows")
         .role("menu")
@@ -548,39 +599,26 @@ pub(crate) fn menu(window: &Window, menu: Menu, height: f32, theme: &Theme) -> E
         whole = whole.min_w(256.0);
         rows = rows.child(monitor(window, track, theme));
     }
+    if menu.is_device() {
+        rows = scan::hints(rows, window, theme);
+    }
     for (index, choice) in shown.into_iter().enumerate() {
-        let Choice { on, .. } = choice;
-        let is_alone = choice.beside.is_empty();
-        let beside = (!is_alone).then(|| word(&choice.beside.join(" "), theme));
-        let title = choice
-            .track
-            .map_or(choice.name.as_str(), |i| window.labels.tracks[i].as_str());
-        let item = button(&format!("choice-{index}"), &choice.whole(window), theme)
-            .role("menuitemradio")
-            .checked(on)
-            .w_full()
-            .justify_start()
-            .gap(12.0)
-            .fill(if on { theme.on } else { theme.control })
-            .children(choice.hue.map(|hue| swatch(hue, theme)))
-            .child(text(title).font(theme::label()).color(theme.text))
-            .child(el().grow(1.0))
-            .children(beside)
-            .on_press(move |window: &mut Window, tx: &mut Tx| {
-                window.choose(choice.command.clone(), tx);
-            });
+        let item = choice_button(window, index, choice, theme);
         rows = rows.child(item);
     }
     if more > 0 {
         let more = word(&format!("{more} more"), theme);
         rows = rows.child(line().child(more));
     }
-    if matches!(menu, Menu::Add | Menu::Instrument | Menu::Voice(_)) {
-        rows = rows.children(given_up(window, theme));
-    }
-    let browser =
-        matches!(menu, Menu::Add | Menu::Instrument).then(|| crate::library::browse(theme));
-    whole.children(search).child(rows).children(browser)
+    scan::finish(
+        whole.children(search),
+        rows,
+        window,
+        menu,
+        height,
+        theme,
+        empty,
+    )
 }
 
 /// A line of a list with nothing to choose.
@@ -589,27 +627,9 @@ pub(super) fn line() -> El {
     line.gap(12.0).items_center()
 }
 
-/// The words that somebody looks for, in small letters.
-pub(crate) struct Search(Vec<String>);
-
-impl Search {
-    pub(crate) fn of(typed: &str) -> Self {
-        let words = typed.split_whitespace();
-        Self(words.map(str::to_lowercase).collect())
-    }
-
-    /// Whether every word is somewhere in these.
-    pub(crate) fn fits(&self, parts: &[&str]) -> bool {
-        // This is asked for thousands of plugins each time the list is drawn.
-        self.0.is_empty() || {
-            let whole = parts.join(" ").to_lowercase();
-            self.0.iter().all(|word| whole.contains(word.as_str()))
-        }
-    }
-}
-
 /// The field to look for a device in. `Return` takes the first that fits.
 fn search(edit: &TextEdit, first: Option<&Choice>, theme: &Theme) -> El {
+    let top = first.and_then(|c| c.key.clone());
     let first = first.map(|choice| choice.command.clone());
     text_input(edit, theme::label())
         .key(SEARCH)
@@ -625,49 +645,26 @@ fn search(edit: &TextEdit, first: Option<&Choice>, theme: &Theme) -> El {
         .color(theme.text)
         .on_edit(|window: &mut Window| &mut window.search)
         .on_submit(move |window: &mut Window, tx| {
-            if let Some(first) = first.clone() {
+            if let Some(first) = first.clone()
+                && !window.choices_paused()
+            {
                 window.choose(first, tx);
             }
         })
-        .on_input_key(|window: &mut Window, key: &KeyEvent, _| {
+        .on_input_key(move |window: &mut Window, key: &KeyEvent, tx| {
+            if key.key == Key::Down
+                && let Some(id) = &top
+            {
+                tx.focus(id.clone(), true);
+                tx.scroll_into_view(id);
+                return true;
+            }
             let is_done = key.key == Key::Escape;
             if is_done {
                 window.menu = None;
             }
             is_done
         })
-}
-
-/// The plugins that did not work and why, and another try for them. New ones turn
-/// up that way too.
-fn given_up(window: &Window, theme: &Theme) -> Vec<El> {
-    let search = Search::of(&window.search.text);
-    let given_up = window.studio.given_up().into_iter();
-    let given_up = given_up.filter(|file| search.fits(&[&file.name]));
-    let given_up = given_up.map(|GivenUp { name, why }| {
-        line()
-            .role("group")
-            .label(format!("{name}, {why}"))
-            .child(word(&name, theme))
-            .child(el().grow(1.0))
-            .child(word(&why, theme))
-    });
-    if !window.studio.hosts_plugins() {
-        return given_up.collect();
-    }
-    let scanning = window.studio.finding_plugins();
-    let action = if scanning {
-        "Finding plugins…"
-    } else {
-        "Find plugins again"
-    };
-    let again = button("find-plugins", action, theme)
-        .disabled(scanning)
-        .w_full()
-        .justify_start()
-        .child(text(action).font(theme::label()).color(theme.text))
-        .on_press(|window: &mut Window| window.act(Command::FindPlugins));
-    given_up.chain([again]).collect()
 }
 
 #[cfg(test)]

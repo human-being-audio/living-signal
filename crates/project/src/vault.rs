@@ -1,4 +1,8 @@
+mod shared;
+mod source;
 mod takes;
+
+pub use source::RecoverySource;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -32,6 +36,8 @@ const HELD: &str = "held";
 pub struct Unsaved {
     /// Where the song was last saved, if it was.
     pub path: Option<PathBuf>,
+    /// Which version the player worked from. A path alone only locates sounds.
+    pub revision: Option<crate::SongRevision>,
     pub project: Project,
     /// The song with what was played by hand, if that is not in it yet.
     pub take: Option<Project>,
@@ -197,6 +203,7 @@ impl Vault {
             version: VERSION,
             before: unsaved.before.as_ref().map(Document),
             path: unsaved.path.as_deref().and_then(Path::to_str),
+            revision: unsaved.revision.as_ref().map(crate::SongRevision::text),
             project: Document(&unsaved.project),
             take: unsaved.take.as_ref().map(Document),
             taken: unsaved.taken,
@@ -297,6 +304,8 @@ struct Record<'a> {
     before: Option<Document<'a>>,
     format: &'static str,
     path: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<&'a str>,
     project: Document<'a>,
     sounds: BTreeMap<&'a str, &'a str>,
     take: Option<Document<'a>>,
@@ -357,10 +366,13 @@ impl Lost {
     /// # Errors
     /// It can't be read. It is left as it is.
     pub fn read(&self) -> Result<Unsaved, OpenError> {
-        let text = read_text(&self.place.kept)?;
+        self.decode_record(&read_text(&self.place.kept)?)
+    }
+
+    fn decode_record(&self, text: &str) -> Result<Unsaved, OpenError> {
         let folder = self.place.kept.parent().unwrap_or(Path::new(""));
         // Salvage damaged records that already exist.
-        Self::decode(&text, folder, |song| Ok(Project::read(song)?.project))
+        Self::decode(text, folder, |song| Ok(Project::read(song)?.project))
     }
 
     /// When it was written, if the system knows.
@@ -426,6 +438,10 @@ impl Lost {
         };
         let tapes = tapes.into_iter().flatten().filter_map(recording);
         Ok(Unsaved {
+            revision: fields
+                .get("revision")
+                .and_then(Value::as_str)
+                .and_then(crate::SongRevision::read),
             path: fields
                 .get("path")
                 .and_then(Value::as_str)
@@ -578,6 +594,7 @@ mod tests {
         let vault = Vault::open(&folder).unwrap();
         let before = Unsaved {
             path: None,
+            revision: None,
             project: Project::default(),
             sounds: BTreeMap::new(),
             tapes: BTreeMap::new(),

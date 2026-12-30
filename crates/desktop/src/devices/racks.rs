@@ -173,7 +173,7 @@ pub(super) fn add_button(path: &Path, t: &Theme) -> El {
     } else {
         "New device"
     };
-    let key = button("add-device", title, t);
+    let key = button("add-device", title, t).press_on_return();
     let key = if t.look == theme::Look::Original {
         key.child(shape::add(t.text))
     } else {

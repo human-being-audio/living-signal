@@ -13,7 +13,7 @@ use rune::{Align, El, Key, PointerPress, ScrollSpec, Side, Tx, col, el, text};
 pub(crate) struct Gestures {
     pub(crate) live: bool,
     pub(crate) pad: crate::devices::pad::State,
-    pub(crate) destination: Option<crate::dragging::Destination>,
+    pub(crate) hover: crate::dragging::Hover,
     pub(crate) slot: Option<(Id, Id, Id)>,
     pub(crate) popup: Option<Popup>,
 }

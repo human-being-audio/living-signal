@@ -4,11 +4,11 @@ use super::{
 };
 use crate::{
     Window,
-    dragging::{self, Source},
+    dragging::{self, Destination, Source},
     shape,
     theme::{self, Theme},
     transport::button,
-    window::Stage,
+    window::{Menu, Stage},
 };
 use rune::{Color, El, Key, LineCap, Shape, Tx, canvas, col, el, row, text, text_input};
 
@@ -61,6 +61,7 @@ fn search(w: &Window, t: &Theme) -> El {
         .on_input_change(changed)
         .on_submit(|w: &mut Window, tx: &mut Tx| {
             if let Some(at) = w.library.at
+                && !w.library.pause_return
                 && !tx.key_repeat()
             {
                 place::activate(w, at, tx);
@@ -154,9 +155,9 @@ fn header(w: &Window, t: &Theme) -> El {
             t,
         )
         .on_press(move |w: &mut Window, tx: &mut Tx| {
-            w.library.role = role;
-            if role != Role::Effects {
+            if role != w.library.role {
                 w.library.gap = None;
+                w.library.role = role;
             }
             changed(w, tx);
             tx.focus(SEARCH, true);
@@ -282,6 +283,7 @@ fn entry(b: &Library, at: usize, t: &Theme) -> El {
         .on_focus_change(move |w: &mut Window, focused, _| {
             if focused && version == w.library.version && w.library.visible(at) {
                 w.library.at = Some(at);
+                w.library.pause_return = false;
             }
         });
     dragging::source(face, Source::Browser { version, at })
@@ -311,6 +313,10 @@ fn results(w: &Window, t: &Theme) -> El {
         .gap(1.)
         .padding(5.)
         .fill(t.ground);
+    let plugins = b.family != Family::Own;
+    if plugins && crate::devices::DeviceQuery::of(&b.edit.text).unsupported() {
+        list = list.child(message("Supported formats · VST3 and CLAP", t));
+    }
     for (at, r) in b.rows.iter().enumerate() {
         if let Some(n) = r.group {
             list = list.child(maker(&b.sections[r.section], n, !b.visible(at), t));
@@ -325,7 +331,8 @@ fn results(w: &Window, t: &Theme) -> El {
     if w.studio.finding_plugins() {
         list = list.child(message("Finding plugins…", t));
     }
-    if !w.studio.hosts_plugins()
+    if plugins
+        && !w.studio.hosts_plugins()
         && (b.found == 0 || matches!(b.family, Family::Plugins | Family::Clap | Family::Vst3))
     {
         return list.child(message("No plugin host in this rehearsal", t));
@@ -347,13 +354,6 @@ fn results(w: &Window, t: &Theme) -> El {
     }
     if failed == 0 && b.found == 0 && !w.studio.finding_plugins() {
         list = list.child(message("No matching devices", t));
-        if b.edit
-            .text
-            .split_whitespace()
-            .any(|s| ["au", "auv3", "vst2", "aax"].contains(&s.to_lowercase().as_str()))
-        {
-            list = list.child(message("Supported formats · VST3 and CLAP", t));
-        }
     }
     list
 }
@@ -365,23 +365,39 @@ fn footer(w: &Window, t: &Theme) -> El {
         b.found,
         if b.found == 1 { "device" } else { "devices" }
     );
-    let rescan = (w.studio.hosts_plugins() && !w.studio.finding_plugins()).then(|| {
-        button("library-rescan", "Rescan plugins", t)
+    let rescan = w.studio.hosts_plugins().then(|| {
+        let scanning = w.studio.finding_plugins();
+        let words = if scanning {
+            "Finding plugins…"
+        } else {
+            "Rescan plugins"
+        };
+        let control = button("library-rescan", "Rescan plugins", t)
+            .w(118.)
             .h(22.)
             .px(5.)
             .fill(t.panel)
-            .child(word("Rescan plugins", t.quiet, t))
-            .press_on_return()
-            .on_press(|w: &mut Window| w.act(studio::Command::FindPlugins))
+            .child(word(words, t.quiet, t));
+        if scanning {
+            control.aria_disabled(true).a11y_value("Finding plugins")
+        } else {
+            control
+                .press_on_return()
+                .on_press(|w: &mut Window| w.act(studio::Command::FindPlugins))
+        }
     });
     let info = row()
+        .key("library-count")
         .w_full()
         .h(24.)
         .items_center()
         .child(word(&count, t.quiet, t))
         .child(el().grow(1.))
         .children(rescan);
-    let Some(at) = b.at else { return info };
+    let foot = col().w_full().gap(3.);
+    let Some(at) = b.at else {
+        return foot.child(info);
+    };
     let item = &b.rows[at].item;
     let version = b.version;
     let (first, other) = place::actions(w, item);
@@ -433,7 +449,9 @@ fn footer(w: &Window, t: &Theme) -> El {
         .items_center()
         .child(use_it)
         .children(other);
-    col().w_full().gap(3.).child(info).child(actions)
+    // The bottom edge remains under the pointer even when the first
+    // result adds actions or the last result disappears.
+    foot.child(actions).child(info)
 }
 
 pub(crate) fn width(w: &Window, whole: f32) -> f32 {
@@ -460,25 +478,43 @@ pub(crate) fn dock(w: &Window, width: f32, t: &Theme) -> El {
 }
 
 /// The compact chooser and the full browser share the player's query.
-pub(crate) fn browse(t: &Theme) -> El {
+pub(crate) fn browse(menu: Menu, t: &Theme) -> El {
     let label = "Browse instruments and effects";
     button("browse-devices", label, t)
+        .fill(t.well)
         .press_on_return()
         .w_full()
         .px(7.)
         .gap(6.)
         .child(glyph("M2 2H14V14H2Z M6 2V14 M9 6H12 M9 9H12", t.text))
         .child(word(label, t.text, t))
-        .on_press(|w: &mut Window, tx: &mut Tx| {
-            if w.stage != Stage::Play {
+        .on_press(move |w: &mut Window, tx: &mut Tx| {
+            let Some(track) = w.chain else { return };
+            if w.stage != Stage::Play || w.menu != Some(menu) {
                 return;
             }
+            let (role, target) = match menu {
+                Menu::Add => (Role::Effects, Destination::Chain(track)),
+                Menu::Instrument => {
+                    let target = w.visible_instrument(track).map_or(
+                        Destination::Instrument(track),
+                        |index| Destination::Device {
+                            track,
+                            index,
+                            after: false,
+                        },
+                    );
+                    (Role::Instruments, target)
+                }
+                _ => return,
+            };
             w.menu = None;
             w.library.edit = std::mem::take(&mut w.search);
             w.library.family = Family::Any;
-            w.library.role = Role::All;
+            w.library.role = role;
             w.library.folded.clear();
             w.show_library();
+            w.library.gap = Some(target);
             tx.focus(SEARCH, true);
         })
 }

@@ -62,7 +62,7 @@ fn warn_while_a_whole_take_can_still_be_kept() {
     drop(s);
     let lost = folder.lost().unwrap();
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(lost);
+    next.recover(lost).expect("fresh studio");
     assert!(next.can_capture());
     next.act(Command::Capture);
     assert_eq!(next.problem(), None);
@@ -150,7 +150,7 @@ fn warn_about_what_the_notes_carry_before_it_is_too_much() {
     drop(s);
     let lost = folder.lost().unwrap();
     let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-    next.recover(lost);
+    next.recover(lost).expect("fresh studio");
     next.act(Command::Capture);
     assert_eq!(next.problem(), None);
     let p = next.project();
@@ -332,7 +332,7 @@ fn both_before_stop(folder: &Folder) {
     for record in all {
         let expected = record.project.tracks[0].name.clone();
         let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
-        next.recover(record);
+        next.recover(record).expect("fresh studio");
         next.act(Command::Capture);
         assert_eq!(next.problem(), None);
         assert_eq!(next.undo_name(), Some("Capture"));

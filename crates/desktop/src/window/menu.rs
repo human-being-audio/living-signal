@@ -24,14 +24,14 @@ pub(crate) enum Menu {
     /// Controls of one of our devices, by its identity.
     Controls(Id),
     /// Plugin inputs and outputs on the open chain.
-    Connections(devices::ports::Page),
+    Connections(devices::ports::Panel),
     /// Choose and edit parallel chains or their next instrument.
     Racks(devices::racks::Page),
     Voice(Id),
     /// The faders, mute and actual sends of this strip.
     Mixer,
     /// What can be automated at this place in the chain.
-    Setting(usize),
+    Setting(Id),
     /// Assign by identity so the menu survives reordering.
     Axis(Id, project::Axis),
     /// The colors that a track can have.

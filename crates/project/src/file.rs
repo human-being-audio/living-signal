@@ -16,9 +16,30 @@ pub(crate) const LARGEST: u64 = 1 << 30;
 
 pub(crate) const TOO_LARGE: &str = "the file is too large";
 
+/// The exact bytes opened or saved, before repairs or later edits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SongRevision(String);
+
+impl SongRevision {
+    fn of(text: &str) -> Self {
+        Self(sound::hash(text.as_bytes()))
+    }
+
+    pub(crate) fn read(text: &str) -> Option<Self> {
+        (text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| Self(text.to_owned()))
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Why a project was not saved. The file that was there is as it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {
+    /// This window no longer knows the version on disk.
+    Changed,
     /// Something is there that we could not have read, so it isn't ours to
     /// replace.
     WouldOverwrite(OpenError),
@@ -30,6 +51,9 @@ pub enum SaveError {
 impl fmt::Display for SaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Changed => f.write_str(
+                "The song on disk has changed or is missing. Use Save As to keep both versions.",
+            ),
             Self::WouldOverwrite(error) => write!(f, "the file there was left alone: {error}"),
             Self::Broken(error) => write!(f, "the song could not be opened again: {error}"),
             Self::File(reason) => f.write_str(reason),
@@ -46,6 +70,15 @@ impl Error for SaveError {}
 /// It is not a song, or one that is not for us.
 pub fn open(path: &Path) -> Result<Opened, OpenError> {
     Project::read(&read_text(path)?)
+}
+
+/// Read a song and remember the same bytes for the next Save.
+///
+/// # Errors
+/// As for [`open`].
+pub fn open_revision(path: &Path) -> Result<(Opened, SongRevision), OpenError> {
+    let text = read_text(path)?;
+    Ok((Project::read(&text)?, SongRevision::of(&text)))
 }
 
 /// The text of a file that may come from anyone.
@@ -77,10 +110,29 @@ pub(crate) fn read_text(path: &Path) -> Result<String, OpenError> {
 /// # Errors
 /// The project was not saved, and the file that was there is untouched.
 pub fn save(path: &Path, project: &Project) -> Result<(), SaveError> {
-    save_within(LARGEST, path, project)
+    save_revision(path, project, None).map(drop)
 }
 
-fn save_within(most: u64, path: &Path, project: &Project) -> Result<(), SaveError> {
+/// Save and return the revision of the bytes written. For an ordinary
+/// Save, supply the revision this window opened or last saved. Only a
+/// chosen destination can start without one.
+///
+/// # Errors
+/// As for [`save`]. A different or missing original stops an ordinary Save.
+pub fn save_revision(
+    path: &Path,
+    project: &Project,
+    previous: Option<&SongRevision>,
+) -> Result<SongRevision, SaveError> {
+    save_within(LARGEST, path, project, previous)
+}
+
+fn save_within(
+    most: u64,
+    path: &Path,
+    project: &Project,
+    previous: Option<&SongRevision>,
+) -> Result<SongRevision, SaveError> {
     let text = project.to_text();
     if text.len() as u64 > most {
         return Err(SaveError::Broken(OpenError::File(TOO_LARGE.into())));
@@ -91,7 +143,9 @@ fn save_within(most: u64, path: &Path, project: &Project) -> Result<(), SaveErro
         &text,
         |old| Project::read(old).map(|_| ()),
         "the song is locked",
-    )
+        previous,
+    )?;
+    Ok(SongRevision::of(&text))
 }
 
 /// Replace only something of the same kind, with one whole backup.
@@ -100,17 +154,24 @@ pub(crate) fn save_text(
     text: &str,
     check: impl FnOnce(&str) -> Result<(), OpenError>,
     locked: &str,
+    previous: Option<&SongRevision>,
 ) -> Result<(), SaveError> {
     let failed = |error: io::Error| SaveError::File(error.to_string());
     if let Err(error) = fs::symlink_metadata(path)
         && error.kind() == ErrorKind::NotFound
     {
+        if previous.is_some() {
+            return Err(SaveError::Changed);
+        }
         return replace(path, text.as_bytes(), None).map_err(failed);
     }
     // A link is followed once, so that it is still a link afterwards and
     // everything below is about the same file.
     let path = &fs::canonicalize(path).map_err(failed)?;
     let before = read_text(path).map_err(SaveError::WouldOverwrite)?;
+    if previous.is_some_and(|known| known != &SongRevision::of(&before)) {
+        return Err(SaveError::Changed);
+    }
     check(&before).map_err(SaveError::WouldOverwrite)?;
     let permissions = fs::metadata(path).map_err(failed)?.permissions();
     if permissions.readonly() {
@@ -209,8 +270,11 @@ mod tests {
             ..Project::default()
         };
         let most = named("good").to_text().len() as u64;
-        assert_eq!(save_within(most, &path, &named("good")), Ok(()));
-        let refused = save_within(most, &path, &named("a longer one"));
+        assert_eq!(
+            save_within(most, &path, &named("good"), None).map(drop),
+            Ok(())
+        );
+        let refused = save_within(most, &path, &named("a longer one"), None);
         assert!(matches!(refused, Err(SaveError::Broken(_))), "{refused:?}");
         assert_eq!(fs::read_dir(&folder).map(Iterator::count).ok(), Some(1));
         assert_eq!(open(&path).map(|opened| opened.project), Ok(named("good")));

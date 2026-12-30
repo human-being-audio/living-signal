@@ -358,21 +358,15 @@ fn results(w: &Window, t: &Theme) -> El {
     list
 }
 
-fn footer(w: &Window, t: &Theme) -> El {
-    let b = &w.library;
-    let count = format!(
-        "{} {}",
-        b.found,
-        if b.found == 1 { "device" } else { "devices" }
-    );
-    let rescan = w.studio.hosts_plugins().then(|| {
+pub(super) fn rescan(w: &Window, t: &Theme, key: &str) -> Option<El> {
+    w.studio.hosts_plugins().then(|| {
         let scanning = w.studio.finding_plugins();
         let words = if scanning {
             "Finding plugins…"
         } else {
             "Rescan plugins"
         };
-        let control = button("library-rescan", "Rescan plugins", t)
+        let control = button(key, "Rescan plugins", t)
             .w(118.)
             .h(22.)
             .px(5.)
@@ -385,7 +379,17 @@ fn footer(w: &Window, t: &Theme) -> El {
                 .press_on_return()
                 .on_press(|w: &mut Window| w.act(studio::Command::FindPlugins))
         }
-    });
+    })
+}
+
+fn footer(w: &Window, t: &Theme) -> El {
+    let b = &w.library;
+    let count = format!(
+        "{} {}",
+        b.found,
+        if b.found == 1 { "device" } else { "devices" }
+    );
+    let rescan = rescan(w, t, "library-rescan");
     let info = row()
         .key("library-count")
         .w_full()
@@ -463,18 +467,24 @@ pub(crate) fn width(w: &Window, whole: f32) -> f32 {
 }
 
 pub(crate) fn dock(w: &Window, width: f32, t: &Theme) -> El {
+    let dock = col().key(super::DOCK).w(width).h_full();
+    if let Some(report) = &w.library.report {
+        return dock.child(report.view(w, width, t));
+    }
     let foot = footer(w, t);
-    col()
-        .key(super::DOCK)
-        .w(width)
-        .h_full()
-        .fill(t.panel)
-        .border_sides([0., 1., 0., 0.], t.line)
-        .role("region")
-        .label("Device collection")
-        .child(header(w, t))
-        .child(results(w, t))
-        .child(col().w_full().px(9.).py(6.).child(foot))
+    dock.child(
+        col()
+            .key("device-collection")
+            .w(width)
+            .h_full()
+            .fill(t.panel)
+            .border_sides([0., 1., 0., 0.], t.line)
+            .role("region")
+            .label("Device collection")
+            .child(header(w, t))
+            .child(results(w, t))
+            .child(col().w_full().px(9.).py(6.).child(foot)),
+    )
 }
 
 /// The compact chooser and the full browser share the player's query.

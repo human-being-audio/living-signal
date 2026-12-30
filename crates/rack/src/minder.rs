@@ -1,4 +1,5 @@
 use std::{
+    path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         mpsc::{Receiver, RecvTimeoutError, Sender, channel},
@@ -17,6 +18,9 @@ use crate::{
     ports::{Notice, Source},
     spoken::{self, Spoken},
 };
+
+#[cfg(test)]
+mod tests;
 
 /// How long one may take to start. Some read a lot of samples.
 const STARTS: Duration = Duration::from_secs(60);
@@ -78,12 +82,38 @@ struct State {
     is_over: bool,
 }
 
+impl State {
+    fn unused(&self) -> bool {
+        // Only this state owns the output once the last engine lets go.
+        !self.is_wanted
+            && self
+                .outside
+                .as_ref()
+                .is_none_or(|o| Arc::strong_count(o) == 1)
+    }
+}
+
 /// The window that a plugin draws itself in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pane {
     None,
     Closed,
     Open,
+}
+
+impl Pane {
+    /// Consult the current window. It may have opened or closed since
+    /// the last wait, including earlier in this same batch of reports.
+    fn returned(self, key: plugins::Press) -> Option<Press> {
+        if self != Self::Open || key.text.len() > 4 || key.text.chars().count() != 1 {
+            return None;
+        }
+        Some(Press {
+            text: key.text,
+            command: key.command,
+            shift: key.shift,
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -111,6 +141,20 @@ impl Minder {
         is_offline: bool,
         news: Sender<Notice>,
     ) -> Self {
+        let (minder, mut mind) = Self::pair(wanted, library, is_offline, news);
+        thread::spawn(move || {
+            mind.mind();
+            lock(&mind.state).is_over = true;
+        });
+        minder
+    }
+
+    fn pair(
+        wanted: Wanted,
+        library: Library,
+        is_offline: bool,
+        news: Sender<Notice>,
+    ) -> (Self, Mind) {
         let (tell, asked) = channel();
         let state = Arc::new(Mutex::new(State {
             condition: Condition::Starting,
@@ -124,7 +168,7 @@ impl Minder {
             is_over: false,
         }));
         let source = Source::default();
-        let mut mind = Mind {
+        let mind = Mind {
             source: source.clone(),
             memory: wanted.memory.clone(),
             wanted: wanted.clone(),
@@ -134,16 +178,13 @@ impl Minder {
             asked,
             state: Arc::clone(&state),
         };
-        thread::spawn(move || {
-            mind.mind();
-            lock(&mind.state).is_over = true;
-        });
-        Self {
+        let minder = Self {
             wanted,
             source,
             tell,
             state,
-        }
+        };
+        (minder, mind)
     }
 
     pub(crate) fn condition(&self) -> Condition {
@@ -290,14 +331,20 @@ impl Mind {
         self.tell(Heard::Changed(self.wanted.number));
     }
 
-    fn is_wanted(&self) -> bool {
-        lock(&self.state).is_wanted
+    /// Undo can take back a device right up to this decision. Publish
+    /// the decision under the same lock that `take_back` checks.
+    fn retire_if_unused(&self) -> bool {
+        let mut state = lock(&self.state);
+        if state.unused() {
+            state.is_over = true;
+        }
+        state.is_over
     }
 
     /// Wait for a while, or until somebody says to start again. `false` if nobody
     /// wants it any more.
     fn wait(&self, to_start: impl Fn() -> bool) -> bool {
-        while self.is_wanted() {
+        while !self.retire_if_unused() {
             match self.asked.recv_timeout(TICK) {
                 Ok(Ask::StartAgain) => return true,
                 Err(RecvTimeoutError::Timeout) if to_start() => return true,
@@ -309,26 +356,31 @@ impl Mind {
         false
     }
 
-    fn mind(&mut self) {
-        let mut stopped: Option<Instant> = None;
+    /// Wait for a file in the right format, or for the device to go away.
+    fn find(&self) -> Option<PathBuf> {
         loop {
-            let path = match self.library.place(self.wanted.format, &self.wanted.id) {
-                Place::In(path) => path,
-                Place::Looking => {
-                    if self.wait(|| true) {
-                        continue;
+            let again = match self.library.place(self.wanted.format, &self.wanted.id) {
+                Place::In(path) => {
+                    if lock(&self.state).condition == Condition::Missing {
+                        self.become_(Condition::Starting, None);
                     }
-                    return;
+                    return Some(path);
                 }
-                Place::Nowhere => {
+                Place::Looking => self.wait(|| true),
+                Place::Nowhere(news) => {
                     self.become_(Condition::Missing, None);
-                    let news = self.library.news();
-                    if self.wait(|| self.library.news() != news) {
-                        continue;
-                    }
-                    return;
+                    self.wait(|| self.library.news() != news)
                 }
             };
+            if !again {
+                return None;
+            }
+        }
+    }
+
+    fn mind(&mut self) {
+        let mut stopped: Option<Instant> = None;
+        while let Some(path) = self.find() {
             let state = self.memory.as_ref().and_then(Memory::bytes);
             let start = Start {
                 path: &path,
@@ -388,7 +440,7 @@ impl Mind {
         let remembers = self.wanted.rate.saturating_mul(remembers) as usize;
         let outside = Arc::new(Outside::new(plugin.link(), remembers));
         lock(&self.state).settings = spoken::settings(&plugin.about().settings);
-        self.become_(Condition::Running, Some(Arc::clone(&outside)));
+        self.become_(Condition::Running, Some(outside));
         if plugin.about().has_editor {
             lock(&self.state).window = Pane::Closed;
         }
@@ -429,18 +481,10 @@ impl Mind {
                         changed = Some((first, now));
                     }
                     Report::Latency(_) => self.tell(Heard::Changed(self.wanted.number)),
-                    Report::Pressed(plugins::Press {
-                        text,
-                        command,
-                        shift,
-                    }) => {
-                        // A plugin can say anything, and no key says more than this.
-                        if text.chars().count() == 1 {
-                            self.tell(Heard::Pressed(Press {
-                                text,
-                                command,
-                                shift,
-                            }));
+                    Report::Pressed(key) => {
+                        let pane = lock(&self.state).window;
+                        if let Some(key) = pane.returned(key) {
+                            self.tell(Heard::Pressed(key));
                         }
                     }
                     Report::Touched(setting) => {
@@ -457,7 +501,7 @@ impl Mind {
             if link.is_stuck() {
                 let since = *stuck.get_or_insert(now);
                 if now.duration_since(since) > STUCK {
-                    return End::Stopped(Trouble::Hangs);
+                    return End::Stopped(plugin.stall_cause());
                 }
             } else {
                 stuck = None;
@@ -471,15 +515,11 @@ impl Mind {
                     return End::Stopped(trouble);
                 }
             }
-            if self.is_unheard(&outside) {
+            if lock(&self.state).unused() {
                 // It may come back with everything else that is undone.
                 let _too_bad = self.recall(&mut plugin, For::Song);
-                if self.is_unheard(&outside) {
-                    let mut state = lock(&self.state);
-                    state.is_over = !state.is_wanted;
-                    if state.is_over {
-                        return End::Unwanted;
-                    }
+                if self.retire_if_unused() {
+                    return End::Unwanted;
                 }
             }
         }
@@ -574,12 +614,6 @@ impl Mind {
         Ok(())
     }
 
-    /// Whether nobody wants it, and no engine plays it any more.
-    fn is_unheard(&self, outside: &Arc<Outside>) -> bool {
-        // One is here, and one in the state.
-        !self.is_wanted() && Arc::strong_count(outside) <= 2
-    }
-
     /// Return only a fresh answer. Keep the last one for a restart even if the
     /// plugin can't answer now.
     fn recall(&mut self, plugin: &mut Plugin, for_what: For) -> Result<Option<Memory>, Trouble> {
@@ -596,6 +630,34 @@ impl Mind {
             // sound tells.
             Err(Trouble::Refused(_) | Trouble::Hangs) => Ok(None),
             Err(trouble) => Err(trouble),
+        }
+    }
+}
+
+#[cfg(test)]
+mod editor_keys {
+    use super::*;
+
+    #[test]
+    fn a_key_must_come_from_an_open_editor_and_be_one_character() {
+        let key = |s: &str| plugins::Press {
+            text: s.into(),
+            command: true,
+            shift: true,
+        };
+        for pane in [Pane::None, Pane::Closed] {
+            assert_eq!(pane.returned(key(" ")), None);
+        }
+        for s in ["", "01", "zxy", "11111"] {
+            assert_eq!(Pane::Open.returned(key(s)), None);
+        }
+        for s in ["2", "é", "𝄞"] {
+            let expected = Press {
+                text: s.into(),
+                command: true,
+                shift: true,
+            };
+            assert_eq!(Pane::Open.returned(key(s)), Some(expected));
         }
     }
 }

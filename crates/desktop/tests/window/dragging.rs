@@ -501,3 +501,70 @@ fn moving_an_effect_to_the_first_gap_in_a_nested_chain_respects_rack_boundaries(
     release(&mut d, to_outer_gap);
     assert_eq!(d.screen.state.studio.project(), &nested_before);
 }
+
+/// Measure the drop outline in device pixels, at the desk's double scale.
+fn slot_outline(d: &Desk, bounds: [f32; 4]) -> bool {
+    let want = bounds.map(|n| 2.0 * n);
+    d.screen.instances().iter().any(|p| {
+        p.params[0] >= 4.0
+            && p.border[3] > 0.0
+            && p.rect
+                .iter()
+                .zip(want)
+                .all(|(got, expected)| (got - expected).abs() <= 2.0)
+    })
+}
+
+#[test]
+fn an_unreadable_action_never_offers_a_drop_or_a_new_clip() {
+    let mut file: serde_json::Value = serde_json::from_str(&jam().to_text()).unwrap();
+    let id = file["tracks"][0]["id"].as_str().unwrap().to_owned();
+    file["scenes"][2]["slots"][&id] = serde_json::json!({"does":"breathe", "later":198});
+    let project = Project::read(&file.to_string()).unwrap().project;
+    let mut d = Desk::with(project, (1100., 640.));
+    let before = d.screen.state.studio.project().clone();
+    let kept = "Unavailable action on Drums in Break";
+    let target = d.get(kept);
+    assert!(target.description.contains("kept"));
+    assert!(d.find(EMPTY).is_none());
+    let from = centre(&d, SOURCE);
+    let to = centre(&d, kept);
+    hover(&mut d, from, to);
+    assert!(!slot_outline(&d, target.bounds));
+    release(&mut d, to);
+    d.click(kept);
+    d.click(kept);
+    assert_eq!(d.screen.state.studio.project(), &before);
+    d.click(SOURCE);
+    d.screen.secondary_down(to.0, to.1);
+    d.screen.secondary_up(to.0, to.1);
+    d.screen.frame(0.);
+    assert!(d.find("Move selected clip here").is_none());
+    assert!(d.find("New clip").is_none());
+    assert!(d.find("Show devices").is_some());
+    assert_eq!(d.screen.state.studio.project(), &before);
+    assert!(!d.screen.state.studio.is_playing());
+}
+
+#[test]
+fn only_a_real_empty_slot_lights_up_and_the_action_moves_intact() {
+    let mut file: serde_json::Value = serde_json::from_str(&jam().to_text()).unwrap();
+    let id = file["tracks"][0]["id"].as_str().unwrap().to_owned();
+    file["scenes"][0]["slots"][&id]["later"] = 193.into();
+    let project = Project::read(&file.to_string()).unwrap().project;
+    let mut d = Desk::with(project, (1100., 640.));
+    let from = centre(&d, SOURCE);
+    let to = centre(&d, EMPTY);
+    let bounds = d.get(EMPTY).bounds;
+    assert!(!slot_outline(&d, bounds));
+    hover(&mut d, from, to);
+    assert!(slot_outline(&d, bounds));
+    release(&mut d, to);
+    let text = d.screen.state.studio.project().to_text();
+    let moved: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        moved["scenes"][2]["slots"][&id],
+        file["scenes"][0]["slots"][&id]
+    );
+    assert!(moved["scenes"][0]["slots"][&id].is_null());
+}

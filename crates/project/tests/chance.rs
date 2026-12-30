@@ -499,3 +499,79 @@ fn a_file_can_name_the_leader_just_on_the_other_notes() {
     chord(&mut s, &[0], Chord::RollSeparately);
     assert_eq!(numbers(&s), [17, 18, 19, 20, 20]);
 }
+
+#[test]
+fn a_shared_chance_clip_charges_the_fields_of_each_captured_turn_once() {
+    let notes = (0..16)
+        .map(|step| {
+            let mut note = Note {
+                at: Quarters::new(i64::from(step), 4).unwrap(),
+                length: Quarters::new(1, 4).unwrap(),
+                key: 60,
+                chance: if step == 0 { 500 } else { 1000 },
+                number: 17 + step,
+                ..Note::default()
+            };
+            if step != 0 {
+                note.extra
+                    .get_or_insert_with(Default::default)
+                    .unknown
+                    .insert("x".into(), json!(true));
+            }
+            note
+        })
+        .collect();
+    let p = Project {
+        speed: q(174),
+        clips: vec![
+            Clip {
+                length: q(4),
+                notes,
+                ..Clip::default()
+            }
+            .numbered(),
+        ]
+        .into(),
+        tracks: (0..64).map(|_| Track::default()).collect(),
+        ..Project::default()
+    };
+    let p = Project::from_text(&p.to_text()).unwrap();
+    let song = p.song(48_000).unwrap();
+    let scene = model::Scene(vec![model::Action::Launch(model::ClipId::new(0)); 64]);
+    let mut live = Performance::new(&song);
+    live.commit(&song, &scene, Quarters::ZERO).unwrap();
+
+    // Each of 15 certain notes costs 3. 64 tracks spend 2,880 per bar.
+    // Cross 196,608 between 68 and 69, then 262,144 between 91 and 92.
+    for (bars, warning) in [(68, false), (69, true), (91, true)] {
+        let take = live.take(&song, q(4 * bars)).unwrap();
+        assert!(!take.near_take_limit());
+        let record = p
+            .take_checkpoint(&take, &std::collections::HashMap::new())
+            .unwrap();
+        assert_eq!(record.near_limit, warning, "bar {bars}");
+        for track in &record.project.tracks {
+            assert_eq!(track.placements.len(), bars as usize);
+            let last = &record.project.clips[track.placements[bars as usize - 1].clip as usize];
+            assert_eq!(
+                last.notes
+                    .iter()
+                    .filter(|n| n
+                        .extra
+                        .as_ref()
+                        .is_some_and(|e| e.unknown.get("x") == Some(&Value::Bool(true))))
+                    .count(),
+                15
+            );
+        }
+    }
+    let take = live.take(&song, q(4 * 92)).unwrap();
+    assert!(!take.near_take_limit());
+    let error = p
+        .take_checkpoint(&take, &std::collections::HashMap::new())
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "Capture would repeat too many extra fields on notes or sounds."
+    );
+}

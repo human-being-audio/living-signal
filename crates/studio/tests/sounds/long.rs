@@ -86,6 +86,9 @@ fn a_file_that_changes_is_silent_from_then_on_and_named_until_it_is_back() {
     let (mut studio, room, noise) = long(&folder);
     let path = folder.0.join("Long.wav");
     let other: Vec<_> = noise.iter().map(|&[left, right]| [right, left]).collect();
+    // Finish the two opening pages before replacing the file. A read
+    // failure already known at Play would make this Play a retry.
+    until_ready(&ready(&studio), 0, &noise);
     change(&path, &other, 10);
     // Its beginning is in memory. Twenty seconds in nobody has been.
     studio.act(Command::PlayFrom(q(40, 1)));
@@ -122,6 +125,41 @@ fn a_file_that_changes_is_silent_from_then_on_and_named_until_it_is_back() {
     assert_eq!(studio.problem(), None);
     let some = &noise[from + 64..from + RATE as usize];
     assert!(find(&room.heard(), some).is_some());
+}
+
+/// If the reader got there before the next Play, that Play is already
+/// the retry. The studio has had no turn yet to report the first failure.
+#[test]
+fn a_replacement_noticed_before_play_is_checked_again_and_stays_silent() {
+    let folder = Folder::new("long-before-play");
+    let (mut studio, room, noise) = long(&folder);
+    let original = ready(&studio);
+    until_ready(&original, 0, &noise);
+    let other: Vec<_> = noise.iter().map(|&[left, right]| [right, left]).collect();
+    change(&folder.0.join("Long.wav"), &other, 10);
+    original.want_now(20 * RATE as usize, false);
+    let began = Instant::now();
+    while original.trouble().is_none() {
+        assert!(began.elapsed() < Duration::from_secs(20), "no read failure");
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        original.trouble(),
+        Some(sound::SoundError::Unreadable(
+            std::io::ErrorKind::InvalidData
+        ))
+    );
+    assert_eq!(studio.problem(), None);
+    studio.act(Command::PlayFrom(q(40, 1)));
+    super::read(&mut studio);
+    second(&mut studio, &room);
+    let words = "Sounds are missing: Long: the file has something else in it now";
+    assert_eq!(studio.problem(), Some(words));
+    let heard = room.heard();
+    assert_eq!(heard.len(), 48_000);
+    for frame in heard {
+        assert_eq!(frame, [0.; 2]);
+    }
 }
 
 #[test]

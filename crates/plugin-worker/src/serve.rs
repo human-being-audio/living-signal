@@ -259,8 +259,8 @@ impl<P: Plugin> Loaded<'_, P> {
                 editor.resize(size);
             }
             for press in editor.take_presses() {
-                if !self.plugin.press(&press) {
-                    send(&mut self.to, &Report::Pressed(press), &[])?;
+                if let Some(report) = unused(press, |key| self.plugin.press(key)) {
+                    send(&mut self.to, &report, &[])?;
                 }
             }
             if !editor.look_after(&mut self.plugin)
@@ -295,5 +295,44 @@ impl<P: Plugin> Loaded<'_, P> {
             send(&mut self.to, &Report::Changed, &[])?;
         }
         Ok(())
+    }
+}
+
+/// The editor gets one chance to claim the key. Only a single unused
+/// key can belong to the song. Never pass a string of text through.
+fn unused(press: plugins::Press, used: impl FnOnce(&plugins::Press) -> bool) -> Option<Report> {
+    if used(&press) || press.text.chars().count() != 1 {
+        return None;
+    }
+    Some(Report::Pressed(press))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_a_key_declined_by_the_editor_goes_to_the_host() {
+        let key = plugins::Press {
+            text: "2".into(),
+            command: true,
+            shift: true,
+        };
+        let mut seen = vec![];
+        for handled in [true, false] {
+            let reply = unused(key.clone(), |press| {
+                seen.push(press.clone());
+                handled
+            });
+            assert_eq!(reply, (!handled).then_some(Report::Pressed(key.clone())));
+        }
+        assert_eq!(seen, [key.clone(), key]);
+        for text in ["", "10"] {
+            let key = plugins::Press {
+                text: text.into(),
+                command: false,
+                shift: false,
+            };
+            assert_eq!(unused(key, |_| false), None);
+        }
     }
 }

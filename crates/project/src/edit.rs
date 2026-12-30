@@ -8,6 +8,7 @@ pub(crate) mod expansion;
 mod racks;
 mod ranges;
 mod sample;
+mod slots;
 mod sounds;
 mod tracks;
 
@@ -113,6 +114,7 @@ pub enum Edit {
     },
     /// Take every sound out of a clip.
     RemoveSounds(usize),
+    /// Replace the action. A deliberate Stop or Back can supersede an unreadable one.
     Slot {
         track: usize,
         row: usize,
@@ -367,6 +369,7 @@ impl Project {
     /// A connection refused, for instance when a copied plugin
     /// would end up on its own key. Keep the entire old chain.
     pub fn try_apply(&mut self, edit: &Edit) -> Result<(), &'static str> {
+        self.protect_slot(edit)?;
         let may_listen = match edit {
             Edit::Chain {
                 change: Chain::Add { device, .. } | Chain::Replace { device, .. },
@@ -574,97 +577,5 @@ impl Project {
         let placements = self.tracks.iter().flat_map(|track| &track.placements);
         let ends = placements.filter_map(|placed| placed.at.plus(placed.length).ok());
         ends.max().unwrap_or_default()
-    }
-
-    /// A slot that can be changed. Rows are written without their empty ends.
-    fn slot_mut(&mut self, track: usize, row: usize) -> Option<&mut Slot> {
-        if track >= self.tracks.len() {
-            return None;
-        }
-        let slots = &mut self.scenes.get_mut(row)?.slots;
-        if slots.len() <= track {
-            slots.resize(track + 1, Slot::Empty);
-        }
-        slots.get_mut(track)
-    }
-}
-
-impl Project {
-    fn set_slot(&mut self, track: usize, row: usize, slot: Slot) {
-        if let Some(old) = self.slot_mut(track, row) {
-            *old = slot;
-        }
-    }
-
-    fn move_slot(
-        &mut self,
-        (track, row): (usize, usize),
-        (onto, scene): (usize, usize),
-    ) -> Result<(), &'static str> {
-        let Some(clip @ Slot::Clip(_)) = self
-            .scenes
-            .get(row)
-            .and_then(|s| s.slots.get(track))
-            .copied()
-        else {
-            return Err("The clip is gone.");
-        };
-        if track >= self.tracks.len() {
-            return Err("The track is gone.");
-        }
-        let dest = self
-            .slot_mut(onto, scene)
-            .ok_or("The destination is gone.")?;
-        if *dest != Slot::Empty {
-            return Err("Choose an empty slot.");
-        }
-        *dest = clip;
-        self.scenes[row].slots[track] = Slot::Empty;
-        Ok(())
-    }
-}
-
-#[test]
-fn moving_to_a_short_row_keeps_the_clip_and_never_overwrites_a_slot() {
-    let mut song = Project::default();
-    for edit in [
-        Edit::AddTrack,
-        Edit::AddTrack,
-        Edit::AddScene,
-        Edit::AddScene,
-        Edit::NewClip { track: 0, row: 0 },
-    ] {
-        song.try_apply(&edit).unwrap();
-    }
-    let initial = song.clone();
-    for to in [(0, 0), (2, 1), (0, 2)] {
-        assert!(
-            song.try_apply(&Edit::MoveSlot { from: (0, 0), to })
-                .is_err()
-        );
-        assert_eq!(song, initial);
-    }
-    let move_clip = Edit::MoveSlot {
-        from: (0, 0),
-        to: (1, 1),
-    };
-    song.try_apply(&move_clip).unwrap();
-    assert_eq!(song.scenes[1].slots, [Slot::Empty, Slot::Clip(0)]);
-    assert_eq!(song.scenes[0].slots[0], Slot::Empty);
-    assert_eq!(song.clips, initial.clips);
-    let after = song.clone();
-    assert!(song.try_apply(&move_clip).is_err());
-    assert_eq!(song, after);
-    for slot in [Slot::Stop, Slot::BackToArrangement, Slot::Clip(0)] {
-        song.scenes[0].slots[0] = slot;
-        let before = song.clone();
-        assert!(
-            song.try_apply(&Edit::MoveSlot {
-                from: (1, 1),
-                to: (0, 0)
-            })
-            .is_err()
-        );
-        assert_eq!(song, before);
     }
 }

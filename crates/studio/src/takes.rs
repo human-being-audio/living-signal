@@ -47,6 +47,8 @@ pub(crate) struct Played {
 pub(crate) struct Waiting {
     /// The newest first. Undo can bring some of them back.
     pub(crate) all: Vec<Arc<Finished>>,
+    /// These takes stay in the list only for Undo until the song closes.
+    pub(crate) discarded: usize,
     /// The one that `Capture` means, or would mean after an Undo.
     pub(crate) newest: Option<Id>,
     /// Why the last run has none, although something was played in it.

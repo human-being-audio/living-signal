@@ -230,11 +230,7 @@ pub(crate) fn clip(w: &Window, track: usize, t: &Theme) -> Option<El> {
     }
     let at = w.studio.start();
     let action = match w.showing {
-        Showing::Launcher
-            if !song.scenes.is_empty() && w.studio.slot(track, 0) == project::Slot::Empty =>
-        {
-            "New clip in the first scene"
-        }
+        Showing::Launcher if song.vacant_slot(track, 0) => "New clip in the first scene",
         Showing::Arrangement if strip.placements.is_empty() => "New clip at the start marker",
         _ => return None,
     };

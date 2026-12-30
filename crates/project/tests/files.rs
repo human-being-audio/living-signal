@@ -219,3 +219,69 @@ mod on_unix {
         assert_eq!(open(&path).unwrap().project, named("ours"));
     }
 }
+
+#[test]
+fn save_checks_the_bytes_that_were_opened_including_space_the_reader_ignores() {
+    let folder = Folder::new("revision-original");
+    let path = folder.0.join("a.song");
+    let backup = folder.0.join("a.song.bak");
+    let original = named("heard");
+    let text = format!(" {}\n", original.to_text());
+    fs::write(&path, &text).unwrap();
+    let (opened, first) = project::open_revision(&path).unwrap();
+    assert_eq!(opened.project, original);
+    let next = project::save_revision(&path, &named("later"), Some(&first)).unwrap();
+    assert_eq!(fs::read_to_string(&backup).unwrap(), text);
+    let latest = fs::read_to_string(&path).unwrap();
+    let changed = format!(" {latest}");
+    fs::write(&path, &changed).unwrap();
+    assert_eq!(
+        project::save_revision(&path, &named("ours"), Some(&next)),
+        Err(SaveError::Changed)
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), text);
+    fs::write(&path, latest).unwrap();
+    project::save_revision(&path, &named("ours"), Some(&next)).unwrap();
+    assert_eq!(open(&path).unwrap().project.name, "ours");
+}
+
+#[test]
+fn a_normal_save_cannot_recreate_a_missing_file_or_write_over_damaged_work() {
+    let folder = Folder::new("missing-original");
+    let path = folder.0.join("a.song");
+    let revision = project::save_revision(&path, &named("first"), None).unwrap();
+    fs::remove_file(&path).unwrap();
+    let attempt = || project::save_revision(&path, &named("later"), Some(&revision));
+    assert_eq!(attempt(), Err(SaveError::Changed));
+    assert_eq!(folder.names(), [] as [String; 0]);
+    fs::write(&path, b"{").unwrap();
+    assert_eq!(attempt(), Err(SaveError::Changed));
+    assert_eq!(folder.names(), ["a.song"]);
+    assert_eq!(fs::read(&path).unwrap(), b"{");
+}
+
+#[cfg(unix)]
+#[test]
+fn saving_through_a_retargeted_link_leaves_both_songs_and_backups_alone() {
+    use std::os::unix::fs::symlink;
+
+    let folder = Folder::new("changed-song-link");
+    let a = folder.0.join("one.song");
+    let b = folder.0.join("two.song");
+    let link = folder.0.join("link.song");
+    save(&a, &named("first")).unwrap();
+    save(&b, &named("second")).unwrap();
+    symlink(&a, &link).unwrap();
+    let (_, revision) = project::open_revision(&link).unwrap();
+    fs::remove_file(&link).unwrap();
+    symlink(&b, &link).unwrap();
+    assert_eq!(
+        project::save_revision(&link, &named("edit"), Some(&revision)),
+        Err(SaveError::Changed)
+    );
+    assert_eq!(fs::read_link(link).unwrap(), b);
+    assert_eq!(open(&a).unwrap().project.name, "first");
+    assert_eq!(open(&b).unwrap().project.name, "second");
+    assert_eq!(folder.names(), ["link.song", "one.song", "two.song"]);
+}

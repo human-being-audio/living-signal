@@ -55,6 +55,11 @@ impl Plugins {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn insert_for_test(&mut self, minder: Minder) {
+        self.minders.insert(minder.wanted.number, minder);
+    }
+
     fn ask_all(
         &self,
         longest: Duration,

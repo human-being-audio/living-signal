@@ -561,3 +561,113 @@ fn growing_on_the_old_boundary_never_adds_the_middle_of_a_note() {
         assert_eq!(play_take(&take, 400), expected);
     }
 }
+
+#[test]
+fn the_same_draw_after_a_live_edit_uses_the_new_sound_and_file_frame() {
+    let sounding = |chance, sound, from, frame| {
+        voice(chance)
+            .with_file_cuts(vec![(
+                model::Cut {
+                    sound,
+                    from,
+                    ..model::Cut::default()
+                },
+                Some(frame),
+            )])
+            .expect("paired origins")
+    };
+    let (before, mut live) = launched(sounding(500, 9, 77, 79));
+    let (after, _) = launched(sounding(800, 11, 277, 281));
+    let mut played = play(&mut live, &before, 800);
+    live.follow(&before, &after, at(800)).unwrap();
+    played.extend(play(&mut live, &after, 1600));
+    // Clip 42 at zero draws 217, 726, 452, 228. The same hit
+    // on either side of the edit belongs to a different source.
+    let expected = [
+        (50, SONG),
+        (350, off(50, 7)),
+        (850, SONG),
+        (1150, off(50, 7)),
+        (1250, SONG),
+        (1550, off(50, 7)),
+    ];
+    assert_eq!(played, expected);
+    let take = live.take(&after, q(32, 1)).unwrap();
+    assert_eq!(play_take(&take, 1600), expected);
+    assert_eq!(take.track(0).len(), 4);
+    for (turn, p) in take.track(0).iter().enumerate() {
+        let clip = take.clip(p.clip).unwrap();
+        let cut = &clip.cuts()[0];
+        let origin = if turn < 2 {
+            (9, 77, Some(79))
+        } else {
+            (11, 277, Some(281))
+        };
+        assert_eq!((cut.sound, cut.from, clip.file_frame(0)), origin);
+    }
+}
+
+#[test]
+fn a_65th_attack_follows_the_edited_release_and_cut_on_the_next_hit() {
+    let chord = |release, sound, frame| {
+        let mut notes: Vec<_> = (60..124)
+            .map(|key| model::Note {
+                key,
+                length: q(1, 2),
+                velocity: touch::Velocity::new(45_000),
+                release: touch::Velocity::new(400),
+                ..model::Note::default()
+            })
+            .collect();
+        notes.push(model::Note {
+            release: touch::Velocity::new(release),
+            ..long().notes()[0]
+        });
+        let chance = Chance {
+            number: NonZeroU32::new(17).expect("note 17"),
+            turn: 0,
+            thousandths: 500,
+        };
+        Clip::new(q(8, 1), notes)
+            .expect("one chord then one key")
+            .with_chances([((q(1, 1), 50), chance)])
+            .expect("chance on the last note")
+            .with_file_cuts(vec![(
+                model::Cut {
+                    sound,
+                    ..model::Cut::default()
+                },
+                Some(frame),
+            )])
+            .expect("a sound and its frame")
+    };
+    let (before, mut live) = launched(chord(7, 9, 79));
+    let (after, _) = launched(chord(39, 11, 281));
+    let mut heard = play(&mut live, &before, 800);
+    live.follow(&before, &after, at(800)).unwrap();
+    heard.extend(play(&mut live, &after, 1600));
+    // Clip 42 at zero, note 17. Draws 217, 726, 452, 228.
+    // The two hits around the miss have identical masks but different edits.
+    let mut expected = Vec::new();
+    for (start, release) in [(0, Some(7)), (400, None), (800, Some(39)), (1200, Some(39))] {
+        expected.extend((60..124).map(|key| (start, on(key, 45_000, 0))));
+        expected.extend((60..124).map(|key| (start + 25, off(key, 400))));
+        if let Some(value) = release {
+            expected.push((start + 50, SONG));
+            expected.push((start + 350, off(50, value)));
+        }
+    }
+    assert_eq!(heard, expected);
+    let take = live.take(&after, q(32, 1)).unwrap();
+    assert_eq!(play_take(&take, 1600), expected);
+    assert_eq!(take.track(0).len(), 4);
+    for (turn, p) in take.track(0).iter().enumerate() {
+        let clip = take.clip(p.clip).unwrap();
+        let cut = if turn < 2 {
+            (9, Some(79))
+        } else {
+            (11, Some(281))
+        };
+        assert_eq!((clip.cuts()[0].sound, clip.file_frame(0)), cut);
+    }
+}

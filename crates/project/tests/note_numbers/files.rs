@@ -236,6 +236,7 @@ fn a_note_has_the_same_number_in_every_file() {
     }
     let unsaved = Unsaved {
         path: None,
+        revision: None,
         project: after.clone(),
         before: Some(before.clone()),
         take: Some(taken(&after)),

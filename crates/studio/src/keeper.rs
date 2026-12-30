@@ -234,8 +234,8 @@ struct Work {
     playing: Option<(u64, Take, Option<Taken>)>,
     /// The last live checkpoint written and read back, and the run that made it.
     verified: Option<(u64, Taken)>,
-    /// A stopped take's own number points back to its earlier checkpoint.
-    checkpoints: HashMap<Id, Taken>,
+    /// The last verified copy of each finished take, if any.
+    checkpoints: HashMap<Id, project::VerifiedTake>,
     takes: Waiting,
     /// Those that can have a file of their own.
     filed: HashSet<Id>,
@@ -311,7 +311,8 @@ impl Work {
                     && run == ended
                     && let Some(id) = finished
                 {
-                    self.checkpoints.insert(id, earlier);
+                    self.checkpoints
+                        .insert(id, project::VerifiedTake::Earlier(earlier));
                 }
                 self.wait_for(takes);
                 // Another can have begun since.
@@ -394,7 +395,16 @@ impl Work {
             self.verified = None;
             return Ok(Receipt::default());
         };
+        let finished = next
+            .taken
+            .filter(|_| self.playing.is_none() && next.take.is_some());
         let near_bytes = self.keep(vault, next)?;
+        // A later edit can make the whole take fit inside the song.
+        // Only a successful write replaces the live checkpoint.
+        if let Some(whole) = finished {
+            self.checkpoints
+                .insert(whole.id, project::VerifiedTake::Whole(whole));
+        }
         self.verified = self
             .playing
             .as_ref()

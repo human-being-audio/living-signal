@@ -66,6 +66,9 @@ impl Studio {
                 (path.to_owned(), self.revision.clone())
             }
         };
+        // The last worker can have handed over settings before its
+        // replacement is ready to answer an explicit request.
+        self.listen();
         let silent = self.recall();
         let song = self.path.as_deref();
         let whole = self.whole();

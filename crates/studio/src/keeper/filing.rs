@@ -12,6 +12,17 @@ impl Work {
             if has_own == Some(id) {
                 continue;
             }
+            // Capture read a previously missing file. Stop copying the old
+            // refusal into later recovery records, including after Undo.
+            if matches!(take.held, Held::File(_))
+                && take.label.refused.is_none()
+                && self
+                    .unwritable
+                    .get(&id)
+                    .is_some_and(|lost| lost.refused.is_some())
+            {
+                self.unwritable.remove(&id);
+            }
             let is_whole = take.passes.all.is_empty() || !self.without_passes.contains(&id);
             if self.unwritable.contains_key(&id) || vault.has_take(id) && is_whole {
                 continue;

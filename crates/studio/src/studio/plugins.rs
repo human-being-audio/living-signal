@@ -535,10 +535,13 @@ impl Studio {
     pub(super) fn listen(&mut self) {
         let mut has_changed = false;
         for heard in self.rack.news() {
-            self.news += 1;
             match heard {
                 Heard::Listed | Heard::Said(_) => {}
-                Heard::Pressed(press) => self.presses.push(press),
+                Heard::Pressed(press) => {
+                    // A returned key is input. Only what it does can change the song.
+                    self.presses.push(press);
+                    continue;
+                }
                 Heard::Changed(_) => has_changed = true,
                 Heard::Stopped(number, why) => {
                     has_changed = true;
@@ -554,6 +557,7 @@ impl Studio {
                 }
                 Heard::Remembers(number, memory) => self.remember(number, memory),
             }
+            self.news += 1;
         }
         if has_changed {
             self.refit();
@@ -589,6 +593,9 @@ impl Studio {
     /// A print can see a new value before its notification reaches
     /// the song. Keep that answer entirely within the print.
     pub(super) fn for_render(&mut self, rate: u32) -> (Vec<Wanted>, Vec<u64>) {
+        // Include edits already handed to the song, even between
+        // window frames. Only the fresh answers below belong to the print.
+        self.listen();
         let (memories, silent) = self.rack.snapshot(RECALL);
         let mut fresh: std::collections::HashMap<_, _> = memories.into_iter().collect();
         let mut wanted = self.wanted(rate);

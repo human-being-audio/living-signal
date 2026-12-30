@@ -48,6 +48,10 @@ These look like good security and would make a worse DAW. Don't add them.
 - A project can name plugins. Only plugins already installed on this machine load, matched by format and ID. Projects carry no scripts, executable macros or binaries. Future racks may describe bounded mappings between controls. Nothing a song links to is downloaded automatically.
 - Plugin state is opaque. Check its length, hand it only to the plugin that wrote it, and keep it byte for byte when that plugin is missing.
 - A plugin that fails to load becomes a placeholder. The rest of the project opens.
+- A lookup that finds no matching format and ID keeps the catalog
+  revision from before the lookup. A scan that finishes before the
+  device says Missing still wakes it. Check the same format and ID
+  again and show Starting before opening the recovered plugin.
 
 ### 2. Parsing is bounded
 - Check object keys before parsing any project, recovery copy or packed take fields. With arbitrary precision enabled, `serde_json` uses `$serde_json::private::Number` to pass a number through its reader. Refuse that exact field name even if escaped. The same text in a value is harmless. A refused file stays on disk.
@@ -158,7 +162,10 @@ These look like good security and would make a worse DAW. Don't add them.
   retryable. Store the kind of refusal and, when known, a checkpoint
   number and timing. Never store an operating system error or a path
   there. This hint confers no right to a file. Validate any recovery
-  the player selects as a separate record.
+  the player selects as a separate record. Record a whole copy only after
+  the finished take has been verified with the song. This describes the
+  successful write and does not assert that the copy is still there.
+  Ignore contradictory pass details when the file was refused.
 - A take can repeat a short clip many times. When copying extra file fields into new clips, charge for the encoded bytes before reading them and each value after parsing, including the bytes of strings and numbers. All the sources share the project expansion limit. Failure leaves the take in memory and the previous recovery copy on disk.
 - For [repeated notes](ARCHITECTURE.md#the-song-file), check every
   reference before expanding the first one. Require a unique source
@@ -177,12 +184,33 @@ child into a device on the main signal path. Bound the number of note
 paths, including the product of successive splits.
 
 ### 3. Plugins are contained for reliability
+- Treat a returned editor key as a request for a specific shortcut.
+  Only accept one character while that editor is open. The window
+  accepts Space, unmodified scene and transport keys and the two view
+  shortcuts listed in [Design](DESIGN.md#12-the-keyboard-belongs-to-the-music).
+  Never replay a worker message as typing or a general window command.
+  In particular, a plugin cannot start a new song, open or save files,
+  undo, or make a choice on behalf of the focused control this way.
 - Check the version of a plugin device before looking it up,
   assigning a worker or sending state. Even a recognised id in a
   newer description cannot ask for a worker. A plugin's running
   number is reserved and has no meaning in any file.
+- A waiting or running host decides to leave under the same lock
+  that Undo checks when taking back a device. If Undo comes first,
+  keep that host. If the host leaves first, start a replacement and
+  ignore late messages from the old instance. An engine that can
+  still play the device keeps it alive. Only an unread final save
+  sent before that host finished can follow the same assignment on
+  Undo. Match its actual sender as well as the device number, format,
+  plugin id, ports and rate. Forward no other messages.
 - Scan plugins in a separate process, with a time limit, from the first version. One that crashes or hangs is quarantined, shown to the user, and can be retried.
 - **Not settled:** in releases, plugins should run outside the main process, so a crash costs one device or a small group and never the song. In-process would be an option for small buffers. Measured on macOS, isolation adds no latency and costs a small share of a buffer, and editors can stay inline: see the proposal in [decision 0002](decisions/0002-plugin-isolation.md). Until it is settled we run every plugin in a process of its own, and nothing else.
+- If audio work has been stuck for more than three seconds, check
+  the worker's exit status without waiting. A confirmed exit counts
+  as a crash even if the control channel still looks open. Without
+  evidence of exit report a hang. A reason already reported by the
+  worker still comes first. Only the thread watching the plugin does
+  this check.
 - One that stops comes back once by itself, set up as it last was. If it stops again within a minute, it waits for somebody to say so. An effect that doesn't run lets the sound through.
 - What a plugin says of itself is a stranger's text. Names and values are cut to one short line without control characters, and a song can only turn settings that the plugin has said it has, no further than it has said they go.
 - Nothing waits on a plugin forever. One gets a minute to start, whether it hangs or its process never listens. A folder of plugins that says nothing for half a minute, such as one on a computer that is gone, is left out and named among those that could not be used. Saving a song gives all of them half a second together, then uses the last known state and says so. Saving a rack gives just its running plugins the same half second. If any of those fail to answer, leave the rack file alone. Preserve the stored state of missing plugins. A plugin that had a state and says that it can't give one now counts as one that doesn't answer. Only one that never had any is taken at its word that there is nothing to save.

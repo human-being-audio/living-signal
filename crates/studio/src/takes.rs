@@ -73,15 +73,29 @@ pub(crate) fn since_1970(time: SystemTime) -> u64 {
 }
 
 /// Describe a known refusal without ever substituting its earlier checkpoint.
-pub(crate) fn refusal(id: Id, hint: project::Refusal) -> String {
+pub(crate) fn refusal(label: &Label, hint: project::Refusal) -> String {
+    use project::VerifiedTake;
+
+    if let Some(VerifiedTake::Whole(copy)) = hint.checkpoint
+        && copy.id == label.id
+        && copy.played == label.played
+        && copy.ran == label.ran
+    {
+        let why = match hint.reason {
+            project::RefusalReason::TooLarge => "It was too large to save beside this song.",
+            project::RefusalReason::Unverified => "Its own file could not be verified.",
+        };
+        return format!("The whole take was verified in a separate recovery copy. {why}");
+    }
     let why = match hint.reason {
         project::RefusalReason::TooLarge => "The full take was too large to save.",
         project::RefusalReason::Unverified => "The full take could not be verified.",
     };
-    let Some(part) = hint.checkpoint.filter(|c| c.id != id) else {
-        return format!("{why} No earlier part was verified.");
+    let part = match hint.checkpoint {
+        Some(VerifiedTake::Earlier(part)) if part.id != label.id => part,
+        _ => return format!("{why} No earlier part was verified."),
     };
-    let Some(ran) = part.ran else {
+    let Some(ran) = part.ran.filter(|ran| *ran > 0) else {
         return format!("{why} An earlier part was verified in a separate recovery copy.");
     };
     let time = format!("{}.{:03}", ran / 1_000, ran % 1_000);
@@ -165,7 +179,7 @@ impl Finished {
                     if let Some(hint) = self.label.refused
                         && matches!(kept.path.try_exists(), Ok(false))
                     {
-                        return refusal(self.label.id, hint);
+                        return refusal(&self.label, hint);
                     }
                     format!("This take can't be read: {error}")
                 });

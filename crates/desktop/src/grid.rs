@@ -33,7 +33,9 @@ const TRACK: f32 = 118.0;
 /// The band of color over a column, and below its name the scope.
 const BAND: f32 = 3.0;
 const SCOPE: f32 = 40.0;
-const TOP: f32 = BAND + ROW + SCOPE;
+const HEADER: f32 = BAND + ROW;
+pub(crate) const FIRST_ROW: f32 = HEADER + ROW;
+const TOP: f32 = HEADER + SCOPE;
 
 /// How high the meters are at most, and at least.
 const HIGH: f32 = 148.0;
@@ -457,8 +459,27 @@ fn slot_mark(
     }
 }
 
-fn slot_name(called: &str, mark: Mark, writing: bool, joined: bool, theme: &Theme) -> El {
-    let words = if writing && mark == Mark::Ready {
+const SHORT_LAUNCH: f32 = 104.;
+
+pub(crate) fn launch_width(window: &Window) -> f32 {
+    if window.roll_room.get().0 < 940. {
+        SHORT_LAUNCH
+    } else {
+        166.
+    }
+}
+
+fn slot_name(
+    called: &str,
+    mark: Mark,
+    writing: bool,
+    width: f32,
+    joined: bool,
+    theme: &Theme,
+) -> El {
+    let words = if writing && mark == Mark::Ready && width <= SHORT_LAUNCH {
+        text("Launch")
+    } else if writing && mark == Mark::Ready {
         text(format!("Launch {called}"))
     } else if joined {
         text(format!("× {called}"))
@@ -480,9 +501,7 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     let studio = &window.studio;
     let mark = studio.mark(track, index);
     if mark == Mark::Empty {
-        let slot = empty(window, track, index, places, theme);
-        let slot = gestures::empty(slot, window, track, index, theme);
-        return drops::on_slot(slot, window, (track, index), theme);
+        return idle_slot(window, track, index, places, theme);
     }
     let called = title(studio, track, index);
     let has_clip = studio.clip(track, index).is_some();
@@ -503,7 +522,7 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     // A clip has the color of its track, and in full only while it is heard.
     let clip = studio.clip(track, index);
     let joined = clip.is_some_and(|clip| clip.sounds.iter().any(|cut| cut.crossfade.is_some()));
-    let words = slot_name(called, mark, writing, joined, theme);
+    let words = slot_name(called, mark, writing, width, joined, theme);
     let split = has_clip && !writing && window.stage == Stage::Play && !window.gestures.live;
     let mut slot = if split {
         gestures::split(
@@ -579,6 +598,21 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     drops::on_slot(slot, window, (track, index), theme)
 }
 
+fn idle_slot(
+    window: &Window,
+    track: usize,
+    index: usize,
+    places: Option<&Places>,
+    theme: &Theme,
+) -> El {
+    if window.studio.project().kept_slot(track, index) {
+        return gestures::unavailable(window, track, index, theme);
+    }
+    let slot = empty(window, track, index, places, theme);
+    let slot = gestures::empty(slot, window, track, index, theme);
+    drops::on_slot(slot, window, (track, index), theme)
+}
+
 /// An empty slot is only there to be filled.
 fn empty(
     window: &Window,
@@ -616,6 +650,7 @@ fn title(studio: &Studio, track: usize, index: usize) -> &str {
     match studio.slot(track, index) {
         Slot::Stop => "Stop",
         Slot::BackToArrangement => "Arrangement",
+        Slot::Empty if studio.project().kept_slot(track, index) => "Unavailable action",
         Slot::Empty | Slot::Clip(_) => studio
             .clip(track, index)
             .map_or("", |clip| clip.name.as_str()),

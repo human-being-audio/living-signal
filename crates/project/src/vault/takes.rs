@@ -37,13 +37,23 @@ pub struct Taken {
     pub ran: Option<u64>,
 }
 
-/// The whole take was available in memory but could not be kept as a
-/// separate file. The checkpoint is a different take, never a replacement.
+/// What the last successful write of this performance contained.
+/// A live checkpoint has its own number. A whole take retains its own
+/// number when written inside a song.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VerifiedTake {
+    Earlier(Taken),
+    Whole(Taken),
+}
+
+/// The finished take was available in memory but could not be kept as a
+/// separate file. The checkpoint never substitutes for it on Capture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
     pub reason: RefusalReason,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub checkpoint: Option<Taken>,
+    pub checkpoint: Option<VerifiedTake>,
 }
 
 /// A permanent failure while preparing the file, never an I/O error.

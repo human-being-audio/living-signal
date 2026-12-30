@@ -1,7 +1,7 @@
 //! Where somebody can be in the list with the keyboard, line by line.
 
 use project::Id;
-use rune::{Key, Tx};
+use rune::{Key, LiveRegion, Tx};
 
 use super::{ALL, Do, List, OPENER, passes};
 use crate::Window;
@@ -58,7 +58,12 @@ impl Stop {
             tx.focus_when_shown(self.key(), ring);
         } else {
             tx.focus(self.key(), ring);
-            tx.scroll_into_view(self.key());
+            // Reveal the reason as well as the button, without scrolling
+            // past the button to the bottom of a long list of passes.
+            match self {
+                Self::Take(id, _) => tx.scroll_into_view(super::header_key(id)),
+                _ => tx.scroll_into_view(self.key()),
+            }
         }
     }
 }
@@ -87,6 +92,18 @@ impl List {
             return;
         };
         if let Some(row) = shown.told.take() {
+            // A reason already on screen won't announce itself again.
+            if let Some(asked) = &self.asked
+                && asked.pass.is_none()
+                && let Some(why) = asked.why.as_deref()
+                && shown
+                    .takes
+                    .list
+                    .iter()
+                    .any(|take| take.id == asked.take && take.refusal.as_deref() == Some(why))
+            {
+                tx.announce(why, LiveRegion::Polite);
+            }
             tx.scroll_into_view(row);
         }
         if shown.lines == now {

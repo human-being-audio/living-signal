@@ -29,6 +29,7 @@ pub struct Plugins {
     leaving: Vec<Minder>,
     tell: Sender<Notice>,
     news: Receiver<Notice>,
+    waiting: Vec<Notice>,
 }
 
 impl fmt::Debug for Plugins {
@@ -50,9 +51,66 @@ impl Plugins {
             is_offline: false,
             minders: HashMap::new(),
             leaving: vec![],
+            waiting: vec![],
             tell,
             news,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn insert_for_test(&mut self, minder: Minder) {
+        self.minders.insert(minder.wanted.number, minder);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn line_for_test(&self) -> Sender<Notice> {
+        self.tell.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn memory_for_test(&self, number: u64) -> Option<Memory> {
+        self.minders.get(&number)?.wanted.memory.clone()
+    }
+
+    /// A retired worker can have sent a final save just before it
+    /// declined Undo. Drain only after that decision. Other instances'
+    /// notices must still pass the ordinary lifetime check at delivery.
+    fn replace(&mut self, mut one: Wanted) -> Minder {
+        let number = one.number;
+        let last = self.leaving.iter().find(|left| {
+            same_assignment(&left.wanted, &one) && left.source.current() && left.is_over()
+        });
+        let saved = last.and_then(|left| {
+            self.waiting.extend(self.news.try_iter());
+            self.waiting
+                .iter()
+                .rev()
+                .find_map(|n| n.saved_by(&left.source, number))
+        });
+        // A retiring engine may still be playing an older assignment.
+        for left in self
+            .leaving
+            .iter()
+            .filter(|left| left.wanted.number == number)
+        {
+            left.source.retire();
+        }
+        if let Some(memory) = &saved {
+            one.memory = Some(memory.clone());
+        }
+        let new = Minder::new(
+            one,
+            self.library.clone(),
+            self.is_offline,
+            self.tell.clone(),
+        );
+        if let Some(memory) = saved {
+            // The song needs the state too, but only while this new
+            // assignment is current. Deliver it before later edits.
+            self.waiting
+                .push(new.source.notice(Heard::Remembers(number, memory)));
+        }
+        new
     }
 
     fn ask_all(
@@ -87,6 +145,11 @@ impl Plugins {
     }
 }
 
+fn same_assignment(old: &Wanted, new: &Wanted) -> bool {
+    (old.number, old.format, &old.id, old.rate) == (new.number, new.format, &new.id, new.rate)
+        && old.patch.agrees(&new.patch, new.format)
+}
+
 impl Rack for Plugins {
     fn plugins(&self) -> Arc<[Listed]> {
         self.library.listed()
@@ -111,13 +174,11 @@ impl Rack for Plugins {
     }
 
     fn run(&mut self, wanted: Vec<Wanted>) {
-        let is_same = |old: &Wanted, new: &Wanted| {
-            (old.number, old.format, &old.id, old.rate)
-                == (new.number, new.format, &new.id, new.rate)
-                && old.patch.agrees(&new.patch, new.format)
+        let is_unwanted = |_: &u64, minder: &mut Minder| {
+            !wanted
+                .iter()
+                .any(|one| same_assignment(&minder.wanted, one))
         };
-        let is_unwanted =
-            |_: &u64, minder: &mut Minder| !wanted.iter().any(|one| is_same(&minder.wanted, one));
         for (_, minder) in self.minders.extract_if(is_unwanted) {
             minder.let_go();
             self.leaving.push(minder);
@@ -127,23 +188,13 @@ impl Rack for Plugins {
                 continue;
             }
             let mut leaving = self.leaving.iter();
-            let back = leaving.position(|left| is_same(&left.wanted, &one) && left.take_back());
+            let back =
+                leaving.position(|left| same_assignment(&left.wanted, &one) && left.take_back());
             let number = one.number;
             let minder = if let Some(back) = back {
                 self.leaving.swap_remove(back)
             } else {
-                // Retiring engines may still have to play this instance.
-                // Neither it nor its last save can replace a newer one,
-                // even if Undo immediately asks for the old ports.
-                for left in self
-                    .leaving
-                    .iter()
-                    .filter(|left| left.wanted.number == number)
-                {
-                    left.source.retire();
-                }
-                let (library, tell) = (self.library.clone(), self.tell.clone());
-                Minder::new(one, library, self.is_offline, tell)
+                self.replace(one)
             };
             self.minders.insert(number, minder);
         }
@@ -209,7 +260,12 @@ impl Rack for Plugins {
         // A finished worker can send no more messages. Drain its
         // last ones here before a later run can reuse its number.
         self.leaving.retain(|minder| !minder.is_over());
-        let mut news: Vec<_> = self.news.try_iter().filter_map(Notice::read).collect();
+        let mut news: Vec<_> = self
+            .waiting
+            .drain(..)
+            .chain(self.news.try_iter())
+            .filter_map(Notice::read)
+            .collect();
         let known = self.library.news();
         if known != self.known {
             self.known = known;

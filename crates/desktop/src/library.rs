@@ -3,6 +3,8 @@ mod catalog;
 mod focus;
 mod panel;
 mod place;
+mod report;
+pub(crate) use report::details;
 mod targets;
 use crate::{Window, window::Stage};
 use catalog::{Item, Maker, Row, Section};
@@ -11,7 +13,7 @@ use std::{collections::HashSet, sync::Arc};
 use studio::{Listed, Studio};
 
 pub(crate) use panel::{browse, dock, opener, width};
-pub(crate) use place::{apply, plan};
+pub(crate) use place::{apply, drag_name, plan};
 pub(crate) use targets::{clip, end, first, instrument, marker, new_track, track};
 const TOGGLE: &str = "device-browser";
 const DOCK: &str = "library";
@@ -49,8 +51,9 @@ impl Family {
             Self::Any | Self::Plugins => true,
             Self::Own => false,
             Self::Vst3 | Self::Clap => name
-                .rsplit_once('.')
-                .is_some_and(|(_, suffix)| suffix.eq_ignore_ascii_case(self.title())),
+                .rsplit('.')
+                .next()
+                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(self.title())),
         }
     }
 
@@ -79,13 +82,25 @@ pub(crate) struct Library {
     more: usize,
     version: u64,
     at: Option<usize>,
+    /// True only when the user's open, search or filter started with no
+    /// matches yet. Cleared once a match is chosen or a selection vanishes.
+    awaiting: bool,
+    // A catalog change can return focus to search from a different command.
+    // Require a fresh choice or search before Return there can change the song.
+    pause_return: bool,
     // An explicitly chosen gap in a chain belongs to this exact edit.
     gap: Option<crate::dragging::Destination>,
     context: place::Context,
     restore: Option<focus::Pick>,
+    report: Option<report::Report>,
+    retired: Option<project::Id>,
 }
 
 impl Library {
+    fn browsing(&self) -> bool {
+        self.open && self.report.is_none()
+    }
+
     fn chosen(&self) -> Option<&Item> {
         Some(&self.rows.get(self.at?)?.item)
     }
@@ -121,6 +136,10 @@ impl Window {
             b.restore = Some(b.pick());
         }
         if context != b.context {
+            if let Some(report) = b.report.take() {
+                b.open = report.was_open;
+                b.retired = Some(report.device);
+            }
             // Keep the search and selection. Retire both the insertion point
             // and any unfinished press or drag that named the old destination.
             b.context = context;
@@ -139,6 +158,7 @@ impl Window {
         self.library.context = place::Context::of(self);
         let b = &mut self.library;
         b.open = true;
+        b.report = None;
         b.restore = None;
         b.gap = None;
         b.load(self.studio.plugins());
@@ -159,9 +179,12 @@ pub(crate) fn toggle(w: &mut Window, tx: &mut Tx) {
 }
 
 pub(crate) fn close(w: &mut Window, tx: &mut Tx) {
+    if report::back(w, tx) {
+        return;
+    }
     w.library.open = false;
     w.library.gap = None;
-    w.gestures.destination = None;
+    w.gestures.hover = crate::dragging::Hover::default();
     tx.focus(TOGGLE, true);
 }
 
@@ -175,6 +198,7 @@ fn changed(w: &mut Window, tx: &mut Tx) {
 fn select(w: &mut Window, at: usize, tx: &mut Tx) {
     if w.library.visible(at) {
         w.library.at = Some(at);
+        w.library.pause_return = false;
         let id = key(&w.library, at);
         tx.focus(id.clone(), true);
         tx.scroll_into_view(&id);
@@ -229,6 +253,7 @@ pub(crate) fn shortcut(w: &mut Window, key: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if key.is_command('f') && !key.mods.shift {
+        w.library.report = None;
         tx.focus(SEARCH, true);
         return true;
     }

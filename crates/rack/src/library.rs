@@ -141,7 +141,8 @@ pub(crate) enum Place {
     In(PathBuf),
     /// It may still turn up.
     Looking,
-    Nowhere,
+    /// No match. Wait only while the catalog is still at this revision.
+    Nowhere(u64),
 }
 
 impl Library {
@@ -200,13 +201,17 @@ impl Library {
     }
 
     pub(crate) fn place(&self, format: Format, id: &str) -> Place {
+        // A whole scan can fit between this lookup and a device reporting
+        // Missing. Reading the revision first can cost one extra lookup,
+        // but can never pair a stale absence with the news of its arrival.
+        let news = self.news();
         // If it ends in between, it has been found by then.
         let is_looking = self.is_looking();
         let index = self.0.index();
         match index.places.get(&format).and_then(|places| places.get(id)) {
             Some(path) => Place::In(path.clone()),
             None if is_looking => Place::Looking,
-            None => Place::Nowhere,
+            None => Place::Nowhere(news),
         }
     }
 }
@@ -454,6 +459,28 @@ fn stamp(path: &Path) -> Stamp {
 mod tests {
     use super::*;
 
+    impl Library {
+        pub(crate) fn unlisted() -> Self {
+            library(&["/all"], vec![])
+        }
+
+        pub(crate) fn looked_up(&self) -> bool {
+            self.0.known().index.is_some()
+        }
+
+        pub(crate) fn begin_scan(&self) {
+            self.0.is_looking.store(true, Relaxed);
+        }
+
+        pub(crate) fn finish_with(&self, path: &str) {
+            self.0.change(|files| {
+                files.insert(path.into(), entry(Ok(vec![found("one")])));
+            });
+            self.0.is_looking.store(false, Relaxed);
+            self.0.news.fetch_add(1, Relaxed);
+        }
+    }
+
     fn found(id: &str) -> Found {
         Found {
             id: id.into(),
@@ -564,7 +591,7 @@ mod tests {
         let file = |path: &str| Place::In(path.into());
         assert_eq!(place(Format::Clap, "one"), file("/all/One.clap"));
         assert_eq!(place(Format::Vst3, "one"), file("/all/One.vst3"));
-        assert_eq!(place(Format::Vst3, "two"), Place::Nowhere);
+        assert_eq!(place(Format::Vst3, "two"), Place::Nowhere(0));
         // It is there twice, and the first folder counts.
         assert_eq!(place(Format::Vst3, "three"), file("/mine/Newer.vst3"));
         assert_eq!(library.listed().len(), 4);
@@ -590,7 +617,7 @@ mod tests {
         assert!(Arc::ptr_eq(&one, &other), "it is only put together once");
         library.0.change(BTreeMap::clear);
         assert_eq!(library.listed().len(), 0, "until something changes");
-        assert_eq!(library.place(Format::Vst3, "7"), Place::Nowhere);
+        assert_eq!(library.place(Format::Vst3, "7"), Place::Nowhere(1));
     }
 
     /// Reading a folder of another computer that is gone can take for ever.

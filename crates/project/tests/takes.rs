@@ -298,11 +298,11 @@ fn an_unknown_or_broken_refusal_never_hides_a_readable_take_or_its_recordings() 
     let plain = older.clone();
     older.refused = Some(project::Refusal {
         reason: project::RefusalReason::TooLarge,
-        checkpoint: Some(project::Taken {
+        checkpoint: Some(project::VerifiedTake::Earlier(project::Taken {
             id: Id::new(),
             played: 45,
             ran: Some(1234),
-        }),
+        })),
     });
     vault
         .keep(&unsaved(on.clone(), vec![vault.kept_take(older)]))

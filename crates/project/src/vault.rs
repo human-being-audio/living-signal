@@ -22,7 +22,9 @@ use crate::{
     format::{Document, VERSION},
 };
 
-pub use takes::{Captured, KeptTake, Label, LostSound, OnePass, Refusal, RefusalReason, Taken};
+pub use takes::{
+    Captured, KeptTake, Label, LostSound, OnePass, Refusal, RefusalReason, Taken, VerifiedTake,
+};
 
 const FORMAT: &str = "unsaved song";
 

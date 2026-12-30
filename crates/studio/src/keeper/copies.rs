@@ -96,7 +96,7 @@ impl Unwritten {
         vault: &Vault,
         take: &super::Finished,
         error: &io::Error,
-        checkpoint: Option<project::Taken>,
+        checkpoint: Option<project::VerifiedTake>,
     ) -> Self {
         let same_file = error.kind() == io::ErrorKind::NotFound
             && matches!(&take.held, super::Held::File(old) if *old == vault.kept_take(take.label.clone()).path);

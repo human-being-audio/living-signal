@@ -396,3 +396,87 @@ queueing, measuring the separate song text and running audio. The
 fields ran out long before the file was full. Without them all four
 870-bar runs wrote successfully. A separate recovery test varies the
 file limit on identical music to check the warning from bytes alone.
+
+**One sound in every bar (LIV-150).** Adding a single sound to
+the same sixteen notes used to make Capture stop at 56 bars on 64
+tracks. All four versions now reach 870 bars. The first note of
+each bar has an even chance. A hit leaves all sixteen notes.
+The [capacity tests](../../crates/model/tests/long_takes.rs) count
+the hits and check where they fell, with and without the sound.
+
+Measured once per case on a Mac in an optimised build. Launch at
+174 BPM and 48 kHz with an imported 8,000-frame test file. Each track
+either launches the same clip or has its own copy. Time runs from
+making the take through writing and checking the recovery record.
+It excludes playback, waiting in a queue, writing the separate song
+text and reopening. Sizes are in bytes.
+
+| Tracks | Source | Hits | Song text | Recovery record | Time |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 16 | Same | 6,800 | 31,244,642 | 3,598,995 | 251 ms |
+| 16 | Separate | 6,940 | 31,292,907 | 3,627,135 | 237 ms |
+| 64 | Same | 27,200 | 125,003,330 | 14,415,651 | 969 ms |
+| 64 | Separate | 27,644 | 125,189,771 | 14,533,839 | 955 ms |
+
+All four records reopened. Capture kept the sound and the counted
+hits. Undo removed the placements. Four cuts per bar on 64 tracks
+still shorten the set to 780 bars. The [timing rule](../timing.md)
+gives the cost. The [loop test](../../crates/headless/tests/sounds/anchors.rs)
+compares the live mix with the reopened mix and stem over five turns,
+with a beat map and a reversed sound in a crossfade. No listening
+test or physical input was involved.
+
+### A 65th attack on the bar (LIV-151)
+
+At 174 BPM, try one four-beat clip per track with a chance of 50%
+on the first attack. A 65th note used to bring the first refusal
+on 64 tracks forward from bar 253 to bar 16. Capture now checks
+the whole set of hits at any width. It keeps an independent
+placement for every turn.
+
+**Bounded checks on Mac.** These are the first warning and the
+first refusal, in bars. The rehearsal checked both sides of each
+boundary. At most two notes per clip use chance. With more
+distinct results the shared allowance can run out sooner.
+
+| Notes | Warn on 16 tracks | Refuse on 16 | Warn on 64 | Refuse on 64 |
+| ---: | ---: | ---: | ---: | ---: |
+| 63 | 768 | 1025 | 192 | 257 |
+| 64 | 757 | 1009 | 190 | 253 |
+| 65 | 745 | 993 | 187 | 249 |
+| 127 | 384 | 513 | 96 | 129 |
+| 128 | 382 | 509 | 96 | 128 |
+| 129 | 379 | 505 | 95 | 127 |
+
+When every note has a 50% chance, few results repeat. On 64
+tracks with 65 notes, warn at bar 12 and refuse bar 16. Each of
+the first 15 turns costs 66 shared units per track, 63,360 in all.
+The sixteenth would cost 67,584 in all. On 16 tracks warn at 47
+and refuse 63. Both cases were checked on Mac and Linux. See
+[the different draws](../../crates/model/tests/long_takes.rs).
+
+**Measured on Mac at 48 kHz.** Use the [recovery fixture](../../crates/project/tests/recovery/dense.rs)
+without extra fields. Number separate clips from 41 upwards. Launch
+all at zero. For one draw, make the last note certain. For two, give
+both 17 and 81 a 50% chance. At 66 notes add a certain attack on
+key 62 at zero. Save the recovered take and open it again.
+
+| Tracks | Bars | Notes | Draws | Song bytes | Recovery bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 248 | 64 | 1 | 122,826,308 | 3,219,479 |
+| 64 | 248 | 65 | 1 | 125,151,620 | 29,226,289 |
+| 64 | 248 | 65 | 2 | 123,999,820 | 16,373,460 |
+| 64 | 244 | 66 | 1 | 124,928,630 | 55,194,859 |
+| 16 | 992 | 65 | 2 | 123,629,530 | 16,011,318 |
+
+All five songs came back with identical text and no repairs.
+The private writer abbreviates repeated lists of up to 64 plain
+notes. With two draws, fewer turns keep all 65, so the record is
+smaller. At 66 with just one uncertain note every turn has at
+least 65 attacks. Even the shorter run then uses 55.2 MB per
+checkpoint. Rewriting that much once per bar at 174 BPM would
+need about 40 MB/s before recording any audio.
+
+Both files still have a 1 GiB limit. Other takes, plugin
+state and fields can fill the record sooner. This measures space.
+It says nothing about how quickly a particular disk can keep up.

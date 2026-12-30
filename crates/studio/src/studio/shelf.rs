@@ -293,6 +293,14 @@ impl Shelf {
         }
     }
 
+    /// The file was read successfully, even if the song has changed.
+    pub(super) fn read_again(&mut self, id: Id) {
+        let mut all = self.all.iter_mut();
+        if let Some(shelved) = all.find(|shelved| shelved.take.label.id == id) {
+            Arc::make_mut(&mut shelved.take).label.refused = None;
+        }
+    }
+
     /// Somebody has found that something of it is missing.
     pub(super) fn lost(&mut self, Chosen { take, pass }: Chosen, lost: LostSound) {
         let mut all = self.all.iter_mut();

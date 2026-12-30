@@ -397,7 +397,7 @@ fn refused_record(vault: &project::Vault, first: Id) -> (project::Lost, project:
         .expect("full take");
     let hint = old.label.refused.expect("the keeper recorded the refusal");
     assert_eq!(hint.reason, project::RefusalReason::TooLarge);
-    assert_eq!(hint.checkpoint, Some(saved));
+    assert_eq!(hint.checkpoint, Some(project::VerifiedTake::Earlier(saved)));
     assert!(!old.path.exists());
     (newer, saved)
 }
@@ -544,7 +544,7 @@ fn a_saved_take_that_has_gone_is_reported_as_missing_and_can_be_retried() {
     // A stale label cannot hide a full take or redirect the command.
     record.takes[0].label.refused = Some(project::Refusal {
         reason: project::RefusalReason::TooLarge,
-        checkpoint: record.taken,
+        checkpoint: record.taken.map(project::VerifiedTake::Earlier),
     });
     let mut again = Studio::new(jam(), Box::new(Rehearsal::default()));
     again.recover(record).unwrap();
@@ -552,4 +552,59 @@ fn a_saved_take_that_has_gone_is_reported_as_missing_and_can_be_retried() {
     again.act(Command::CaptureTake(id));
     assert_eq!(again.undo_name(), Some("Capture"));
     assert_eq!(again.refused_capture(), None);
+}
+
+/// A device that was there while the take was played makes its own file
+/// larger than the whole record is without it.
+#[test]
+fn a_refused_take_says_so_when_the_other_copy_has_all_of_it() {
+    let folder = Folder::new("whole-elsewhere");
+    let mut song = pattern();
+    let mut big = project::Device::plugin(project::Format::Clap, "test.big", "Big", false);
+    big.settings
+        .insert("state".into(), "QUJD".repeat(2_560).into());
+    song.tracks[1].devices = song.tracks[1]
+        .devices
+        .iter()
+        .cloned()
+        .chain([big])
+        .collect();
+    let at = song.tracks[1].devices.len() - 1;
+    let room = Rehearsal::default();
+    let mut s = Studio::new(song, Box::new(room.clone()));
+    s.keep_in(small(&folder));
+    s.act(Command::Perform(Gesture::LaunchScene(1)));
+    wait(&mut s, &room, 3 * 96_000 + 12_032);
+    assert!(s.settle());
+    wait(&mut s, &room, 60_000);
+    s.act(Command::Stop);
+    wait(&mut s, &room, 24_000);
+    assert!(!s.settle(), "it is too large with the device");
+    let first = s.waiting_takes().next().expect("in memory").0;
+    let change = project::Chain::Remove(at);
+    s.act(Command::Edit(project::Edit::Chain { track: 1, change }));
+    assert!(s.settle(), "it fits without");
+    s.act(Command::Perform(Gesture::LaunchScene(1)));
+    wait(&mut s, &room, 108_032);
+    s.act(Command::Stop);
+    wait(&mut s, &room, 24_000);
+    s.close();
+    drop(s);
+    // Don't hold on to their locks.
+    let left = small(&folder).lost();
+    let records: Vec<_> = left.iter().map(|l| l.read().expect("whole")).collect();
+    drop(left);
+    let other = records
+        .iter()
+        .find(|r| r.taken.is_some_and(|t| t.id == first))
+        .expect("all of it");
+    let turns = other.take.as_ref().unwrap().tracks[0].placements.len();
+    assert!(turns > 900, "{turns}");
+    let mut next = Studio::new(jam(), Box::new(Rehearsal::default()));
+    next.resume_latest(small(&folder));
+    let why = next.problem().expect("it is named");
+    assert!(
+        why.starts_with("The whole take was verified in a separate recovery copy."),
+        "{why}"
+    );
 }

@@ -24,14 +24,14 @@ pub(crate) enum Menu {
     /// Controls of one of our devices, by its identity.
     Controls(Id),
     /// Plugin inputs and outputs on the open chain.
-    Connections(devices::ports::Page),
+    Connections(devices::ports::Panel),
     /// Choose and edit parallel chains or their next instrument.
     Racks(devices::racks::Page),
     Voice(Id),
     /// The faders, mute and actual sends of this strip.
     Mixer,
     /// What can be automated at this place in the chain.
-    Setting(usize),
+    Setting(Id),
     /// Assign by identity so the menu survives reordering.
     Axis(Id, project::Axis),
     /// The colors that a track can have.
@@ -39,16 +39,12 @@ pub(crate) enum Menu {
 }
 
 impl Menu {
+    pub(crate) const fn is_device(self) -> bool {
+        matches!(self, Self::Instrument | Self::Voice(_) | Self::Add)
+    }
+
     /// Whether it is so long that it can be searched.
     pub(crate) const fn is_searched(self) -> bool {
-        matches!(
-            self,
-            Self::Instrument
-                | Self::Voice(_)
-                | Self::Add
-                | Self::Setting(_)
-                | Self::Mixer
-                | Self::Axis(..)
-        )
+        self.is_device() || matches!(self, Self::Setting(_) | Self::Mixer | Self::Axis(..))
     }
 }

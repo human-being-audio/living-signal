@@ -115,9 +115,7 @@ impl Studio {
                 bytes,
                 lost: label.lost,
                 is_newest: newest == Some(label.id),
-                refusal: label
-                    .refused
-                    .map(|hint| crate::takes::refusal(label.id, hint)),
+                refusal: label.refused.map(|hint| crate::takes::refusal(label, hint)),
                 passes: listed(&label.passes, name),
             });
         }
@@ -215,8 +213,12 @@ impl Studio {
     /// Take over what waited when the program stopped.
     pub(super) fn recover_takes(&mut self, older: Vec<KeptTake>, newest: Option<Id>) {
         for KeptTake { mut label, path } in older {
-            if label.refused.is_some() && !matches!(path.try_exists(), Ok(false)) {
-                label.refused = None;
+            if label.refused.is_some() {
+                if matches!(path.try_exists(), Ok(false)) {
+                    label.passes.clear();
+                } else {
+                    label.refused = None;
+                }
             }
             let (is_newest, held) = (newest == Some(label.id), Held::File(path));
             let passes = Arc::default();
@@ -288,6 +290,11 @@ impl Studio {
         }
         match take.played(chosen.pass, self.venue.sample_rate(), &mut self.next) {
             Ok(played) => {
+                if take.label.refused.is_some() && chosen.pass.is_none() {
+                    self.takes.read_again(chosen.take);
+                    self.problems.forget_takes(|id| id == chosen.take);
+                    self.news += 1;
+                }
                 for (number, memory) in &played.memories {
                     // What a plugin remembers now is newer.
                     let known = self.memories.entry(*number);
@@ -296,10 +303,8 @@ impl Studio {
                 self.keep(&played.song, Some((chosen, &played.base)));
             }
             Err(why) => {
-                if self.problems.of(About::Opening, "refused take") == Some(why.as_str()) {
-                    self.problems.forget_of(About::Opening, "refused take");
-                }
-                self.problems.say_of(About::Recording, "capture", why);
+                self.problems
+                    .for_take(About::Recording, "capture", chosen.take, why);
             }
         }
     }
@@ -350,6 +355,7 @@ impl Studio {
         if let (Some(step), Some(before)) = (self.history.undo_step(), self.history.before()) {
             let both = (before, self.history.now());
             self.takes.capture(chosen, step, both, recorded.values());
+            self.problems.forget_takes(|id| id == chosen.take);
         }
     }
 
@@ -376,6 +382,7 @@ impl Studio {
         };
         let step = self.history.note(name);
         self.takes.discard(&ids, step);
+        self.problems.forget_takes(|id| ids.contains(&id));
         // A new Discard asks about a new set of files. If the previous
         // warning is still visible, let a successful check clear it.
         if self.problems.of(About::Keeping, "cleanup").is_none() {
@@ -404,6 +411,8 @@ impl Studio {
             });
             if self.history.undo_step() == step {
                 self.takes.redo(step, self.history.now());
+                self.problems
+                    .forget_takes(|id| self.takes.get(id).is_none());
                 self.news += 1;
             }
         }

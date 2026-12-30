@@ -3,6 +3,7 @@
 mod coming;
 mod lost;
 mod passes;
+mod refusals;
 
 use std::{fs, path::PathBuf};
 
@@ -650,11 +651,11 @@ fn a_refusal_is_visible_and_spoken_before_and_after_capture() {
     old.path = folder.0.join("never-written.take");
     old.label.refused = Some(project::Refusal {
         reason: project::RefusalReason::TooLarge,
-        checkpoint: Some(project::Taken {
+        checkpoint: Some(project::VerifiedTake::Earlier(project::Taken {
             id: project::Id::new(),
             played: old.label.played,
             ran: Some(1_234),
-        }),
+        })),
     });
     let room = Rehearsal::default();
     let mut studio = Studio::new(Project::default(), Box::new(room.clone()));

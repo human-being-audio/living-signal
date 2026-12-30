@@ -3,6 +3,7 @@
 mod coming;
 mod lost;
 mod passes;
+mod refusals;
 
 use std::{fs, path::PathBuf};
 
@@ -286,7 +287,7 @@ fn a_take_that_does_not_know_how_long_it_was_says_nothing_about_that() {
     work.taken.as_mut().expect("the take").ran = None;
     let room = Rehearsal::default();
     let mut studio = Studio::new(Project::default(), Box::new(room.clone()));
-    studio.recover(work);
+    studio.recover(work).expect("fresh studio");
     let mut desk = Desk::around(studio, room, SMALLEST);
     open(&mut desk);
     let told = desk.get("Take 1").description;
@@ -632,4 +633,51 @@ fn the_list_and_the_latencies_make_way_for_each_other() {
     desk.click("Takes");
     assert_eq!(rows(&desk).len(), 2);
     assert!(desk.find("Buffer size and latency").is_none());
+}
+
+#[test]
+fn a_refusal_is_visible_and_spoken_before_and_after_capture() {
+    let folder = Kept::new("refused-earlier");
+    let mut desk = folder.desk(jam(), SMALLEST);
+    desk.wait(4_800);
+    run(&mut desk, 1);
+    run(&mut desk, 0);
+    assert!(desk.screen.state.studio.settle());
+    drop(desk);
+    let vault = Vault::open(&folder.0).unwrap();
+    let lost = vault.lost().pop().unwrap();
+    let mut work = lost.read().unwrap();
+    let old = &mut work.takes[0];
+    old.path = folder.0.join("never-written.take");
+    old.label.refused = Some(project::Refusal {
+        reason: project::RefusalReason::TooLarge,
+        checkpoint: Some(project::VerifiedTake::Earlier(project::Taken {
+            id: project::Id::new(),
+            played: old.label.played,
+            ran: Some(1_234),
+        })),
+    });
+    let room = Rehearsal::default();
+    let mut studio = Studio::new(Project::default(), Box::new(room.clone()));
+    studio.recover(work).unwrap();
+    let mut desk = Desk::around(studio, room, SMALLEST);
+    open(&mut desk);
+    let why = "The full take was too large to save. The first 1.234 s were verified in a separate recovery copy.";
+    for pressed in [false, true] {
+        if pressed {
+            desk.click("Capture (take 2)");
+            assert_eq!(desk.screen.state.studio.refused_capture(), Some(why));
+        }
+        assert_eq!(waiting(&desk), 2);
+        assert!(!desk.get("Take 1").description.contains("too large"));
+        for name in ["Take 2", "Capture (take 2)", "Discard (take 2)"] {
+            assert!(desk.get(name).description.ends_with(why), "{name}");
+        }
+        let rows = reasons(&desk);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, why);
+        let [left, top, width, height] = rows[0].1.bounds;
+        assert!(top > desk.get("Take 2").bounds[1] && height > 0.0);
+        assert!(left >= 0.0 && left + width <= SMALLEST.0);
+    }
 }

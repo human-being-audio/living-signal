@@ -45,6 +45,7 @@ struct Problem {
     /// Which one of those, if there can be several.
     which: String,
     words: String,
+    take: Option<project::Id>,
 }
 
 /// All of them, with the most serious first. Of those that are about the same there is
@@ -58,12 +59,28 @@ impl Problems {
     }
 
     pub(crate) fn say_of(&mut self, about: About, which: &str, words: impl Into<String>) {
+        self.put(about, which, words.into(), None);
+    }
+
+    /// A problem about one waiting take ends with that take. Two takes
+    /// can have exactly the same explanation.
+    pub(crate) fn for_take(&mut self, about: About, which: &str, take: project::Id, words: String) {
+        self.forget_takes(|id| id == take);
+        self.put(about, which, words, Some(take));
+    }
+
+    pub(crate) fn forget_takes(&mut self, done: impl Fn(project::Id) -> bool) {
+        self.0.retain(|problem| !problem.take.is_some_and(&done));
+    }
+
+    fn put(&mut self, about: About, which: &str, words: String, take: Option<project::Id>) {
         self.forget_of(about, which);
         let at = self.0.partition_point(|problem| problem.about <= about);
         let problem = Problem {
             about,
             which: which.to_owned(),
-            words: words.into(),
+            words,
+            take,
         };
         self.0.insert(at, problem);
     }

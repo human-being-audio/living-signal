@@ -425,6 +425,7 @@ pub(super) fn sharing(folder: &Folder) -> (Studio, [Id; 2]) {
             tapes: work.tapes.keys().map(|&tape| Id::numbered(tape)).collect(),
             borrowed: [].into(),
             lost: None,
+            refused: None,
             captured: None,
             passes: vec![],
         };
@@ -434,12 +435,14 @@ pub(super) fn sharing(folder: &Folder) -> (Studio, [Id; 2]) {
     lost.discard();
     let room = Rehearsal::default();
     let mut studio = Studio::new(Project::default(), Box::new(room));
-    studio.recover(Unsaved {
-        take: None,
-        taken: None,
-        takes: shared.to_vec(),
-        ..work
-    });
+    studio
+        .recover(Unsaved {
+            take: None,
+            taken: None,
+            takes: shared.to_vec(),
+            ..work
+        })
+        .expect("fresh studio");
     studio.keep_in(vault);
     assert_eq!(folder.files("vault", "tape").len(), 1);
     (studio, both)

@@ -176,6 +176,11 @@ impl Shelf {
         };
         Waiting {
             all: self.all.iter().map(told).collect(),
+            discarded: self
+                .all
+                .iter()
+                .filter(|s| s.place == Place::Discarded)
+                .count(),
             newest: self.newest,
             failed: self.failed.clone(),
         }
@@ -285,6 +290,14 @@ impl Shelf {
             let mut whole = shelved.take.with(cut);
             whole.label.borrowed.extend(borrowed);
             shelved.take = Arc::new(whole);
+        }
+    }
+
+    /// The file was read successfully, even if the song has changed.
+    pub(super) fn read_again(&mut self, id: Id) {
+        let mut all = self.all.iter_mut();
+        if let Some(shelved) = all.find(|shelved| shelved.take.label.id == id) {
+            Arc::make_mut(&mut shelved.take).label.refused = None;
         }
     }
 

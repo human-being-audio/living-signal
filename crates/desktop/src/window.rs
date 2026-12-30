@@ -9,8 +9,8 @@ use std::{cell::RefCell, collections::HashSet, time::Duration};
 
 use host::Inputs;
 use project::{Does, Edit, Id, Onto, Placement, Region};
-use rune::{Cx, El, Key, KeyEvent, Live, LiveText, Mods, TextEdit, Tx, col};
-use studio::{Command, Now, Press, Studio, place, trigger};
+use rune::{Cx, El, Live, LiveText, TextEdit, Tx, col};
+use studio::{Command, Now, Studio, place, trigger};
 use timing::{MeterMap, Quarters};
 
 use crate::{
@@ -96,6 +96,7 @@ pub struct Window {
     pub(crate) rack_result: Option<studio::RackResult>,
     /// What to look for in it.
     pub(crate) search: TextEdit,
+    pub(crate) chooser: devices::Chooser,
     pub(crate) push_end: TextEdit,
     /// The track whose devices are shown.
     pub(crate) chain: Option<usize>,
@@ -104,6 +105,8 @@ pub struct Window {
     pub(crate) stage: Stage,
     /// The clip whose notes are shown.
     pub(crate) open: Option<Open>,
+    /// The same editor while its devices have the floor.
+    pub(crate) behind: Option<Box<Open>>,
     pub(crate) showing: Showing,
     pub(crate) arranged: Arranged,
     pub(crate) edit_grid: crate::edit_grid::EditGrid,
@@ -170,11 +173,13 @@ impl Window {
             menu: None,
             rack_result: None,
             search: TextEdit::default(),
+            chooser: devices::Chooser::default(),
             push_end: TextEdit::default(),
             chain: None,
             layer: None,
             stage: Stage::Play,
             open: None,
+            behind: None,
             showing: Showing::default(),
             arranged: Arranged::default(),
             edit_grid: crate::edit_grid::EditGrid::default(),
@@ -238,7 +243,7 @@ impl Window {
         self.studio.look();
         self.follow_bounce();
         if self.parts_at != self.studio.news() {
-            self.gestures.destination = None;
+            self.gestures.hover = crate::dragging::Hover::default();
             self.parts_at = self.studio.news();
             self.labels = grid::Labels::of(&self.studio);
             let after = Parts::of(self.studio.project(), self.studio.opened());
@@ -309,9 +314,11 @@ impl Window {
     }
 
     pub(crate) fn show(&mut self, showing: Showing) {
-        self.leave_expanded();
         self.clear_previews();
         if self.showing != showing {
+            if let Some(o) = self.open.as_mut().or(self.behind.as_deref_mut()) {
+                o.expanded = false;
+            }
             self.arranged.forget_rows();
         }
         self.showing = showing;
@@ -487,30 +494,23 @@ impl Window {
 
 /// Runs before each frame. `true` draws the window again.
 pub(crate) fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
+    // A worker update can close a menu in the same batch as a returned key.
+    let was_blocked = keys::editor_blocked(window);
     let mut changed = window.look() | window.meter(tx.clock());
     window.keep_bounce_focus(tx);
     changed |= devices::racks::finished(window, tx);
+    changed |= devices::keep_setting_focus(window, tx);
     changed |= crate::sampler::poll(window, tx);
     changed |= window.show_added_clip(tx);
     changed |= window.takes.look_again(&window.studio, tx.clock());
     window.takes.keep_focus(tx);
     window.keep_library_focus(tx);
-    // A plugin had no use for these. They do here what they always do.
-    for Press {
-        text,
-        command: cmd,
-        shift,
-    } in window.studio.take_presses()
-    {
-        let mods = Mods {
-            cmd,
-            shift,
-            ..Mods::default()
-        };
-        let key = Key::Text(text);
-        let key = KeyEvent { key, mods };
-        changed |= press_first(window, &key, tx) || press(window, &key, tx);
+    changed |= window.follow_choices(tx);
+    for key in window.studio.take_presses() {
+        changed |= keys::from_editor(window, &key, was_blocked);
     }
+    // A transport edit can rebuild the device list too.
+    window.keep_library_focus(tx);
     window.tidy();
     window.arranged.release_rows(tx);
     if window.open.as_ref().is_some_and(|o| o.unseen) {
@@ -560,16 +560,14 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     let inset = crate::library::width(window, size.0);
     let content_size = ((size.0 - inset).max(0.), size.1);
     let content = workspace(window, content_size, &theme);
-    let body = if inset > 0. {
-        rune::row()
-            .w_full()
-            .grow(1.)
-            .min_h(0.)
-            .child(crate::library::dock(window, inset, &theme))
-            .child(content)
-    } else {
-        content
-    };
+    // Keep the same parent for the workspace so a browser toggle
+    // preserves each scroll position, including the one in the roll.
+    let body = rune::row()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .children((inset > 0.).then(|| crate::library::dock(window, inset, &theme)))
+        .child(content);
     let whole = col()
         .instant_changes()
         .instant_entrances()

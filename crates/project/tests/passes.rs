@@ -116,6 +116,7 @@ fn label(id: Id) -> Label {
         tapes: [].into(),
         borrowed: [].into(),
         lost: None,
+        refused: None,
         captured: None,
         passes: vec![],
     }

@@ -6,7 +6,7 @@ use std::{
 };
 
 use headless::{Setup, Traces, Which};
-use model::Action;
+use model::{Action, NoteEvent};
 use project::{Edit, Project, TempoEdit};
 use timing::{Pulse, Quarters};
 
@@ -71,13 +71,22 @@ impl Studio {
                 }
             }
         }
+        let mut refused = false;
         for news in self.controller.news() {
             self.news += 1;
             match news {
                 News::Learned(mapping) => self.map(mapping),
                 News::Do(does) => self.obey(does.into()),
                 News::Turned(does, value) => self.turn(does, value),
-                News::Key(track, event, when) => self.key(Ask::Key(track, event, when)),
+                News::Key(track, event, when) => {
+                    // Try once for a chord. A release belongs to a stream
+                    // that already heard the press.
+                    let off = matches!(event, NoteEvent::Off { .. });
+                    if self.on.is_some() || !(off || refused) {
+                        refused = !self.key(Ask::Key(track, event, when));
+                    }
+                    self.controller.sent_key();
+                }
             }
         }
         self.hear();
@@ -128,14 +137,14 @@ impl Studio {
         for reply in replies {
             self.news += 1;
             match reply {
-                Reply::Captured(take, complete) => {
+                Reply::Captured(run, ran, take, complete) => {
                     // A live Capture can write what is still sounding, while
                     // the checkpoint also needs the parts waiting for Undo.
                     // The run goes on, and hands back its own take at the end.
                     let complete = complete.map_or_else(|| take.clone(), |complete| *complete);
                     let failed = complete.as_ref().err().or(take.as_ref().err()).cloned();
                     if let Some(keeper) = &self.keeper {
-                        keeper.keep(Keep::Captured(self.last_run, complete));
+                        keeper.keep(Keep::Captured(run, complete, ran));
                     }
                     match (failed, take) {
                         (None, Ok(take)) => {
@@ -428,15 +437,15 @@ impl Studio {
     }
 
     /// A key that nobody has heard, because the sound card was gone.
-    fn key(&mut self, key: Ask) {
+    fn key(&mut self, key: Ask) -> bool {
         if !self.open_up(true) {
-            return;
+            return false;
         }
         if !self.on.as_ref().is_some_and(|line| line.is_ready) {
             self.be_ready();
         }
         self.ask(key);
-        self.controller.sent_key();
+        true
     }
 
     /// What it takes to play the song, or to have it ready if that is no run.

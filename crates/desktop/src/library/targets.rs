@@ -32,7 +32,7 @@ pub(crate) fn new_track(w: &Window, t: &Theme) -> Option<El> {
 }
 
 fn new_target(w: &Window, t: &Theme) -> Option<El> {
-    if !w.library.open || w.stage != Stage::Play {
+    if !w.library.browsing() || w.stage != Stage::Play {
         return None;
     }
     let (version, selected) = (w.library.version, w.library.at);
@@ -105,7 +105,7 @@ fn new_target(w: &Window, t: &Theme) -> Option<El> {
 }
 
 pub(crate) fn marker(w: &Window, track: usize, at: usize, t: &Theme) -> Option<El> {
-    if !w.library.open || w.stage != Stage::Play {
+    if !w.library.browsing() || w.stage != Stage::Play {
         return None;
     }
     let before = w.studio.project().strip(track)?.devices.get(at)?;
@@ -162,7 +162,7 @@ pub(crate) fn first(w: &Window, clip: El, t: &Theme) -> El {
 
 pub(crate) fn end(w: &Window, track: usize, t: &Theme) -> Option<El> {
     let b = &w.library;
-    if !b.open || w.stage != Stage::Play {
+    if !b.browsing() || w.stage != Stage::Play {
         return None;
     }
     let target = Destination::Chain(track);

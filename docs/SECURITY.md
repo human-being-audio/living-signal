@@ -157,6 +157,15 @@ These look like good security and would make a worse DAW. Don't add them.
   attach a stale take to these edits or give that record a tape to
   retire. Keep signalling failure for the take. See [recovery after a
   refusal](proposals/takes.md#recovery-after-a-refusal).
+- Only a failed size or read-back check on a finished take still in
+  memory can mark its label as refused. Keep temporary storage errors
+  retryable. Store the kind of refusal and, when known, a checkpoint
+  number and timing. Never store an operating system error or a path
+  there. This hint confers no right to a file. Validate any recovery
+  the player selects as a separate record. Record a whole copy only after
+  the finished take has been verified with the song. This describes the
+  successful write and does not assert that the copy is still there.
+  Ignore contradictory pass details when the file was refused.
 - A take can repeat a short clip many times. When copying extra file fields into new clips, charge for the encoded bytes before reading them and each value after parsing, including the bytes of strings and numbers. All the sources share the project expansion limit. Failure leaves the take in memory and the previous recovery copy on disk.
 - For [repeated notes](ARCHITECTURE.md#the-song-file), check every
   reference before expanding the first one. Require a unique source
@@ -175,6 +184,13 @@ child into a device on the main signal path. Bound the number of note
 paths, including the product of successive splits.
 
 ### 3. Plugins are contained for reliability
+- Treat a returned editor key as a request for a specific shortcut.
+  Only accept one character while that editor is open. The window
+  accepts Space, unmodified scene and transport keys and the two view
+  shortcuts listed in [Design](DESIGN.md#12-the-keyboard-belongs-to-the-music).
+  Never replay a worker message as typing or a general window command.
+  In particular, a plugin cannot start a new song, open or save files,
+  undo, or make a choice on behalf of the focused control this way.
 - Check the version of a plugin device before looking it up,
   assigning a worker or sending state. Even a recognised id in a
   newer description cannot ask for a worker. A plugin's running
@@ -189,6 +205,12 @@ paths, including the product of successive splits.
   plugin id, ports and rate. Forward no other messages.
 - Scan plugins in a separate process, with a time limit, from the first version. One that crashes or hangs is quarantined, shown to the user, and can be retried.
 - **Not settled:** in releases, plugins should run outside the main process, so a crash costs one device or a small group and never the song. In-process would be an option for small buffers. Measured on macOS, isolation adds no latency and costs a small share of a buffer, and editors can stay inline: see the proposal in [decision 0002](decisions/0002-plugin-isolation.md). Until it is settled we run every plugin in a process of its own, and nothing else.
+- If audio work has been stuck for more than three seconds, check
+  the worker's exit status without waiting. A confirmed exit counts
+  as a crash even if the control channel still looks open. Without
+  evidence of exit report a hang. A reason already reported by the
+  worker still comes first. Only the thread watching the plugin does
+  this check.
 - One that stops comes back once by itself, set up as it last was. If it stops again within a minute, it waits for somebody to say so. An effect that doesn't run lets the sound through.
 - What a plugin says of itself is a stranger's text. Names and values are cut to one short line without control characters, and a song can only turn settings that the plugin has said it has, no further than it has said they go.
 - Nothing waits on a plugin forever. One gets a minute to start, whether it hangs or its process never listens. A folder of plugins that says nothing for half a minute, such as one on a computer that is gone, is left out and named among those that could not be used. Saving a song gives all of them half a second together, then uses the last known state and says so. Saving a rack gives just its running plugins the same half second. If any of those fail to answer, leave the rack file alone. Preserve the stored state of missing plugins. A plugin that had a state and says that it can't give one now counts as one that doesn't answer. Only one that never had any is taken at its word that there is nothing to save.
@@ -268,6 +290,26 @@ that exchange needs a lock.
   runs send their checkpoints there. Pass the new destination on the
   existing show channel. The audio callback has no part in the change.
   Leave earlier records intact.
+- Switching on recovery must not remove a temporary recording folder
+  in use. Keep existing tapes, timing files and original waves by their
+  original private paths. Write new files beside the recovery record.
+  Only a directory created here for this session can become an earlier
+  recording folder. Never infer permission to delete a file from a path
+  found in a recovery record.
+- Restore one record into a fresh studio, before attaching a keeper.
+  Reject a second attempt before reading the record. It must never
+  change which song a running keeper writes, even if the incoming
+  record is damaged. Return a refused in-memory copy to the caller.
+  Attaching a keeper later still protects the current song.
+- Two recovery records in one folder can name the same recording,
+  even after restarting. Before retiring a private WAV, tape with its
+  timing file, or take, exclude files still named by another record.
+  Include records in use. On a read error or unknown record, leave
+  the files alone. Inspect references on the recovery worker only
+  when there are files to retire. Never take a name from another
+  record as a request to delete it. Warn in Problems when cleanup
+  is unsafe or fails. Retry only with names this session already
+  owned. A later session cannot infer ownership from old paths.
 - A loop owns every recording of that run, even when the list of
   [passes](proposals/takes.md#passes-of-a-loop) fills up or the
   worker fails. On recovery, the checkpoint of a run owns every
@@ -297,8 +339,39 @@ that exchange needs a lock.
   Neither a cached date and length nor a timeout can authorize deletion.
 - When two inputs share a recorded bar, keep each tape until the captured song has its file. The second input's lead-in must never overwrite the first. When making a WAV, bound the required part by the next cut and by the end of the recording in the clip.
 - Validate the complete recovery record before replacing the previous copy. Each project in it has the same JSON nesting limit as a standalone song. Reject repeated keys in the wrapper. Leave an existing damaged record on disk if it cannot be read.
+- At startup skip records in use. Read one record at a time until
+  one passes the existing recovery checks. Only that song may start
+  devices. Keep unreadable records intact. Discard the selected
+  record only after its replacement has been kept. Its own keeper
+  holds the original lock through failed writes. A known song with
+  nothing left to keep, after Save, also releases it. A write before
+  the song arrives, a song kept without a take or its pass labels,
+  and a different keeper's success do not. Check the original bytes
+  before retiring the record, ahead of its private media. Read only
+  a regular file within the record limit. If it changed, cannot be
+  read or cannot be removed, keep the lock, report the problem and
+  retry on an explicit write. Treat an absent record as retired.
+  A link to identical bytes cannot authorize deletion. A local
+  process could still replace the file between the check and removal.
+- If an older take file has already gone, keep its label and report
+  the failure. A replacement that names that same file in the same
+  folder keeps everything the original knew. It can retire the
+  record. A failed copy into another folder or an unwritten take
+  held in memory cannot. If the complete write fails, avoid a newer
+  song-only copy hiding the take on restart. Only skip that fallback
+  while the restored song is unchanged and its source still matches.
 - If a take overlaps a later edit, keep the current song, the newest take and the alternative for Undo in one private record. Older takes have private files of their own beside it, each with the song that it was played on. So has one with the passes of a loop, which are in that file. Check the song that a pass gives like any other before using it. If the passes don't fit or can't be read again, keep the take without them. A record names such a file by the take's id only, never by a path. Check each like a record. Check their track, control and source identities. Only the take can append clips. The take and the alternative must agree on the ids of tracks and controls. For a [removal](proposals/recording.md#removing-a-track-or-device), the current song can omit ids only if at least one missing line changed in the take. It cannot introduce another id. Each part must fit the project limits and the whole record must fit the existing size limit. Open only the current song.
 - A [refused take](proposals/recording.md#when-capture-cannot-write-the-take) cannot stand in for an empty one. Keep its tapes and the previous usable record. After a failed Stop, give later work a separate record and keep the earlier one locked until this session ends.
+- A normal Save checks the contents of the existing song against
+  the version this window opened or last wrote. A different or
+  absent file must stop Save before replacing either it or the
+  backup. Dates and lengths cannot establish a match. Save As is
+  an explicit destination choice and still checks file type and
+  readability. This protects against an intervening completed save.
+  Another process can still race the check and the rename.
+- On recovery a missing, unreadable, unknown or changed original
+  leaves an editable copy. Keep the old location for its sounds.
+  Treat a missing or invalid revision in a recovery record as unknown.
 - Save to a temporary file, flush it, then rename it into place and keep the previous version. Never write over a project that is unreadable or from another version, and never over a sound file, whatever is in it. A recovery record or a take of another version stays on the disk and isn't opened. Until the [first release](ARCHITECTURE.md) only the newest version of the format opens.
 
 - Bounce in place uses a worker like export, with one output open

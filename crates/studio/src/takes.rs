@@ -47,6 +47,8 @@ pub(crate) struct Played {
 pub(crate) struct Waiting {
     /// The newest first. Undo can bring some of them back.
     pub(crate) all: Vec<Arc<Finished>>,
+    /// These takes stay in the list only for Undo until the song closes.
+    pub(crate) discarded: usize,
     /// The one that `Capture` means, or would mean after an Undo.
     pub(crate) newest: Option<Id>,
     /// Why the last run has none, although something was played in it.
@@ -68,6 +70,36 @@ pub(crate) fn now() -> u64 {
 pub(crate) fn since_1970(time: SystemTime) -> u64 {
     let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
     u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Describe a known refusal without ever substituting its earlier checkpoint.
+pub(crate) fn refusal(label: &Label, hint: project::Refusal) -> String {
+    use project::VerifiedTake;
+
+    if let Some(VerifiedTake::Whole(copy)) = hint.checkpoint
+        && copy.id == label.id
+        && copy.played == label.played
+        && copy.ran == label.ran
+    {
+        let why = match hint.reason {
+            project::RefusalReason::TooLarge => "It was too large to save beside this song.",
+            project::RefusalReason::Unverified => "Its own file could not be verified.",
+        };
+        return format!("The whole take was verified in a separate recovery copy. {why}");
+    }
+    let why = match hint.reason {
+        project::RefusalReason::TooLarge => "The full take was too large to save.",
+        project::RefusalReason::Unverified => "The full take could not be verified.",
+    };
+    let part = match hint.checkpoint {
+        Some(VerifiedTake::Earlier(part)) if part.id != label.id => part,
+        _ => return format!("{why} No earlier part was verified."),
+    };
+    let Some(ran) = part.ran.filter(|ran| *ran > 0) else {
+        return format!("{why} An earlier part was verified in a separate recovery copy.");
+    };
+    let time = format!("{}.{:03}", ran / 1_000, ran % 1_000);
+    format!("{why} The first {time} s were verified in a separate recovery copy.")
 }
 
 /// One that is still being played, after so many milliseconds. It gets another id once it
@@ -97,6 +129,7 @@ impl Finished {
             tapes: tapes(&played.song, is_tape).collect(),
             borrowed: [].into(),
             lost: None,
+            refused: None,
             captured: None,
             passes: vec![],
         };
@@ -142,7 +175,14 @@ impl Finished {
                 let (label, path) = (self.label.clone(), path.clone());
                 let kept = KeptTake { label, path };
                 let read = pass.map_or_else(|| kept.read(), |number| kept.read_pass(number));
-                let read = read.map_err(|error| format!("This take can't be read: {error}"));
+                let read = read.map_err(|error| {
+                    if let Some(hint) = self.label.refused
+                        && matches!(kept.path.try_exists(), Ok(false))
+                    {
+                        return refusal(&self.label, hint);
+                    }
+                    format!("This take can't be read: {error}")
+                });
                 let (before, after) = read?;
                 (before, after, None)
             }

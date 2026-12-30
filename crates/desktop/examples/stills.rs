@@ -486,6 +486,7 @@ fn without_sound(name: &str) -> Window {
     match name {
         "routing" => routed(false),
         "routes" => routed(true),
+        "ducker" | "ducker-long" => duplicate_source(name == "ducker-long"),
         "plugins" => library::plugged(),
         "library" => library::open(),
         "choosing" => library::choosing(),
@@ -504,6 +505,24 @@ fn without_sound(name: &str) -> Window {
         }
         _ => session(name),
     }
+}
+
+fn duplicate_source(long: bool) -> Window {
+    let mut song = jam();
+    let name = if long {
+        "Bass through the corridor and down the stairs"
+    } else {
+        "Bass"
+    };
+    song.tracks[0].name = name.into();
+    song.tracks[1].name = name.into();
+    song.apply(&Edit::Chain {
+        track: 1,
+        change: Chain::Move { from: 5, to: 1 },
+    });
+    let mut window = after(song, &[]);
+    window.show_devices(1);
+    window
 }
 
 fn session(name: &str) -> Window {

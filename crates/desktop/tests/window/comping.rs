@@ -14,7 +14,7 @@ fn q(n: u32) -> Quarters {
     Quarters::whole(n)
 }
 
-fn passes(name: &str, size: (f32, f32)) -> (Folder, Desk) {
+fn recorded(name: &str, size: (f32, f32)) -> (Folder, Desk) {
     let folder = Folder::new(name);
     let mut project = Project::default();
     for microphone in ["Voice", "Room"] {
@@ -55,8 +55,19 @@ fn passes(name: &str, size: (f32, f32)) -> (Folder, Desk) {
     studio.look();
     let mut desk = Desk::around(studio, room, size);
     until(&mut desk, |d| d.screen.state.studio.can_capture());
+    (folder, desk)
+}
+
+fn passes(name: &str, size: (f32, f32)) -> (Folder, Desk) {
+    let (folder, mut desk) = recorded(name, size);
     desk.click("Capture");
-    until(&mut desk, |d| {
+    complete(&mut desk);
+    desk.click("Show Arrangement");
+    (folder, desk)
+}
+
+fn complete(desk: &mut Desk) {
+    until(desk, |d| {
         let s = &d.screen.state.studio;
         !s.is_capturing() && s.reads() == 0 && !s.finishing_recording()
     });
@@ -67,10 +78,26 @@ fn passes(name: &str, size: (f32, f32)) -> (Folder, Desk) {
         "{:?}",
         desk.screen.state.studio.problem()
     );
-    assert_eq!(song.comps[0].members[0].lanes.len(), 4);
-    assert_eq!(song.comps[0].picks[0].pass, 2);
-    desk.click("Show Arrangement");
-    (folder, desk)
+    for comp in &song.comps {
+        assert_eq!(comp.members[0].lanes.len(), 4);
+        assert_eq!(comp.picks[0].pass, 2);
+    }
+}
+
+#[test]
+fn capture_waits_for_both_microphones_when_the_writer_is_held() {
+    let (_folder, mut desk) = recorded("comp-held", ROOM);
+    let room = desk.room.clone();
+    let held = room.hold_files();
+    desk.click("Capture");
+    desk.wait(0);
+    let s = &desk.screen.state.studio;
+    assert!(s.is_capturing());
+    assert!(s.project().comps.is_empty());
+    assert!(s.project().tracks.iter().all(|t| t.placements.is_empty()));
+    drop(held);
+    complete(&mut desk);
+    assert_eq!(desk.screen.state.studio.waiting_takes().count(), 0);
 }
 
 fn open(desk: &mut Desk) {

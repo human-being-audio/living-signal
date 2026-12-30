@@ -37,10 +37,44 @@ pub struct Taken {
     pub ran: Option<u64>,
 }
 
+/// What the last successful write of this performance contained.
+/// A live checkpoint has its own number. A whole take retains its own
+/// number when written inside a song.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VerifiedTake {
+    Earlier(Taken),
+    Whole(Taken),
+}
+
+/// The finished take was available in memory but could not be kept as a
+/// separate file. The checkpoint never substitutes for it on Capture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusal {
+    pub reason: RefusalReason,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<VerifiedTake>,
+}
+
+/// A permanent failure while preparing the file, never an I/O error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RefusalReason {
+    TooLarge,
+    Unverified,
+}
+
 /// What can be said about a take without reading it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Label {
     pub id: Id,
+    /// A damaged hint must never hide an otherwise readable take.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "if_it_reads"
+    )]
+    pub refused: Option<Refusal>,
     /// When somebody pressed Play for it, in milliseconds since 1970.
     pub played: u64,
     /// How long the song was played for it, in milliseconds, from Play to Stop. Every time
@@ -424,6 +458,7 @@ mod tests {
             tapes: [Id::new()].into(),
             borrowed: ["a0".repeat(32)].into(),
             lost: None,
+            refused: None,
             captured: Some(recorded),
             passes: vec![pass],
         };

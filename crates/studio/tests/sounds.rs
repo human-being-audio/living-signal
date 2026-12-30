@@ -30,6 +30,21 @@ impl Folder {
         Self(folder)
     }
 
+    /// Take only what is on disk before Stop.
+    fn snapshot(&self, snapshot: &Self) -> std::io::Result<()> {
+        for entry in fs::read_dir(&self.0)? {
+            let file = entry?;
+            if file
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "kept" || ext == "take")
+            {
+                fs::copy(file.path(), snapshot.0.join(file.file_name()))?;
+            }
+        }
+        Ok(())
+    }
+
     /// A file with noise in it, and what is in it.
     fn noise(&self, name: &str, seed: u32, frames: usize) -> (PathBuf, Vec<Frame>) {
         let mut state = seed;
@@ -404,7 +419,7 @@ fn work_that_was_lost_comes_back_with_its_sounds() {
     let lost = ours.lost().into_iter().next().unwrap().read().unwrap();
 
     let (mut studio, room) = self::studio(empty());
-    studio.recover(lost);
+    studio.recover(lost).expect("fresh studio");
     read(&mut studio);
     assert_eq!(studio.problem(), None);
     studio.act(Command::Play);
@@ -542,6 +557,9 @@ fn preparing_a_speed_preview_does_not_edit_the_song_or_replace_its_playback_view
     assert_eq!(studio.undo_name(), Some("Add sound"));
 }
 
+#[path = "sounds/chance.rs"]
+mod chance;
+
 #[path = "sounds/speed.rs"]
 mod speed;
 
@@ -555,3 +573,60 @@ mod anchors;
 mod computer;
 #[path = "sounds/sampler.rs"]
 mod sampler;
+
+#[test]
+fn a_recovered_copy_keeps_its_relative_sounds_even_when_the_song_file_has_gone() {
+    let (from, to, copy) = (
+        Folder::new("voice"),
+        Folder::new("unsaved"),
+        Folder::new("copied"),
+    );
+    let (path, noise) = from.noise("Vocal.wav", 3, 30_000);
+    let song = to.0.join("Gone.song");
+    let copy_path = copy.0.join("New.song");
+    let vault = || Vault::open(&to.0.join("vault")).expect("vault");
+    let (mut first, _) = studio(empty());
+    add(&mut first, &path, START);
+    first.act(Command::SaveAs(song.clone()));
+    read(&mut first);
+    assert_eq!(first.problem(), None);
+    first.close();
+    fs::remove_file(path).unwrap();
+
+    let (mut second, _) = studio(empty());
+    second.keep_in(vault());
+    second.act(Command::Open(song.clone()));
+    read(&mut second);
+    second.act(Command::Tempo(q(139, 1)));
+    second.close();
+    fs::rename(&song, to.0.join("Moved.song")).unwrap();
+
+    let (mut recovered, _) = studio(empty());
+    let lost = vault().lost().pop().unwrap();
+    recovered.resume(lost, vault());
+    read(&mut recovered);
+    assert_eq!(recovered.path(), None);
+    assert!(recovered.is_unsaved());
+    assert!(recovered.problems().any(|p| p.contains("Save As")));
+    let cut = recovered.project().clips[0].sounds[0].clone();
+    assert!(
+        matches!(recovered.reading(&cut), Some(Reading::Ready(sound)) if sound.whole().unwrap() == noise)
+    );
+    recovered.act(Command::Save);
+    assert!(!song.exists());
+    recovered.act(Command::SaveAs(copy_path.clone()));
+    read(&mut recovered);
+    assert_eq!(recovered.problem(), None);
+    assert_eq!(recovered.path(), Some(&*copy_path));
+    recovered.close();
+    drop(to);
+
+    let (mut reopened, _) = studio(empty());
+    reopened.act(Command::Open(copy_path));
+    read(&mut reopened);
+    assert_eq!(reopened.project().speed, q(139, 1));
+    let cut = &reopened.project().clips[0].sounds[0];
+    assert!(
+        matches!(reopened.reading(cut), Some(Reading::Ready(sound)) if sound.whole().unwrap() == noise)
+    );
+}

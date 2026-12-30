@@ -214,7 +214,7 @@ pub(crate) struct Edited {
 
 pub(crate) enum Reply {
     Editor(headless::EditorTurn),
-    Captured(Take, Option<Box<Take>>),
+    Captured(u64, Option<u64>, Take, Option<Box<Take>>),
     Refused(String),
     /// Devices that were on their way in when the song stopped have to be made
     /// again.
@@ -502,7 +502,12 @@ impl Run {
                         .base
                         .as_deref()
                         .and_then(|base| self.capture(Some(base)));
-                    self.reply(Reply::Captured(take, complete.map(Box::new)));
+                    self.reply(Reply::Captured(
+                        self.number,
+                        self.ran(),
+                        take,
+                        complete.map(Box::new),
+                    ));
                 }
             }
             Ask::Record(recording) if self.rolls() => {

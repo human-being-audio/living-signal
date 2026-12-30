@@ -1,11 +1,15 @@
 //! Plugins that are looked for, chosen, opened and that fail.
 
+mod return_key;
+
 use desktop::jam;
 use project::Format;
 use rune::{Key, Mods};
 use studio::{Condition, Listed, Rehearsal, Studio, Understudies};
 
 use crate::Desk;
+
+mod returned;
 
 /// A window on the jam, with some plugins that stand in for real ones.
 fn plugged() -> (Desk, Understudies) {
@@ -109,8 +113,8 @@ fn a_plugin_says_its_format_only_if_it_is_there_in_both() {
         "Ducker",
         "Soft clipper",
         "Alone, FabFilter",
-        "Nameless, CLAP",
-        "Nameless, VST3",
+        "Nameless, Unknown maker, CLAP",
+        "Nameless, Unknown maker, VST3",
         "Pro-Q 4, FabFilter, CLAP",
         "Pro-Q 4, FabFilter, VST3",
         "Room, Someone",
@@ -133,7 +137,7 @@ fn a_plugin_says_its_format_only_if_it_is_there_in_both() {
     desk.click("New device");
     desk.letters("CLAP");
     let claps = [
-        "Nameless, CLAP",
+        "Nameless, Unknown maker, CLAP",
         "Pro-Q 4, FabFilter, CLAP",
         "Room, Someone",
         "Zebra, u-he, CLAP",
@@ -226,7 +230,11 @@ fn only_the_first_of_thousands_are_drawn() {
     assert_eq!(height, 24.0, "a long list leaves it alone");
     let [_, last, ..] = desk.get("Effect 0194, Tests").bounds;
     assert!(desk.get("1805 more").bounds[1] > last);
-    assert!(desk.get("Find plugins again").bounds[1] > desk.get("1805 more").bounds[1]);
+    // Find stays outside the scrolling list, even with thousands of results.
+    let [_, find, _, height] = desk.get("Find plugins again").bounds;
+    assert!(find > desk.get("Search").bounds[1]);
+    assert!(find + height <= desk.get("Browse instruments and effects").bounds[1]);
+    assert!(find < last);
 
     desk.letters("effect 1");
     assert_eq!(desk.choices().len(), 200);

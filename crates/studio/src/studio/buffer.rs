@@ -157,6 +157,7 @@ impl Studio {
         self.held_rate = Some(self.sample_rate());
         self.set_request(request);
         if !self.open_with(true, retry) {
+            self.inputs.end_monitors();
             return;
         }
         self.tend_inputs();
@@ -209,9 +210,12 @@ impl Studio {
         let message = if ready {
             "Kept the previous rate. These plugins did not return their settings"
         } else {
-            "Playback stopped. Try again after these plugins return their settings"
+            "Playback stopped. These plugins did not return their settings"
         };
-        let words = super::files::some_of(message, silent);
+        let mut words = super::files::some_of(message, silent);
+        if !ready {
+            words.push_str(". Try again, reconnect the previous output or remove the plugins. Removal may lose unsaved settings.");
+        }
         self.problems.say_of(About::Plugin, "rate", words);
         self.news += 1;
         ready

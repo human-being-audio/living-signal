@@ -294,8 +294,8 @@ Count a turn and every candidate note and sound cut, including a miss
 or a silent turn. Inspect at most 65,536 units per track and 1,048,576
 in all. Also keep the shared limit of 65,536 turns and newly realised
 candidates. A turn always costs one here. Only within one placement
-and one unchanged version may a complete turn of up to 64 notes,
-without sound cuts, reuse its immutable notes. Decide every note
+and one unchanged version may a complete turn
+reuse its immutable notes and sound cuts. Decide every note
 again with the same frame edges and visit count as playback. Use the
 exact set of survivors, including the empty set. Charge all candidates
 on the first occurrence of each result, even the notes that missed.
@@ -342,6 +342,22 @@ tests, play three bars, exceed the field or byte limit at four and
 stop. Launch again. A restart during bar four of this second run must
 offer both three-bar checkpoints. Check the files before Stop.
 
+When a finished take is too large to keep on its own, report that
+refusal separately from a lost file. The keeper can name the last
+checkpoint that it wrote and read back for that run, including a live
+Capture. Record its own take number and, if known, the duration at
+that checkpoint. Never treat three bars as four. Only the player's
+explicit choice of an earlier performance can recover those bars.
+A first failed write has no checkpoint to offer. If the finished take
+later fits inside the song, the verified whole takes precedence over
+any earlier checkpoint. For example, after removing a large device,
+the last write at Stop can contain all 7.371 s in place of the first
+6.001 s. Mark the whole only after that write succeeds. Never infer a
+duration from the time between writes. The same limits apply
+and the song, the recording and the transport stay where they were.
+[Recovery tests](../crates/studio/tests/recovery/long.rs) use a 190 KiB
+limit and two consecutive restarts.
+
 For the 64-track example, give each of the fifteen certain notes an
 extra field `{"x":true}`. Unpacking it costs three units for the encoded
 text, the key and the value together. A bar costs 64 × 15 × 3 = 2,880.
@@ -349,6 +365,49 @@ Bar 68 costs 195,840, just below 196,608. Warn by 69. Bar 91 still
 fits at 262,080. Refuse 92. The [recovery tests](../crates/studio/tests/recovery/long.rs)
 reach the same limit with shorter turns, then stop, reopen and capture.
 Count these costs on the keeper thread while the player performs.
+
+**A sound on the same clip (LIV-150).** A draw changes notes only.
+Share cuts together with their file positions. Count every cut on
+every inspection and charge the first copy of each distinct result
+for all its notes and cuts. Keep the placement and its phase separate.
+Correct the start of each sound for a loop return afterwards, on its
+own copy. The same applies to the other side of a crossfade. Extra
+fields still cost their full amount on every written turn.
+
+One cut per bar in the same 64-track set costs 55,680 × 18 =
+1,002,240 inspections and at most 55,680 + 128 × 17 = 57,856 shared
+units. At 16 tracks warn by bar 2,731 and refuse 3,641. At 64 tracks
+warn by 683 and refuse 911. Four cuts instead need 21 inspections
+per bar and track. Then 64 tracks fit 780 bars and refuse 781.
+[Long takes](../crates/model/tests/long_takes.rs) checks both sides
+of those boundaries and the notes and cuts of the 20-minute set.
+
+**A dense phrase (LIV-151).** The number of notes never changes
+the rule for sharing a complete turn. Number the attacks in clip
+order from zero. Reserve one bit for each, even for two keys at the
+same time. Keep the first 64 bits in the key. Each further word holds up
+to 64 more notes and costs eight bytes. Charge the turn and all
+its candidates before allocating anything for the result. Each
+extra word requires at least 64 inspected notes in that turn.
+A single turn fits at most 65,535 notes, or 1,023 extra words.
+The stored keys and the current lookup together cost at most
+8 KiB of extra words per placement, including misses. This bound
+excludes the fixed part of the key, the table and the notes.
+
+For example launch clip 41 at zero with 64 notes on key 60 and a
+65th on key 61 together with the last one. Give the first and 65th
+notes numbers 17 and 81, both at 50%. On the third turn their draws
+are 748 and 217. On the sixth they are 916 and 826. Only the higher
+key differs. Reusing the third result on the sixth turn adds a note.
+
+With 65 notes and no cuts each turn costs 66 inspections. On 16
+tracks warn by bar 745, keep 992 and refuse 993. On 64 tracks warn
+by 187, keep 248 and refuse 249. The four possible results need at
+most 64 × (248 + 4 × 65) = 32,512 shared units. These are work
+bounds. The separate limits on files and extra fields still apply.
+The private writer only abbreviates qualifying lists of up to 64
+notes. See [turns](../crates/model/tests/long_takes.rs) and
+[recovery](../crates/project/tests/recovery/dense.rs).
 
 While a clip with chance is playing, a note edit or *Roll again*
 starts at the first frame still to be handed over on that track.
@@ -1342,6 +1401,11 @@ song or replace the workers with older settings. If the original
 rate has gone, leave playback stopped until a player tries again.
 While stopped the last accepted rate still applies to edits and
 exports. A window update on its own never retries the switch.
+A chord queued while the output is gone gets one settings deadline
+per batch, including its releases. A release alone never reopens an
+output. Drain every refused key so later keys can reach the new stream
+directly. Stop input monitoring on failure. A different song starts
+at the output's current rate.
 [Rehearsals](../crates/studio/tests/on_disk/rates.rs) check both
 directions, a missing output, a silent plugin and Save and Open.
 

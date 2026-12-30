@@ -16,9 +16,16 @@ impl Studio {
         self.history.now()
     }
 
+    /// The destination of a plain Save. Without one, ask for a name.
     #[must_use]
     pub fn path(&self) -> Option<&Path> {
+        self.revision.as_ref()?;
         self.path.as_deref()
+    }
+
+    /// We know the old name, but cannot safely replace that file.
+    pub(super) const fn is_copy(&self) -> bool {
+        self.path.is_some() && self.revision.is_none()
     }
 
     /// What the song is called: after its file, once it has one.
@@ -26,6 +33,9 @@ impl Studio {
     pub fn name(&self) -> String {
         let file = self.path.as_ref().and_then(|path| path.file_stem());
         match (file, self.project().name.as_str()) {
+            (Some(file), _) if self.is_copy() => {
+                format!("{} (copy)", file.to_string_lossy())
+            }
             (Some(file), _) => file.to_string_lossy().into_owned(),
             (None, "") => "Untitled".into(),
             (None, name) => name.into(),
@@ -105,7 +115,8 @@ impl Studio {
         strips.map(level).collect()
     }
 
-    /// Goes up whenever anything changes, apart from what [`Studio::now`] tells.
+    /// Goes up on changes other than [`Studio::now`]. Read returned keys
+    /// with [`Studio::take_presses`] after every [`Studio::look`].
     #[must_use]
     pub const fn news(&self) -> u64 {
         self.news
@@ -132,7 +143,7 @@ impl Studio {
 
     #[must_use]
     pub fn is_unsaved(&self) -> bool {
-        self.history.is_unsaved() || self.is_turned || self.saving.is_some()
+        self.history.is_unsaved() || self.is_turned || self.saving.is_some() || self.is_copy()
     }
 
     /// Which step an undo would take back.

@@ -329,13 +329,15 @@ struct Line {
     stopping: Option<u64>,
     /// A song that can replace this one only once that reply has arrived. A new one is
     /// in no file yet.
-    opening: Option<(Option<PathBuf>, Box<project::Opened>)>,
+    opening: Option<(Option<files::Original>, Box<project::Opened>)>,
 }
 
 /// A project, and whatever is being done with it.
 pub struct Studio {
     history: History,
+    // Keep the source for relative sounds even if Save must ask where to go.
     path: Option<PathBuf>,
+    revision: Option<project::SongRevision>,
     venue: Box<dyn Venue>,
     /// While a change is pending or refused, the song and the workers
     /// continue to use the rate they had before the request.
@@ -349,6 +351,8 @@ pub struct Studio {
     last_run: u64,
     /// Do not repeat a warning the player dismissed during this run.
     warned_run: Option<u64>,
+    /// Remember a cleanup warning even after the player dismisses it.
+    said_cleanup: Option<&'static str>,
     modes: HashMap<Id, Automation>,
     sounds: bool,
     now: Option<Now>,
@@ -433,6 +437,7 @@ impl Studio {
         let mut studio = Self {
             history: History::new(project),
             path: None,
+            revision: None,
             held_rate: None,
             venue,
             on: None,
@@ -440,6 +445,7 @@ impl Studio {
             run: 0,
             last_run: 0,
             warned_run: None,
+            said_cleanup: None,
             modes: HashMap::new(),
             sounds: false,
             now: None,
@@ -569,12 +575,8 @@ impl Studio {
             Command::Redo => self.redo(),
             Command::New => self.begin_anew(),
             Command::Open(path) => self.open(path),
-            Command::Save => {
-                if let Some(path) = self.saves_to() {
-                    self.save(path);
-                }
-            }
-            Command::SaveAs(path) => self.save(path),
+            Command::Save => self.save(saving::Destination::Current),
+            Command::SaveAs(path) => self.save(saving::Destination::Chosen(path)),
             Command::RackFile(file) => self.start_rack_file(file),
             Command::Export(into) => self.export_into(into),
             Command::StopExport => self.export = None,

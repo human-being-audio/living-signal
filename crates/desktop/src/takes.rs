@@ -129,7 +129,7 @@ impl List {
                 asked.why = now.map(str::to_owned);
                 if let Some(shown) = self.shown.as_mut().filter(|_| now.is_some()) {
                     let row = asked.pass.map(|pass| passes::key(asked.take, pass));
-                    shown.told = Some(row.unwrap_or_else(|| key(asked.take)));
+                    shown.told = Some(row.unwrap_or_else(|| header_key(asked.take)));
                 }
             }
             // It worked, or somebody has read it, or it is about something else by now.
@@ -174,6 +174,11 @@ impl List {
 
 const OPENER: &str = "takes";
 const ALL: &str = "discard-takes";
+
+/// The take and its explanation, without the scrollable passes.
+fn header_key(take: Id) -> String {
+    format!("take-head-{}", take.get())
+}
 
 /// Of its row.
 fn key(take: Id) -> String {
@@ -390,6 +395,7 @@ fn line(
         Some(&tracks),
         bytes.as_ref(),
         lost.as_ref(),
+        take.refusal.as_ref(),
     ];
     let about: Vec<_> = about.into_iter().flatten().map(String::as_str).collect();
     let about = about.join(" · ");
@@ -429,7 +435,11 @@ fn line(
         bytes.as_deref()
     };
     facts = facts.children(beside.map(|beside| word(beside, theme)));
-    let why = window.takes.why(id, None).map(|why| reason(why, theme));
+    let why = window
+        .takes
+        .why(id, None)
+        .or(take.refusal.as_deref())
+        .map(|why| reason(why, theme));
     // The lines of the take itself are seen as well.
     let own = 2 + usize::from(lost.is_some());
     let room = seen(height).saturating_sub(own);
@@ -438,6 +448,13 @@ fn line(
         let words = word(&lost, theme).w_full().truncate().a11y_hidden();
         row().w_full().pl(30.0).pb(4.0).child(words)
     });
+    let header = col()
+        .key(header_key(id))
+        .w_full()
+        .gap(GAP)
+        .child(facts.children(Do::BOTH.map(act)))
+        .children(lost)
+        .children(why);
     col()
         .key(key(id))
         .role("listitem")
@@ -446,9 +463,7 @@ fn line(
         .a11y_value(if is_coming { "Capturing" } else { "" })
         .w_full()
         .gap(GAP)
-        .child(facts.children(Do::BOTH.map(act)))
-        .children(lost)
-        .children(why)
+        .child(header)
         .children(passes::opener(window, at, take, theme))
         .children(passes::view(window, at, take, room, theme))
 }

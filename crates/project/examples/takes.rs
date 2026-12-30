@@ -105,11 +105,13 @@ fn main() {
             tapes: [Id::new()].into(),
             borrowed: [].into(),
             lost: None,
+            refused: None,
             captured: None,
             passes: vec![],
         };
         let unsaved = Unsaved {
             path: None,
+            revision: None,
             project: project.clone(),
             before: None,
             take: ids.first().map(|_| take.clone()),

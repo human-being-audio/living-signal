@@ -110,6 +110,9 @@ impl Window {
             self.arranged = crate::arrangement::Arranged::default();
             self.routing = crate::grid::routing::Routing::default();
             (self.open, self.menu) = (None, None);
+            self.behind = None;
+            self.chain = None;
+            self.layer = None;
             (self.turning, self.adjusting) = (None, None);
             // A copy can have all the same IDs. A move belongs to one open song.
             self.gestures.slot = None;
@@ -123,14 +126,18 @@ impl Window {
             self.arranged.forget_rows();
         }
         // A placement can move without a track or a clip coming or going.
-        let followed = self.open.as_mut().and_then(|open| {
-            let active = before.clips.get(open.clip).copied();
-            let clip = open.sources.tidy(self.studio.project(), active)?;
-            open.clip = clip;
-            open.unseen = true;
-            open.select(vec![]);
-            Some(clip)
-        });
+        let followed = self
+            .open
+            .as_mut()
+            .or(self.behind.as_deref_mut())
+            .and_then(|open| {
+                let active = before.clips.get(open.clip).copied();
+                let clip = open.sources.tidy(self.studio.project(), active)?;
+                open.clip = clip;
+                open.unseen = true;
+                open.select(vec![]);
+                Some(clip)
+            });
         if before == after {
             return;
         }
@@ -142,15 +149,20 @@ impl Window {
             Named::Clip(at) => clip(at).map(Named::Clip),
         };
         self.naming.follow(named);
-        if let Some(open) = &mut self.open {
+        if let Some(open) = self.open.as_mut().or(self.behind.as_deref_mut()) {
             let other = || open.sources.ids().find_map(|id| open.sources.index(id));
-            match followed.or_else(|| clip(open.clip)).or_else(other) {
-                Some(clip) => open.clip = clip,
-                None => self.open = None,
+            if let Some(clip) = followed.or_else(|| clip(open.clip)).or_else(other) {
+                open.clip = clip;
+            } else {
+                (self.open, self.behind) = (None, None);
             }
         }
         if before.tracks != after.tracks {
             self.chain = self.chain.and_then(track);
+            if self.chain.is_none() {
+                self.layer = None;
+                self.resume_clip();
+            }
             self.menu = self.menu.and_then(|menu| match menu {
                 Menu::Project | Menu::Automation(_) | Menu::Signature => Some(menu),
                 Menu::Output(at) => track(at).map(Menu::Output),

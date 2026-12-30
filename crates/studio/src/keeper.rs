@@ -15,9 +15,10 @@ use project::{Id, KeptTake, PendingTake, Project, Recorded, Taken, Unsaved, Vaul
 use timing::Quarters;
 
 mod copies;
+mod filing;
 
 use crate::takes::{Finished, Held, Waiting, under_way};
-use copies::{Copies, SongCopy};
+use copies::{Copies, SongCopy, Unwritten};
 
 /// How long after something changed it is written down, with whatever else has
 /// changed by then.
@@ -76,6 +77,7 @@ pub(crate) enum Keep {
         project: Box<Project>,
         base: Option<Arc<Project>>,
         path: Option<PathBuf>,
+        revision: Option<project::SongRevision>,
         unsaved: bool,
         /// Where its sounds came from.
         sounds: BTreeMap<String, PathBuf>,
@@ -95,9 +97,9 @@ pub(crate) enum Keep {
         Option<u64>,
     ),
     /// The same, because somebody has asked for it.
-    Captured(u64, Take),
+    Captured(u64, Take, Option<u64>),
     /// A run has ended. What was played in it is one of these now, if anything was.
-    Ended(u64, Waiting),
+    Ended(u64, Waiting, Option<Id>),
     /// There is no longer a running performance to retry. A later
     /// recording needs a separate place in the recovery folder.
     Preserve,
@@ -114,6 +116,7 @@ pub(crate) enum Keep {
 pub(crate) struct Report {
     pub(crate) warning: Option<u64>,
     pub(crate) result: Result<(), String>,
+    pub(crate) cleanup: Option<&'static str>,
 }
 
 /// Writes unsaved work down on a thread of its own, because a disk can take its
@@ -125,10 +128,13 @@ pub(crate) struct Keeper {
 }
 
 impl Keeper {
-    pub(crate) fn new(mut vault: Vault) -> Self {
+    pub(crate) fn new(mut vault: Vault, source: Option<project::RecoverySource>) -> Self {
         let ((tell, told), (report, ends)) = (channel(), channel());
         let thread = thread::spawn(move || {
-            let mut work = Work::default();
+            let mut work = Work {
+                source,
+                ..Work::default()
+            };
             while let Ok(keep) = told.recv() {
                 let mut next = work.add(keep);
                 let due = Instant::now() + PAUSE;
@@ -142,14 +148,15 @@ impl Keeper {
                 let done = work.write(&mut vault);
                 let end = match &done {
                     Ok(record) => {
-                        work.forget_retired();
-                        work.forget_takes(&vault);
+                        work.retire(&vault, next != Next::More);
                         Report {
+                            cleanup: work.cleanup,
                             warning: record.warning,
                             result: work.left_out(),
                         }
                     }
                     Err(error) => Report {
+                        cleanup: work.cleanup,
                         warning: None,
                         result: Err(error.to_string()),
                     },
@@ -192,15 +199,19 @@ impl Keeper {
     pub(crate) fn ended(&self) -> Option<Report> {
         self.ends.try_iter().last()
     }
+
+    pub(crate) fn finish(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            self.keep(Keep::Done);
+            let _panicked = thread.join();
+        }
+    }
 }
 
 impl Drop for Keeper {
     /// Whatever has been said is written down before this returns.
     fn drop(&mut self) {
-        self.keep(Keep::Done);
-        if let Some(thread) = self.thread.take() {
-            let _panicked = thread.join();
-        }
+        self.finish();
     }
 }
 
@@ -213,12 +224,18 @@ struct Receipt {
 
 #[derive(Default)]
 struct Work {
+    /// Only this writer can replace the recovered song, even after a retry.
+    source: Option<project::RecoverySource>,
     song: Arc<SongCopy>,
     copies: Copies,
     base: Option<Arc<Project>>,
     unsaved: bool,
     /// What is being played by hand, and in which run.
     playing: Option<(u64, Take, Option<Taken>)>,
+    /// The last live checkpoint written and read back, and the run that made it.
+    verified: Option<(u64, Taken)>,
+    /// The last verified copy of each finished take, if any.
+    checkpoints: HashMap<Id, project::VerifiedTake>,
     takes: Waiting,
     /// Those that can have a file of their own.
     filed: HashSet<Id>,
@@ -228,7 +245,7 @@ struct Work {
     /// runs the studio still has the passes.
     only_take: HashMap<Id, String>,
     /// Those that nobody could read back, and why.
-    unwritable: HashMap<Id, String>,
+    unwritable: HashMap<Id, Unwritten>,
     tapes: BTreeMap<u64, PathBuf>,
     waiting: Vec<Sender<bool>>,
     retired: Vec<PathBuf>,
@@ -238,6 +255,8 @@ struct Work {
     earlier: Vec<Vault>,
     protected: HashSet<PathBuf>,
     protected_takes: HashSet<Id>,
+    review: bool,
+    cleanup: Option<&'static str>,
 }
 
 /// What to do once something has been taken in.
@@ -257,16 +276,22 @@ impl Work {
                 project,
                 base,
                 path,
+                revision,
                 unsaved,
                 sounds,
                 takes,
                 retired,
             } => {
+                let first = self.song.project.is_none();
                 self.song = Arc::new(SongCopy {
                     project: Some(*project),
                     path,
+                    revision,
                     sounds,
                 });
+                if first && self.source.is_some() {
+                    self.copies.restored = Some(self.song.clone());
+                }
                 self.unsaved = unsaved;
                 self.base = base;
                 self.wait_for(takes);
@@ -280,8 +305,15 @@ impl Work {
                 let take = take_at(&song, &performance, base.as_deref(), until);
                 self.playing = Some((run, take, ran.map(under_way)));
             }
-            Keep::Captured(run, take) => self.playing = Some((run, take, None)),
-            Keep::Ended(ended, takes) => {
+            Keep::Captured(run, take, ran) => self.playing = Some((run, take, ran.map(under_way))),
+            Keep::Ended(ended, takes, finished) => {
+                if let Some((run, earlier)) = self.verified
+                    && run == ended
+                    && let Some(id) = finished
+                {
+                    self.checkpoints
+                        .insert(id, project::VerifiedTake::Earlier(earlier));
+                }
                 self.wait_for(takes);
                 // Another can have begun since.
                 self.playing.take_if(|(run, ..)| *run <= ended);
@@ -303,6 +335,8 @@ impl Work {
     fn wait_for(&mut self, takes: Waiting) {
         self.filed
             .extend(takes.all.iter().map(|take| take.label.id));
+        // Check a new Discard or Redo now, while Undo still owns it.
+        self.review |= takes.discarded > self.takes.discarded;
         self.takes = takes;
     }
 
@@ -333,7 +367,12 @@ impl Work {
                     || self.takes.failed.is_some()
                     || !self.takes.all.is_empty();
                 if has_take
-                    && let Err(why) = self.copies.song_alone(vault, &self.song, self.unsaved)
+                    && let Err(why) = self.copies.song_alone(
+                        vault,
+                        &self.song,
+                        self.unsaved,
+                        self.source.as_ref(),
+                    )
                 {
                     return Err(io::Error::other(format!(
                         "{error}. The song also could not be kept ({why})"
@@ -353,9 +392,23 @@ impl Work {
         }
         let Some((next, near_limit)) = next else {
             vault.forget()?;
+            self.verified = None;
             return Ok(Receipt::default());
         };
+        let finished = next
+            .taken
+            .filter(|_| self.playing.is_none() && next.take.is_some());
         let near_bytes = self.keep(vault, next)?;
+        // A later edit can make the whole take fit inside the song.
+        // Only a successful write replaces the live checkpoint.
+        if let Some(whole) = finished {
+            self.checkpoints
+                .insert(whole.id, project::VerifiedTake::Whole(whole));
+        }
+        self.verified = self
+            .playing
+            .as_ref()
+            .and_then(|(run, _, which)| which.map(|taken| (*run, taken)));
         let warning = self
             .playing
             .as_ref()
@@ -395,9 +448,72 @@ impl Work {
 
     /// Called only after replacing or removing the previous copy. A failed
     /// write leaves both it and all of its files in place for the next try.
-    fn forget_retired(&mut self) {
+    fn retire(&mut self, vault: &Vault, retry: bool) {
+        const UNCHECKED: &str =
+            "Private files may stay on disk. A recovery record can’t be checked.";
+        const LEFT: &str = "Private files are still on disk. They couldn’t be removed.";
+        let waiting: HashSet<_> = self.takes.all.iter().map(|take| take.label.id).collect();
+        self.unwritable.retain(|id, _| waiting.contains(id));
+        self.checkpoints.retain(|id, _| waiting.contains(id));
+        self.without_passes.retain(|id| waiting.contains(id));
+        self.only_take.retain(|id, _| waiting.contains(id));
+        let review = std::mem::take(&mut self.review);
+        let defer = self.cleanup.is_some() && !review && !retry;
+        // A write can also mean the song is saved and there is nothing
+        // to keep. First wait for the song itself and all its takes.
+        if self.source.is_some()
+            && (defer
+                || self.song.project.is_none()
+                || self.unwritable.values().any(|take| !take.same_file)
+                || !self.only_take.is_empty())
+        {
+            return;
+        }
+        // Retire the recovered record before checking which private files
+        // are still in use. Keep the lock on failure for an explicit retry.
+        if let Some(old) = self.source.take()
+            && let Err(still) = old.retire()
+        {
+            self.source = Some(still);
+            self.cleanup =
+                Some("The earlier recovery copy couldn't be removed. It may appear again.");
+            return;
+        }
+        let nothing_due = self.retired.is_empty() && self.filed.len() == waiting.len();
+        if nothing_due && self.takes.discarded == 0 {
+            self.cleanup = None;
+            return;
+        }
+        // A failed check might involve large files. Tidy the take state
+        // as usual, but wait for an explicit retry before scanning again.
+        if defer {
+            return;
+        }
+        if nothing_due {
+            if review || self.cleanup.is_some() {
+                self.cleanup = (!vault.can_check_files()).then_some(UNCHECKED);
+            }
+            return;
+        }
+        let files = self.retired.iter().filter(|p| !self.protected.contains(*p));
+        let ended = self
+            .filed
+            .difference(&waiting)
+            .filter(|id| !self.protected_takes.contains(*id));
+        let Some((files, ended)) =
+            vault.unshared(files.cloned().collect(), ended.copied().collect())
+        else {
+            self.cleanup = Some(UNCHECKED);
+            return;
+        };
+        let mut failed = false;
+        self.filed.retain(|id| {
+            let stays = ended.contains(id) && vault.forget_take(*id).is_err();
+            failed |= stays;
+            waiting.contains(id) || stays
+        });
         self.retired.retain(|path| {
-            if self.protected.contains(path) {
+            if !files.contains(path) {
                 return false;
             }
             if self
@@ -413,25 +529,18 @@ impl Work {
             } else {
                 std::fs::remove_file(path)
             };
-            removed.is_err_and(|error| error.kind() != ErrorKind::NotFound)
+            let stays = removed.is_err_and(|error| error.kind() != ErrorKind::NotFound);
+            failed |= stays;
+            stays
         });
-    }
-
-    /// The same for the files of takes that nobody wants any more.
-    fn forget_takes(&mut self, vault: &Vault) {
-        let waiting: HashSet<_> = self.takes.all.iter().map(|take| take.label.id).collect();
-        self.unwritable.retain(|id, _| waiting.contains(id));
-        self.without_passes.retain(|id| waiting.contains(id));
-        self.only_take.retain(|id, _| waiting.contains(id));
-        self.filed.retain(|id| {
-            waiting.contains(id)
-                || !self.protected_takes.contains(id) && vault.forget_take(*id).is_err()
-        });
+        self.cleanup = failed.then_some(LEFT);
     }
 
     /// Everything else is kept, but somebody has to know.
     fn left_out(&self) -> Result<(), String> {
-        if let Some(why) = self.unwritable.values().next() {
+        // Carrying an old refusal forward is not a new save failure.
+        let new_failure = |lost: &&Unwritten| !lost.same_file || lost.refused.is_none();
+        if let Some(Unwritten { why, .. }) = self.unwritable.values().find(new_failure) {
             return Err(format!("a take can't be written down: {why}"));
         }
         if let Some(why) = self.only_take.values().next() {
@@ -486,6 +595,7 @@ impl Work {
         Ok(Some((
             Unsaved {
                 path: self.song.path.clone(),
+                revision: self.song.revision.clone(),
                 project,
                 before,
                 take,
@@ -536,75 +646,6 @@ impl Work {
         // Leave the previous copy intact if this one could not be played.
         written.project.song(48_000).map_err(refused)?;
         Ok(written)
-    }
-
-    /// Every take that isn't in the record itself, each in a file that is there now.
-    fn write_takes(&mut self, vault: &Vault, has_own: Option<Id>) -> io::Result<Vec<KeptTake>> {
-        for take in &self.takes.all.clone() {
-            let id = take.label.id;
-            if has_own == Some(id) {
-                continue;
-            }
-            let is_whole = take.passes.all.is_empty() || !self.without_passes.contains(&id);
-            if self.unwritable.contains_key(&id) || vault.has_take(id) && is_whole {
-                continue;
-            }
-            let written = match &take.held {
-                Held::Here(played) => played
-                    .written(&take.label.tapes)
-                    .map_err(|why| io::Error::new(ErrorKind::InvalidData, why))
-                    .and_then(|(before, song)| {
-                        let passes = &take.passes;
-                        let on = passes.on.with_memories(&passes.memories);
-                        vault.keep_passes(id, &before, &song, (&on, &passes.all))
-                    }),
-                Held::File(path) => {
-                    let label = take.label.clone();
-                    let path = path.clone();
-                    vault.bring_take(&KeptTake { label, path }).map(|()| None)
-                }
-            };
-            let is_here = matches!(take.held, Held::Here(_));
-            // The newest finished take may still need Undo. Once a new
-            // performance has something to keep, it gets its own record.
-            let is_newest = self.playing.is_none()
-                && self.takes.newest == Some(id)
-                && take.label.captured.is_none();
-            let is_hopeless = |error: &io::Error| match error.kind() {
-                // Like one that failed, the newest leaves the copy that there is alone. An
-                // older one must not be in the way of whatever has happened since.
-                ErrorKind::InvalidData | ErrorKind::FileTooLarge => !(is_here && is_newest),
-                // Its file is gone. For the others it is the folder that is.
-                ErrorKind::NotFound => !is_here,
-                _ => false,
-            };
-            match written {
-                // It stays in the list, so that its recordings stay as well.
-                Err(error) if is_hopeless(&error) => {
-                    self.unwritable.insert(id, error.to_string());
-                    // The copy that there is can have most of it.
-                    self.preserve();
-                }
-                // Another try would end like this one.
-                written => self.only_take.extend(written?.map(|why| (id, why))),
-            }
-            if take.passes.all.is_empty() {
-                self.without_passes.insert(id);
-            } else {
-                self.without_passes.remove(&id);
-            }
-        }
-        let others = self.takes.all.iter().map(|take| &take.label);
-        let others = others.filter(|label| has_own != Some(label.id));
-        let named = others.map(|label| {
-            let mut label = label.clone();
-            // Nobody should be offered what isn't there.
-            if self.only_take.contains_key(&label.id) {
-                label.passes.clear();
-            }
-            vault.kept_take(label)
-        });
-        Ok(named.collect())
     }
 }
 

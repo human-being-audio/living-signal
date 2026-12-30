@@ -221,3 +221,221 @@ fn one_silent_plugin_holds_back_the_entire_switch_but_keeps_other_answers() {
     assert_eq!(inside.wanted[0].memory, Some(last));
     assert_eq!(inside.wanted[1].memory, Some(other));
 }
+
+#[test]
+fn a_refused_key_keeps_the_direct_note_path_and_ignores_a_later_release() {
+    use touch::Velocity;
+
+    let (mut song, room, rack, number) = setup();
+    song.act(Command::Output(wanted(Computer::SLOW, &room)));
+    wait(&mut song, &room, 4_800);
+    assert_eq!(song.sample_rate(), 44_100);
+    song.act(Command::PlayOn(Some(0)));
+    let keys = song.controller();
+    let press = |key| {
+        keys.say(Midi::NoteOn {
+            channel: 0,
+            key,
+            velocity: Velocity::USUAL,
+        });
+    };
+    let release = |key| {
+        keys.say(Midi::NoteOff {
+            channel: 0,
+            key,
+            velocity: Velocity::NONE,
+        });
+    };
+
+    let direct_peak = |room: &Rehearsal| {
+        drop(room.heard());
+        press(60);
+        room.wait(4_800);
+        room.heard().into_iter().fold(0.0_f32, |peak, pair| {
+            peak.max(pair[0].abs()).max(pair[1].abs())
+        })
+    };
+
+    // Live keys reach the audio thread without waiting for the window.
+    assert!(direct_peak(&room) > 0.5);
+    release(60);
+    wait(&mut song, &room, 96_000);
+
+    // Unplug Slow while Half is silent. The whole chord has one deadline.
+    rack.inside().silent.push(number);
+    room.has_outputs(vec![fast()]);
+    room.pull_out("Slow disconnected");
+    song.look();
+    assert!(!room.is_on());
+
+    let asked_before = rack.inside().asked.len();
+    press(60);
+    press(64);
+    release(60);
+    release(64);
+    song.look();
+    assert!(!room.is_on());
+    assert_eq!(song.sample_rate(), 44_100);
+    assert_eq!(
+        rack.inside().asked.len() - asked_before,
+        1,
+        "only one settings request for a chord with its releases"
+    );
+
+    // Recover Half and retry with a fresh key press.
+    rack.inside().silent.clear();
+    rack.inside()
+        .remembers
+        .insert(number, Memory::of(b"after key"));
+    press(60);
+    song.look();
+    release(60);
+    wait(&mut song, &room, 96_000);
+    assert!(room.is_on());
+    assert_eq!(song.sample_rate(), 48_000);
+    assert_eq!(
+        rack.inside().wanted[0].memory,
+        Some(Memory::of(b"after key"))
+    );
+
+    // A refusal cannot leave a later key waiting for the window.
+    assert!(
+        direct_peak(&room) > 0.5,
+        "refused key leaked Controller::waiting and disabled the direct MIDI path"
+    );
+
+    // After another disconnect, a stray NoteOff must not reopen the output.
+    room.pull_out("disconnected again");
+    song.look();
+    assert!(!room.is_on());
+    release(60);
+    song.look();
+    assert!(
+        !room.is_on(),
+        "NoteOff alone must not reopen a closed sound card"
+    );
+}
+
+#[test]
+fn a_refused_reopen_with_a_missing_old_output_stops_monitoring_cleanly() {
+    let (mut song, room, rack, number) = setup();
+    let choice = song.choices()[0].clone();
+    song.act(Command::Listen {
+        track: 0,
+        choice: Some(choice),
+    });
+    wait(&mut song, &room, 4_800);
+    song.act(Command::Output(wanted(Computer::SLOW, &room)));
+    wait(&mut song, &room, 4_800);
+    song.act(Command::Monitor { track: 0, on: true });
+    wait(&mut song, &room, 4_800);
+    assert!(song.is_monitoring(0));
+
+    // Slow vanishes from outputs before pull_out while Half is silent.
+    rack.inside().silent.push(number);
+    room.has_outputs(vec![fast()]);
+    song.act(Command::Output(wanted("Fast", &room)));
+    song.look();
+    assert!(!room.is_on());
+    assert_eq!(song.sample_rate(), 44_100);
+    assert!(
+        !song.is_monitoring(0),
+        "refused reopen left monitoring active while playback is stopped"
+    );
+
+    // A monitor created while stopped would carry the old rate into Play.
+    wait(&mut song, &room, 4_800);
+    rack.inside().silent.clear();
+    rack.inside()
+        .remembers
+        .insert(number, Memory::of(b"after reopen monitor"));
+    song.act(Command::Play);
+    wait(&mut song, &room, 48_000);
+    assert!(song.is_playing());
+    assert_eq!(song.sample_rate(), 48_000);
+    assert!(!song.is_monitoring(0));
+    assert_eq!(song.monitor_delay(0), None);
+}
+
+#[test]
+fn opening_another_song_clears_a_held_rate_from_the_previous_one() {
+    let (mut song, room, rack, number) = setup();
+    let dir = Folder::new("held-rate-open");
+    let file_a = dir.0.join("a.song");
+    song.act(Command::SaveAs(file_a));
+    assert!(!song.is_unsaved());
+    song.act(Command::Output(wanted(Computer::SLOW, &room)));
+    wait(&mut song, &room, 4_800);
+    assert_eq!(song.sample_rate(), 44_100);
+
+    // Slow has gone. The first song keeps its 44.1 kHz rate.
+    rack.inside().silent.push(number);
+    room.has_outputs(vec![fast()]);
+    room.pull_out("Slow disconnected");
+    song.look();
+    song.act(Command::Play);
+    assert!(!room.is_on());
+    assert_eq!(song.sample_rate(), 44_100);
+
+    // Prepare Song B with a plugin of its own.
+    let file_b = dir.0.join("b.song");
+    let mut proj_b = bass();
+    proj_b.tracks[0].devices.push(half());
+    project::save(&file_b, &proj_b).unwrap();
+
+    rack.inside().rates.clear();
+    let asked_before = rack.inside().asked.len();
+    song.act(Command::Open(file_b));
+    assert_eq!(
+        song.sample_rate(),
+        48_000,
+        "Song B inherited Song A's stale held_rate"
+    );
+    let rates = rack.inside().rates.clone();
+    assert!(rates.contains(&48_000));
+    assert!(rates.iter().all(|&rate| rate == 48_000), "{rates:?}");
+
+    let new_number = rack.wanted()[0];
+    rack.start(new_number, 0);
+    rack.inside().silent.push(new_number);
+    song.look();
+    assert_eq!(
+        rack.inside().asked.len(),
+        asked_before,
+        "opening Song B must not trigger a spurious rate-switch recall"
+    );
+    assert!(room.is_on());
+    assert_eq!(song.sample_rate(), 48_000);
+}
+
+#[test]
+fn a_permanent_refusal_explains_how_to_play_again() {
+    let (mut song, room, rack, number) = setup();
+    song.act(Command::Output(wanted(Computer::SLOW, &room)));
+    wait(&mut song, &room, 4_800);
+    rack.inside().silent.push(number);
+    room.has_outputs(vec![fast()]);
+    room.pull_out("Slow disconnected");
+    song.look();
+    song.act(Command::Play);
+    assert!(!room.is_on());
+    let warned = song.problems().any(|why| {
+        why.contains("Half") && why.contains("remove") && why.contains("unsaved settings")
+    });
+    assert!(warned);
+
+    // Only the player can choose to remove the plug-in.
+    song.act(Command::Edit(Edit::Chain {
+        track: 1,
+        change: Chain::Remove(1),
+    }));
+    assert_eq!(rack.wanted(), Vec::<u64>::new());
+    song.act(Command::Play);
+    wait(&mut song, &room, 4_800);
+    assert!(song.is_playing());
+    assert_eq!(song.sample_rate(), 48_000);
+    assert!(!song.problems().any(|why| why.contains("settings")));
+    song.act(Command::Undo);
+    assert_eq!(rack.wanted(), [number]);
+    assert_eq!(rack.inside().wanted[0].rate, 48_000);
+}

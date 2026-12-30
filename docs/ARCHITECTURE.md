@@ -63,6 +63,22 @@ Sources checked on 25 and 26 December 2026. Where a vendor didn't say that an ea
 
 ## The song file
 
+**Which file Save can replace.** Keep the hash of the exact song
+bytes read or last written. The private recovery record can carry
+this hash in `revision`. A path still locates relative sounds even
+when the song there has changed. Only a matching revision gives
+a recovered song its Save destination and its saved Undo step.
+Keep the hash out of the published song format.
+
+**A refused take.** A private take label may record why the full take
+could not be written and the identity of its last verified checkpoint.
+Live checkpoints have their own numbers. Tie one to the finished take
+only when that run ends with that particular take. A successful write
+of the whole finished take inside the song supersedes the live
+checkpoint. Mark this case explicitly and require the finished take's
+own number, start and duration. A matching number alone proves nothing. Never infer a match from file order, a date, a similar
+name or a missing file. The link cannot open, delete or own a recording.
+
 **Repeated notes in a long take.** Only the private recovery writer
 uses `note-copies` in `needs`. It may write a clip id in place of
 its `notes` array. Save always writes explicit arrays, so merging

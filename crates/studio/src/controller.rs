@@ -252,7 +252,7 @@ impl Controller {
         std::mem::take(&mut self.lock().news)
     }
 
-    /// The studio has passed one more key to the show.
+    /// The studio has handled one more key, even if no stream could take it.
     pub(crate) fn sent_key(&self) {
         self.lock().waiting -= 1;
     }

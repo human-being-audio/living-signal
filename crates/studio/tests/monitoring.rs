@@ -49,6 +49,20 @@ fn feed(studio: &mut Studio, room: &Rehearsal, audio: &[Frame]) -> Vec<Frame> {
     room.heard()
 }
 
+fn wait_for_monitor(studio: &mut Studio, room: &Rehearsal) {
+    // A busy control thread can yield while the new rig is warming.
+    // Establish both clocks in silence before timing the input.
+    for _ in 0..20 {
+        if studio.monitor_delay(0).is_some() {
+            break;
+        }
+        let silent = feed(studio, room, &[NONE; BLOCK]);
+        assert_eq!(silent, [NONE; BLOCK]);
+        assert_eq!(studio.problem(), None);
+    }
+    assert!(studio.monitor_delay(0).is_some(), "monitor never ready");
+}
+
 fn steady(studio: &mut Studio, room: &Rehearsal, wanted: Frame) {
     let heard = feed(studio, room, &vec![INPUT; BLOCK * 20]);
     assert_eq!(studio.problem(), None);
@@ -91,6 +105,7 @@ fn only_devices_on_the_inputs_way_count_while_stopped_playing_and_after_a_stop()
         );
         listen(&mut studio, 0, 2);
         monitor(&mut studio, 0, true);
+        wait_for_monitor(&mut studio, &room);
         for command in [None, Some(Command::Play), Some(Command::Stop)] {
             if let Some(command) = command {
                 studio.act(command);
@@ -259,13 +274,20 @@ fn a_duckers_key_names_the_delay_heard_in_the_song_and_the_monitor() {
     );
     listen(&mut studio, 0, 2);
     monitor(&mut studio, 0, true);
-    steady(&mut studio, &room, INPUT);
+    wait_for_monitor(&mut studio, &room);
+    // 480 frames in the room, 32 in the reader, 2400 on the key and
+    // 1200 after the ducker. The 1800 frames before it are on another path.
+    let held = feed(&mut studio, &room, &vec![INPUT; BLOCK * 20]);
+    assert_eq!(studio.problem(), None);
+    assert_eq!(held.len(), BLOCK * 20);
+    for (at, &frame) in held.iter().enumerate() {
+        let wanted = if at < 4_112 { NONE } else { INPUT };
+        assert_eq!(frame.map(f32::to_bits), wanted.map(f32::to_bits), "at {at}");
+    }
     drop(feed(&mut studio, &room, &vec![NONE; BLOCK * 12]));
     let mut pulse = vec![NONE; BLOCK * 12];
     pulse[0] = INPUT;
     let heard = feed(&mut studio, &room, &pulse);
-    // 480 frames in the room, 32 in the reader, 2400 on the key and
-    // 1200 after the ducker. The 1800 frames before it are on another path.
     let mut expected = vec![NONE; BLOCK * 12];
     expected[4_112] = INPUT;
     assert_eq!(heard.len(), expected.len());

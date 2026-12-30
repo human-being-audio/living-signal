@@ -535,10 +535,13 @@ impl Studio {
     pub(super) fn listen(&mut self) {
         let mut has_changed = false;
         for heard in self.rack.news() {
-            self.news += 1;
             match heard {
                 Heard::Listed | Heard::Said(_) => {}
-                Heard::Pressed(press) => self.presses.push(press),
+                Heard::Pressed(press) => {
+                    // A returned key is input. Only what it does can change the song.
+                    self.presses.push(press);
+                    continue;
+                }
                 Heard::Changed(_) => has_changed = true,
                 Heard::Stopped(number, why) => {
                     has_changed = true;
@@ -554,6 +557,7 @@ impl Studio {
                 }
                 Heard::Remembers(number, memory) => self.remember(number, memory),
             }
+            self.news += 1;
         }
         if has_changed {
             self.refit();

@@ -33,7 +33,9 @@ const TRACK: f32 = 118.0;
 /// The band of color over a column, and below its name the scope.
 const BAND: f32 = 3.0;
 const SCOPE: f32 = 40.0;
-const TOP: f32 = BAND + ROW + SCOPE;
+const HEADER: f32 = BAND + ROW;
+pub(crate) const FIRST_ROW: f32 = HEADER + ROW;
+const TOP: f32 = HEADER + SCOPE;
 
 /// How high the meters are at most, and at least.
 const HIGH: f32 = 148.0;
@@ -457,8 +459,27 @@ fn slot_mark(
     }
 }
 
-fn slot_name(called: &str, mark: Mark, writing: bool, joined: bool, theme: &Theme) -> El {
-    let words = if writing && mark == Mark::Ready {
+const SHORT_LAUNCH: f32 = 104.;
+
+pub(crate) fn launch_width(window: &Window) -> f32 {
+    if window.roll_room.get().0 < 940. {
+        SHORT_LAUNCH
+    } else {
+        166.
+    }
+}
+
+fn slot_name(
+    called: &str,
+    mark: Mark,
+    writing: bool,
+    width: f32,
+    joined: bool,
+    theme: &Theme,
+) -> El {
+    let words = if writing && mark == Mark::Ready && width <= SHORT_LAUNCH {
+        text("Launch")
+    } else if writing && mark == Mark::Ready {
         text(format!("Launch {called}"))
     } else if joined {
         text(format!("× {called}"))
@@ -501,7 +522,7 @@ fn slot(window: &Window, track: usize, index: usize, places: Option<&Places>, th
     // A clip has the color of its track, and in full only while it is heard.
     let clip = studio.clip(track, index);
     let joined = clip.is_some_and(|clip| clip.sounds.iter().any(|cut| cut.crossfade.is_some()));
-    let words = slot_name(called, mark, writing, joined, theme);
+    let words = slot_name(called, mark, writing, width, joined, theme);
     let split = has_clip && !writing && window.stage == Stage::Play && !window.gestures.live;
     let mut slot = if split {
         gestures::split(

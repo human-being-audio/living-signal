@@ -95,6 +95,7 @@ fn a_take_that_is_not_a_file_yet_outlives_the_program() {
     let tapes = HashMap::from([(TAPE, Recorded::tape(TAPE, 48_000))]);
     let unsaved = Unsaved {
         path: None,
+        revision: None,
         project: song.clone(),
         before: None,
         take: Some(song.with_recorded(&take, &tapes)),

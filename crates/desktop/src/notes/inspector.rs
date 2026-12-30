@@ -322,6 +322,7 @@ pub(super) fn panel(
         ))
         .child(
             section(theme)
+                .key("inspected-values")
                 .child(text(title).font(theme.legend()).color(theme.quiet))
                 .child(controls(window, open, true, theme)),
         )
@@ -357,6 +358,7 @@ pub(super) fn docked(window: &Window, open: &Open, span: (i32, i32), height: f32
         )
         .child(
             col()
+                .key("inspected-values")
                 .px(12.)
                 .py(8.)
                 .gap(6.)
@@ -399,6 +401,7 @@ fn clip_fields(
         .child(crate::shape::unfolded(theme.quiet));
     let mut sound = Some(sound);
     section(theme)
+        .key("inspected-clip")
         .child(
             row()
                 .h(size)
